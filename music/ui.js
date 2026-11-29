@@ -277,6 +277,8 @@
         /* 暂停时用户滚开了歌词 → 那时候不回中（见 scheduleLyricReturn）；
            重新起播就把「跟着唱到哪」这条规则接回来，照样停手 5 秒才回 */
         if (!wasPlaying && state.playing && lyric.detached) scheduleLyricReturn();
+        /* 正在播放 → 暂停：撤掉「几秒后回中」的计时，暂停期间不接管歌词 */
+        if (wasPlaying && !state.playing) cancelLyricReturn();
 
         /* 点歌词起播的收尾：真出声了（'play'）元数据一定到了，这时看真实位置
            有没有落在那一句上，偏了才补一次 seek（位置已经对就别白等一次缓冲）；
@@ -353,9 +355,11 @@
         var current = engine ? engine.getState() : state;
         if (current.index !== index || !current.playing) select(index);
         /* 卡片歌单的窄屏浮层这时候该退场了：播放浮层在它上面，
-           留着它等于关掉播放浮层后还挡着一层歌单 */
-        if (cardSheet.open) closeCardSheet('tap', true);
-        openPlayer();
+           留着它等于关掉播放浮层后还挡着一层歌单。
+           浮层有自己的历史记录，先退掉它、落地后再拉播放页，
+           否则栈里多一层，返回键要多按一次。 */
+        if (cardSheet.open) requestCloseCardSheet('tap', true, openPlayer);
+        else openPlayer();
     }
 
     /* 跳到一个绝对时间点（歌词点句用）。引擎没起来就先拉起来，
@@ -709,7 +713,19 @@
      * 待在里头会被那个层叠上下文压住，背板也盖不住整页。
      * 桌面（>640px）还是卡片下方/上方那个小浮层，逻辑一行没动。
      */
-    var cardSheet = { open: false, parent: null, anchor: null, backdrop: null, timer: null };
+    var cardSheet = {
+        open: false, parent: null, anchor: null, backdrop: null, timer: null,
+        /* 窄屏浮层占一层历史：打开时压一条带 annieMusicSheet 标记的记录，
+           返回键先退回它 → popstate 收起浮层、页面不动，再按一次才回上一页。
+           和播放页浮层（pushPlayerHistory）同一套做法。 */
+        history: false,
+        exitReason: 'tap',
+        exitImmediate: false,
+        afterClose: null,
+        /* 已经对浮层那条记录喊过 back()：popstate 是异步的，同一手势里
+           背板 pointerdown + backdrop click 会连着来两次，不挡住就会退两层 */
+        closing: false
+    };
 
     function isCompactSheet() {
         return !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
@@ -722,7 +738,7 @@
         node.hidden = true;
         /* 点背板就收。pointerdown 那条在 bindOutsideClose 里（真机点击先来 pointerdown），
            这里补一条 click，指针事件被拦掉的场景 тоже 能关 */
-        node.addEventListener('click', function () { closeCardSheet('blur'); });
+        node.addEventListener('click', function () { requestCloseCardSheet('blur'); });
         document.body.appendChild(node);
         cardSheet.backdrop = node;
         return node;
@@ -778,11 +794,15 @@
         /* 焦点给浮层自己（tabindex=-1，outline:none）：键盘用户的 Tab 才会
            从浮层里开始，而不是在背板背后的卡片上走 */
         try { list.focus({ preventScroll: true }); } catch (error) {}
+
+        /* 浮层真显示了才压历史，别让「样式 / 布局失败」留一条空记录 */
+        pushCardSheetHistory();
     }
 
     function closeCardSheet(reason, immediate) {
         if (!cardSheet.open || !el.list) return;
         cardSheet.open = false;
+        cardSheet.closing = false;
         var list = el.list;
 
         if (el.listToggle) el.listToggle.setAttribute('aria-expanded', 'false');
@@ -830,6 +850,78 @@
             cardSheet.backdrop.classList.add('is-closing');
         }
         cardSheet.timer = window.setTimeout(finish, Math.round(preset.dur * 1000) + 24);
+    }
+
+    /* ---------------- 卡片歌单浮层的历史 ----------------
+     * ≤640px 时这块是贴底抽屉，盖住整页，但它不是一个页面。不压记录的话，
+     * 返回键要么直接离站、要么被别处的视图记录吞掉，浮层和画面就对不上。
+     * 打开时压一条带 annieMusicSheet 的记录：系统返回先退回上一条，
+     * popstate 认出标记没了就收起浮层、页面不动；再按一次才回上一个页面。
+     *
+     * 主动关闭（× / 背板 / Esc / 点歌 / 完整曲库）一律走 requestCloseCardSheet：
+     * 先 back() 让记录退掉，等 popstate 落地再收，否则记录留在栈里，
+     * 下次返回会「关一个已经关掉的浮层」。
+     */
+    function pushCardSheetHistory() {
+        if (cardSheet.history) return;
+        try {
+            /* 「前进」退回一条旧的浮层记录时，先把标记摘掉再压新的一条。
+               否则新浮层没有自己的可退层级，一按返回会连页面一起退走。 */
+            var current = history.state;
+            if (current && current.annieMusicSheet) {
+                var cleaned = Object.assign({}, current);
+                delete cleaned.annieMusicSheet;
+                history.replaceState(cleaned, '', window.location.href);
+            }
+            var next = Object.assign({}, stampCurrentView(), {
+                annieMusicSheet: true,
+                annieScrollTop: Math.round(window.scrollY)
+            });
+            history.pushState(next, '', window.location.href);
+            cardSheet.history = true;
+        } catch (error) {
+            cardSheet.history = false;
+        }
+    }
+
+    function runCardSheetAfterClose() {
+        var next = cardSheet.afterClose;
+        cardSheet.afterClose = null;
+        if (!next) return;
+        /* 等这一轮 popstate 的所有监听器走完：ui.js 比 script.js 先注册，
+           这里直接切视图会被 script.js 同一次 popstate 的还原覆盖回去。 */
+        window.setTimeout(next, 0);
+    }
+
+    function requestCloseCardSheet(reason, immediate, afterClose) {
+        if (!cardSheet.open) {
+            if (afterClose) afterClose();
+            return;
+        }
+        /* 背板 pointerdown 和 backdrop 的 click 是同一个手势里的两次请求：
+           第一次已经喊了 back()，这里只补记后续动作，别再退一层 */
+        if (cardSheet.closing) {
+            if (afterClose) cardSheet.afterClose = afterClose;
+            return;
+        }
+        cardSheet.exitReason = reason || 'tap';
+        cardSheet.exitImmediate = !!immediate;
+        if (afterClose) cardSheet.afterClose = afterClose;
+
+        if (!cardSheet.history) {
+            closeCardSheet(cardSheet.exitReason, cardSheet.exitImmediate);
+            runCardSheetAfterClose();
+            return;
+        }
+        cardSheet.closing = true;
+        try {
+            history.back();
+        } catch (error) {
+            cardSheet.closing = false;
+            cardSheet.history = false;
+            closeCardSheet(cardSheet.exitReason, cardSheet.exitImmediate);
+            runCardSheetAfterClose();
+        }
     }
 
     /* ---------------- 收起动效的三档参数 ----------------
@@ -919,7 +1011,7 @@
         if (!card || !el.listToggle || !el.list) return;
 
         if (isCompactSheet()) {
-            if (cardSheet.open) closeCardSheet('tap');
+            if (cardSheet.open) requestCloseCardSheet('tap');
             else openCardSheet();
             return;
         }
@@ -937,15 +1029,21 @@
         placeCardList();
     }
 
-    function closeCardList(reason) {
-        if (!card || !el.listToggle || !el.list) return;
+    function closeCardList(reason, afterClose) {
+        if (!card || !el.listToggle || !el.list) {
+            if (afterClose) afterClose();
+            return;
+        }
         if (cardSheet.open) {
-            closeCardSheet(reason);
+            requestCloseCardSheet(reason, false, afterClose);
             return;
         }
         /* 已经收起来了就别再动：点空白和滚轮可能在同一帧连着来，
            第二次进来重设动画参数会让正在淡出的面板突然「跳」一下 */
-        if (!card.classList.contains('is-list-open')) return;
+        if (!card.classList.contains('is-list-open')) {
+            if (afterClose) afterClose();
+            return;
+        }
 
         applyExitMotion(el.list, reason, card.classList.contains('is-list-side') ? 'side'
             : (card.classList.contains('is-list-upward') ? 'up' : 'down'));
@@ -953,6 +1051,7 @@
         card.classList.remove('is-list-open');
         el.listToggle.setAttribute('aria-expanded', 'false');
         el.list.inert = true;
+        if (afterClose) afterClose();
     }
 
     /* 点 / 滚到面板外面 → 收起面板。抽成一份，pointerdown（点）和 wheel（滚）
@@ -963,7 +1062,7 @@
            收起后要挡住紧随其后的那一次 click，否则它会落到背后页面上（见 sheetClickGuard） */
         if (cardSheet.open) {
             if (el.list && el.list.contains(target)) return;
-            closeCardSheet(reason);
+            requestCloseCardSheet(reason);
             armSheetClickGuard();
             return;
         }
@@ -1146,13 +1245,13 @@
         });
 
         if (el.sheetClose) {
-            el.sheetClose.addEventListener('click', function () { closeCardSheet('tap'); });
+            el.sheetClose.addEventListener('click', function () { requestCloseCardSheet('tap'); });
         }
 
         document.addEventListener('keydown', function (event) {
             if (!cardSheet.open || event.key !== 'Escape') return;
             event.preventDefault();
-            closeCardSheet('tap');
+            requestCloseCardSheet('tap');
         });
 
         /* 开着的时候把窗口拉宽了：立刻收回卡片里，
@@ -1160,7 +1259,7 @@
         if (window.matchMedia) {
             var compactQuery = window.matchMedia('(max-width: 640px)');
             var handleCompactChange = function () {
-                if (!compactQuery.matches && cardSheet.open) closeCardSheet('tap', true);
+                if (!compactQuery.matches && cardSheet.open) requestCloseCardSheet('tap', true);
             };
             if (compactQuery.addEventListener) compactQuery.addEventListener('change', handleCompactChange);
             else if (compactQuery.addListener) compactQuery.addListener(handleCompactChange);
@@ -1197,9 +1296,10 @@
                 /* 先收起歌单再切视图（收起动画和切页同时跑）。
                    窄屏这块已经搬到 body 上了，不主动收的话它会悬在音乐页上面 ——
                    「打开完整曲库」之后还压着一层播放列表就是这个。
+                   浮层有自己的历史记录：先退掉它，popstate 落地后再切视图，
+                   否则音乐页的记录会压在浮层记录上面，返回时多出一层。
                    桌面那份在卡片里，跟着首页一起隐藏，顺手关掉是为了回到首页时不留尾巴 */
-                closeCardList('tap');
-                openMusicView();
+                closeCardList('tap', openMusicView);
             });
         }
     }
@@ -1618,8 +1718,30 @@
         active: -1,
         detached: false,
         idleTimer: null,    /* 滚开之后的回中倒计时（见 scheduleLyricReturn） */
-        pendingSeek: false  /* 刚跳过进度：下一次同步不用等换行，立刻定位 */
+        pendingSeek: false, /* 刚跳过进度：下一次同步不用等换行，立刻定位 */
+        /* 手机端「离开当前句 → 再滚回来 → 等下一次歌词换行」才接管跟随。
+           leftActive 记离开过，returnedAt 记滚回来的时刻（0 = 还没回来）。 */
+        leftActive: false,
+        returnedAt: 0,
+        ref: -1             /* 窄屏浏览时停在焦点高度上的「基准句」（见 paintLyricRef） */
     };
+
+    /* 统一记录「用户手动滚开了歌词」：除了 detached 标记，还给歌词区挂
+       .is-browsing —— 窄屏只在浏览时给基准句描线、露时间（见 player.css）。 */
+    function setLyricDetached(on) {
+        lyric.detached = !!on;
+        if (!lyric.detached) {
+            lyric.leftActive = false;
+            lyric.returnedAt = 0;
+        }
+        if (player && player.lyric) {
+            player.lyric.classList.toggle('is-browsing', lyric.detached);
+        }
+        /* 进入浏览：等滚动落地再认基准句（此刻还没滚，焦点上是谁就是谁）；
+           退出浏览：线和时间一起收掉 */
+        if (lyric.detached) paintLyricRefSoon();
+        else clearLyricRef();
+    }
 
     /* 用户滚开歌词后，停手满这么久才把正在唱的那句滚回中间。
        期间播放器里任何一次操作都会把这个计时按回 0。 */
@@ -1820,10 +1942,14 @@
             player.lyric.addEventListener(name, function () {
                 /* 用户自己接管了：正在跑的居中动画立刻停，别跟他抢滚轮 */
                 stopLyricScroll();
-                lyric.detached = true;
+                setLyricDetached(true);
                 scheduleLyricReturn();
             }, { passive: true });
         });
+
+        /* 窄屏 / 触屏：滚动时记录「离开 / 又滚回当前句」；等下一次歌词换行
+           且回来满 1 秒才把自动跟随接回来——见 noteLyricPosition / maybeTakeOverLyric。 */
+        player.lyric.addEventListener('scroll', onLyricScroll, { passive: true });
 
         /* 「任何操作都重置 5 秒」：监听整个面板，不只监听歌词区 ——
            点播放键、拖进度条、翻歌单、按方向键都算一次操作，
@@ -1840,7 +1966,14 @@
 
         /* 转屏 / 改窗口大小之后钉住的像素高度会过时，重算一次 */
         window.addEventListener('resize', function () {
-            if (playerOpen && playerQueueOpen) pinBodyHeight(true);
+            if (!playerOpen) return;
+            if (playerQueueOpen) pinBodyHeight(true);
+            /* 歌词宽度变了，基准句两侧的线要按新边界重量（下一帧：布局已落定） */
+            if (lyric.detached) {
+                window.requestAnimationFrame(function () {
+                    if (playerOpen && lyric.detached) paintLyricRef(nearestLyricIndex(), true);
+                });
+            }
         });
     }
 
@@ -1999,6 +2132,16 @@
             /* 前进回到播放页那条记录时不自动弹回浮层：
                用户上一次是主动关掉的，不该被「前进」强迫重开。 */
             if (playerOpen && !isPlayer) closePlayer();
+
+            /* 卡片歌单浮层：标记没了 = 用户退掉了它那一层 → 收起浮层，
+               页面由 script.js 的同一次 popstate 照常还原（所以这里只收浮层）。
+               标记还在 = 前进回旧的浮层记录，什么都不做，别强迫重开。 */
+            var isSheet = !!(state && state.annieMusicSheet);
+            if (!isSheet) cardSheet.history = false;
+            if (cardSheet.open && !isSheet) {
+                closeCardSheet(cardSheet.exitReason, cardSheet.exitImmediate);
+                runCardSheetAfterClose();
+            }
         });
     }
 
@@ -2040,6 +2183,29 @@
             }
             syncBodyFade();
             syncDock();
+            /* 面板刚从 display:none 变为可见：renderLyric 那一刻量不到高度，
+               正在唱的那句还停在顶部。等一帧把它摆到焦点线上。
+               上次离开时停在浏览态的话，这里也顺便把基准句的线量出来
+               （隐藏状态下量到的全是 0）。 */
+            window.requestAnimationFrame(function () {
+                if (!playerOpen) return;
+                if (lyric.detached) {
+                    paintLyricRef(nearestLyricIndex(), true);
+                } else if (lyric.active >= 0) {
+                    centerLyric(lyric.active);
+                }
+                syncBodyFade();
+            });
+            /* 入场动画（窄屏 0.46s）跑完前量到的位置带着 transform，居中会算偏；
+               等动画结束再摆一次（用户这期间动了歌词就不打扰） */
+            window.setTimeout(function () {
+                if (!playerOpen) return;
+                if (lyric.detached) {
+                    paintLyricRef(nearestLyricIndex(), true);
+                    return;
+                }
+                if (lyric.active >= 0) centerLyric(lyric.active);
+            }, 520);
             /* 上次离开时歌词停在用户翻到的位置：回来重新开始数 5 秒，
                不马上抢回去（「离开播放器不触发回中」的另一半） */
             scheduleLyricReturn();
@@ -2218,6 +2384,14 @@
         var pinned = Math.max(avail, block.scrollHeight);
         block.style.flex = '0 0 auto';
         block.style.height = pinned + 'px';
+
+        /* 歌词区被压矮了：基准句要按新高度重新认一句、线也要重量
+           （下一帧，等这一轮布局落定） */
+        if (lyric.detached) {
+            window.requestAnimationFrame(function () {
+                if (playerOpen && lyric.detached) paintLyricRef(nearestLyricIndex(), true);
+            });
+        }
     }
 
     /* 歌单在面板底部展开，小屏上很可能落在可视区之外：
@@ -2404,7 +2578,7 @@
     function loadLyric(track, index) {
         lyric.index = index;
         lyric.active = -1;
-        lyric.detached = false;
+        setLyricDetached(false);
         lyric.pendingSeek = false;
         cancelLyricReturn();
 
@@ -2486,6 +2660,7 @@
         box.innerHTML = '';
         box.dataset.empty = 'true';
         lyric.nodes = [];
+        lyric.ref = -1;
         var note = document.createElement('p');
         note.className = 'mp-lyric-empty';
         note.textContent = text;
@@ -2502,6 +2677,7 @@
         box.dataset.empty = lyric.lines.length ? 'false' : 'true';
         lyric.nodes = [];
         lyric.active = -1;
+        lyric.ref = -1;
 
         if (!lyric.lines.length) {
             showLyricNotice('该歌曲未配置歌词');
@@ -2557,6 +2733,8 @@
            timeupdate 才有高亮和居中（暂停时永远等不到）。 */
         lyric.active = -1;
         syncLyric(true);
+        /* 重新渲染过：基准句的引用全废了，还停在浏览态就重新认一句 */
+        if (lyric.detached) paintLyricRefSoon();
     }
 
     /* 每帧都可能被叫（timeupdate），所以只在「当前行真的变了」时动 DOM */
@@ -2598,9 +2776,14 @@
         }
 
         if (active < 0) return;
-        /* 正常播放：换行时把新的那句挪到中间；用户刚滚开过就先别抢，
-           停手 5 秒后由 scheduleLyricReturn 把他带回来 */
-        if (!lyric.detached && (moved || force)) centerLyric(active);
+        /* 正常播放：换行时把新的那句挪到中间。用户滚开过就先别抢：
+           · 手机端「离开 → 又滚回来」之后，等这次换行接管（见 maybeTakeOverLyric）；
+           · 其余情况等停手 5 秒，由 scheduleLyricReturn 带回来。 */
+        if (!lyric.detached) {
+            if (moved || force) centerLyric(active);
+        } else if (moved) {
+            maybeTakeOverLyric();
+        }
     }
 
     /* 歌词区的滚动动画状态（同一时刻只有一个）。
@@ -2685,14 +2868,14 @@
        再由 applyState 里那次「暂停 → 播放」重新排一次计时。 */
     function scheduleLyricReturn() {
         cancelLyricReturn();
-        if (!playerOpen || !lyric.detached) return;
+        /* 没在播放就不排这个计时：暂停时翻歌词是正常读法，
+           不需要过几秒又被拉回正在唱的那句 */
+        if (!playerOpen || !lyric.detached || !state.playing) return;
         lyric.idleTimer = window.setTimeout(function () {
             lyric.idleTimer = null;
-            /* 关掉播放器之后才到点的计时什么也不做 */
-            if (!playerOpen || !lyric.detached) return;
-            if (!state.playing) return;
-            lyric.detached = false;
-            if (lyric.active >= 0) centerLyric(lyric.active);
+            /* 关掉播放器 / 已经暂停 / 已经接管 之后才到点的计时什么也不做 */
+            if (!playerOpen || !lyric.detached || !state.playing) return;
+            takeOverLyric();
         }, LYRIC_RETURN_DELAY);
     }
 
@@ -2700,6 +2883,216 @@
         if (!lyric.idleTimer) return;
         window.clearTimeout(lyric.idleTimer);
         lyric.idleTimer = null;
+    }
+
+    /* 窄屏 / 触屏专用：浏览歌词（detached）时，把视焦点滚过「正在唱的那一句」
+       就视为「他跟上了」—— 立刻收回自动跟随，不用再等满 5 秒。
+       往回翻（焦点还在当前句之前）不动，让他继续看。 */
+    var lyricTakeoverRaf = 0;
+
+    function isTouchLyric() {
+        if (!window.matchMedia) return false;
+        return window.matchMedia('(max-width: 720px)').matches
+            || window.matchMedia('(pointer: coarse)').matches;
+    }
+
+    /* 当前正在唱的那一行现在还在不在视口里（露出一部分就算） */
+    function lyricActiveVisible() {
+        var box = player && player.lyric;
+        var node = lyric.nodes[lyric.active];
+        if (!box || !node) return false;
+        var boxRect = box.getBoundingClientRect();
+        var rect = node.getBoundingClientRect();
+        return rect.bottom > boxRect.top + 1 && rect.top < boxRect.bottom - 1;
+    }
+
+    /* 手机端：记录「离开当前句 / 又滚回来」两种状态。
+       当前句滚出视口算离开，重新滚回视口算回来。
+       只有离开过、并且回到了当前正在唱的那一句，后续的歌词换行才可能接管。 */
+    function noteLyricPosition() {
+        lyricTakeoverRaf = 0;
+        if (!playerOpen || !lyric.detached || !state.playing || lyric.active < 0) return;
+        if (!isTouchLyric()) return;
+        if (!lyricActiveVisible()) {
+            /* 当前句不在视口里：算离开；同时作废上一次「回来」的记录 */
+            lyric.leftActive = true;
+            lyric.returnedAt = 0;
+        } else if (lyric.leftActive) {
+            /* 当前句又回到视口里了 */
+            lyric.returnedAt = Date.now();
+        }
+    }
+
+    /* 离开过、又回来了，等下一次歌词换行（并且回来已满 1 秒）才接管。
+       没在播放时什么都不做（暂停翻歌词很正常，不该被抢）。 */
+    function maybeTakeOverLyric() {
+        if (!playerOpen || !lyric.detached || !state.playing || lyric.active < 0) return;
+        if (!isTouchLyric()) return;
+        if (!lyric.leftActive || !lyric.returnedAt) return;
+        if (Date.now() - lyric.returnedAt < 1000) return;
+        takeOverLyric();
+    }
+
+    function takeOverLyric() {
+        setLyricDetached(false);
+        cancelLyricReturn();
+        centerLyric(lyric.active);
+    }
+
+    function onLyricScroll() {
+        if (!lyric.detached) return;
+        if (lyricTakeoverRaf) return;
+        lyricTakeoverRaf = window.requestAnimationFrame(function () {
+            noteLyricPosition();
+            /* 手指还在滚就一直在动：5 秒回中要跟着往后推，否则滑到一半被拽回去 */
+            scheduleLyricReturn();
+            paintLyricRefSoon();
+        });
+    }
+
+    /* ---------------- 窄屏 · 基准句（.is-ref） ----------------
+     * 手机没有悬停，时间平时根本不出现。用户自己滚歌词时，停在焦点高度上的
+     * 那一句就是「正在看的那句」：给它描两条细线，右边露出它自己的参考时间
+     * （参照稿里 00:32 + 点击从这里播放 那一套，时间按本站版式放右侧）。
+     *
+     * 线的位置**必须按正文首行的真实边界量**：正文是整行居中的，折行宽度、
+     * 字号、时间块宽度都会变。写死百分比、或给 line 加 flex 让位，要么把正文
+     * 挤偏，要么让长句提前折行、整行变高 —— 那就成了「列表跳动」。
+     * 所以这里量一次、把结果写进行内自定义属性，CSS 只负责画。
+     */
+
+    var lyricRefRaf = 0;
+
+    /* 和 player.css 里那条媒体查询必须同一个条件，否则 JS 画了 CSS 不显示 */
+    function isLyricChrome() {
+        return !!(window.matchMedia && window.matchMedia('(max-width: 720px)').matches);
+    }
+
+    /* 焦点高度上最近的那一句。按行中心算，折行的行也不会判偏。
+       用 offsetTop 而不是 getBoundingClientRect：几十行一起量时不触发布局。 */
+    function nearestLyricIndex() {
+        var box = player && player.lyric;
+        if (!box || !lyric.nodes.length) return -1;
+        var focus = box.clientHeight * lyricFocusRatio(box);
+        var best = -1;
+        var bestGap = Infinity;
+        for (var i = 0; i < lyric.nodes.length; i += 1) {
+            var node = lyric.nodes[i];
+            if (!node) continue;
+            var center = node.offsetTop + node.offsetHeight / 2 - box.scrollTop;
+            var gap = Math.abs(center - focus);
+            if (gap < bestGap) {
+                bestGap = gap;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    function clearLyricRef() {
+        if (lyric.ref >= 0 && lyric.nodes[lyric.ref]) {
+            lyric.nodes[lyric.ref].classList.remove('is-ref');
+        }
+        lyric.ref = -1;
+        if (lyricRefRaf) {
+            window.cancelAnimationFrame(lyricRefRaf);
+            lyricRefRaf = 0;
+        }
+    }
+
+    function paintLyricRefSoon() {
+        if (lyricRefRaf) return;
+        lyricRefRaf = window.requestAnimationFrame(function () {
+            lyricRefRaf = 0;
+            if (!playerOpen || !lyric.detached) return;
+            paintLyricRef(nearestLyricIndex());
+        });
+    }
+
+    function paintLyricRef(index, force) {
+        var box = player && player.lyric;
+        if (!box) return;
+        if (!lyric.detached || !isLyricChrome() || index < 0) {
+            clearLyricRef();
+            return;
+        }
+        var node = lyric.nodes[index];
+        if (!node) {
+            clearLyricRef();
+            return;
+        }
+        /* 同一句：只在被要求时重量一次（转屏 / 歌词区高度变了）。
+           滚动过程中每帧都量会把样式反复写脏，没必要。 */
+        if (!force && index === lyric.ref && node.classList.contains('is-ref')) return;
+
+        if (lyric.ref !== index) {
+            if (lyric.ref >= 0 && lyric.nodes[lyric.ref]) {
+                lyric.nodes[lyric.ref].classList.remove('is-ref');
+            }
+            lyric.ref = index;
+            node.classList.add('is-ref');
+        }
+        measureLyricRef(node);
+    }
+
+    /* 正文首行相对这一行的左 / 右 / 垂直中线。
+       Range 的 getClientRects 一行一个矩形，第一个就是首行 ——
+       折行的句子两条线也只贴着第一行，不会横穿第二行。 */
+    function lyricFirstLine(node, text) {
+        var rowRect = node.getBoundingClientRect();
+        var rect = null;
+        if (document.createRange) {
+            try {
+                var range = document.createRange();
+                range.selectNodeContents(text);
+                var rects = range.getClientRects();
+                if (rects.length) rect = rects[0];
+            } catch (error) {}
+        }
+        if (!rect) rect = text.getBoundingClientRect();
+        return {
+            left: rect.left - rowRect.left,
+            right: rect.right - rowRect.left,
+            center: rect.top - rowRect.top + rect.height / 2
+        };
+    }
+
+    function measureLyricRef(node) {
+        var text = node.querySelector('.mp-lyric-text');
+        if (!text) {
+            /* 没时间的行（纯文本 LRC）：只保留选中对比度，不描线也不出时间 */
+            node.classList.remove('is-ref-band');
+            node.style.setProperty('--mp-ref-lw', '0px');
+            node.style.setProperty('--mp-ref-rw', '0px');
+            return;
+        }
+        var line = lyricFirstLine(node, text);
+        /* 宽度取内容盒：不带 border，等于 row 的 padding box，和伪元素的
+           left/right 同一个基准；getBoundingClientRect 会把进场动画的
+           translateX 算进去，线就会短 5px */
+        var width = node.clientWidth;
+
+        /* 右端接到时间块左边：时间块宽度随内容走（00:01 和 10:00 不一样），
+           定死一个预留宽度迟早会压住数字。offsetLeft 同样不吃 transform。 */
+        var rightEdge = width;
+        var stamp = node.querySelector('.mp-lyric-time');
+        var cramped = false;
+        if (stamp && stamp.offsetWidth) {
+            rightEdge = Math.min(width, stamp.offsetLeft - 8);
+            /* 首行被正文占满（长句 / 折行）：时间没地方站，硬贴上去就是压字。
+               这种行不画线也不出时间，改成一层淡底纹标记选中（见 player.css） */
+            cramped = line.right > stamp.offsetLeft - 4;
+        }
+        node.classList.toggle('is-ref-band', cramped);
+
+        /* 两侧各让出 10px 呼吸；短到看不清就不画（长句剩不下地方很正常） */
+        var lw = line.left - 10;
+        var rw = rightEdge - line.right - 10;
+
+        node.style.setProperty('--mp-ref-y', Math.round(line.center) + 'px');
+        node.style.setProperty('--mp-ref-lw', lw >= 12 ? Math.round(lw) + 'px' : '0px');
+        node.style.setProperty('--mp-ref-rw', rw >= 12 ? Math.round(rw) + 'px' : '0px');
+        node.style.setProperty('--mp-ref-ro', Math.max(0, Math.round(width - rightEdge)) + 'px');
     }
 
     /* 播放器里任意一次操作都从这一刻重新数 5 秒（没滚开就不用管） */
@@ -2712,7 +3105,7 @@
        再让引擎去 seek（engine 的 emit 是同步的，标记必须打在它前面） */
     function markLyricSeek() {
         lyric.pendingSeek = true;
-        lyric.detached = false;
+        setLyricDetached(false);
         cancelLyricReturn();
     }
 

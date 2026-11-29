@@ -8702,7 +8702,9 @@
         /* 走到 body 上以后 --me-* 就不在作用域里了，这里换成全站变量 */
         .music-entry-list.is-sheet .music-entry-more {
             flex: none;
-            margin: 4px 12px calc(12px + env(safe-area-inset-bottom));
+            /* 底部留白 20px（比 12px 松一点，按钮下沿不贴着屏幕边）：
+               面板高度上限不变，多出来的 8px 由上面 flex:1 的列表让出来 */
+            margin: 4px 12px calc(20px + env(safe-area-inset-bottom));
             background: var(--color-tag-bg);
             color: var(--color-text-primary);
         }

@@ -91,6 +91,10 @@
     --mp-muted: var(--color-text-secondary);
     --mp-faint: var(--color-text-tertiary);
     --mp-line: rgba(17, 17, 17, 0.12);
+    /* 窄屏浏览歌词时，基准句两侧那条细线的颜色 */
+    --mp-ref-line: rgba(17, 17, 17, 0.30);
+    /* 首行被正文占满时的降级选中底纹（不参与排版） */
+    --mp-ref-band: rgba(17, 17, 17, 0.05);
     --mp-fill: var(--color-text-primary);
     --mp-hover-bg: var(--card-control-bg);
     --mp-accent: var(--card-accent);
@@ -350,6 +354,8 @@
     padding: 2px 2px 18px;
     overflow-y: auto;
     overscroll-behavior: contain;
+    /* 歌词区照常滚，但不画滚动条：窄屏下那条竖条正压在歌词右边缘，
+       很碍眼；滚轮 / 拖拽 / 触摸都还能滚。 */
     scrollbar-width: thin;
     /* 只让底部淡出：顶部也淡的话，滚到最上面第一句就是虚的 */
     -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 86%, transparent 100%);
@@ -911,6 +917,8 @@ html.mp-modal-open body {
    只覆盖变量。深色下不要用「反色」当悬停：会变成一块发光白点。 */
 [data-theme="dark"] .mp-panel {
     --mp-line: rgba(255, 255, 255, 0.14);
+    --mp-ref-line: rgba(255, 255, 255, 0.32);
+    --mp-ref-band: rgba(255, 255, 255, 0.06);
     --mp-fill: #e9ebf0;
     --mp-accent: #d98fa2;
 }
@@ -964,11 +972,79 @@ html.mp-modal-open body {
         flex: 1 1 auto;
         min-height: 120px;
         max-height: none;
+        /* 窄屏那条竖向滚动条正压在歌词右边缘，很碍眼；滚轮 / 拖拽 / 触摸照常 */
+        scrollbar-width: none;
     }
 
-    /* 窄屏没有鼠标悬停，时间根本不会出现：直接不渲染那一块，
-       歌词区右侧也不用给它留位置 */
+    /* 窄屏没有鼠标悬停，时间默认不渲染，歌词区右侧也不用给它留位置；
+       浏览歌词时才给「基准句」（停在焦点高度上的那一句）露出它自己的时间。 */
     .mp-lyric-time {
+        display: none;
+    }
+
+    /* 基准句：正文两侧各一条细线，右端接上这句的参考时间 —— 线是从歌词
+       长出来、指向时间的，读起来就是「这句 ↔ 这个时间」是一行。
+       --mp-ref-y / -lw / -rw / -ro 由 ui.js 量出正文首行的真实边界后写进来
+       （见 measureLyricRef）：折行、字号、时间块宽度怎么变都不会推歪正文。 */
+    .mp-lyric.is-browsing .mp-lyric-line.is-ref {
+        position: relative;
+        color: var(--mp-fg);
+        opacity: 1;
+    }
+
+    .mp-lyric.is-browsing .mp-lyric-line.is-ref::before,
+    .mp-lyric.is-browsing .mp-lyric-line.is-ref::after {
+        content: '';
+        position: absolute;
+        top: var(--mp-ref-y, 50%);
+        height: 1px;
+        background: var(--mp-ref-line);
+        pointer-events: none;
+        /* 换到新的一句时从歌词一侧长出去，方向感来自 transform-origin */
+        animation: mp-ref-line 0.26s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+    }
+
+    .mp-lyric.is-browsing .mp-lyric-line.is-ref::before {
+        left: 0;
+        width: var(--mp-ref-lw, 0px);
+        transform-origin: right center;
+    }
+
+    .mp-lyric.is-browsing .mp-lyric-line.is-ref::after {
+        right: var(--mp-ref-ro, 0px);
+        width: var(--mp-ref-rw, 0px);
+        transform-origin: left center;
+    }
+
+    @keyframes mp-ref-line {
+        from { opacity: 0; transform: scaleX(0.3); }
+        to { opacity: 1; transform: scaleX(1); }
+    }
+
+    /* 基准句的参考时间：仍贴歌词区最右边、与正文首行同一条中线，
+       但窄屏没有悬停，不套桌面那块浅底胶囊 —— 参照稿里就是一行小字 */
+    .mp-lyric.is-browsing .mp-lyric-line.is-ref .mp-lyric-time {
+        display: inline-flex;
+        padding: 0;
+        background: none;
+        opacity: 1;
+        color: var(--mp-muted);
+        animation: mp-ref-time 0.26s ease-out both;
+    }
+
+    @keyframes mp-ref-time {
+        from { opacity: 0; transform: translateX(5px); }
+        to { opacity: 1; transform: translateX(0); }
+    }
+
+    /* 首行被正文占满（长句 / 折行）时长句没有落脚点：不压字、不画半截线，
+       换成一层很淡的底纹 —— 只画背景，不占排版，列表照样不跳。 */
+    .mp-lyric.is-browsing .mp-lyric-line.is-ref.is-ref-band {
+        border-radius: 10px;
+        background: var(--mp-ref-band);
+    }
+
+    .mp-lyric.is-browsing .mp-lyric-line.is-ref.is-ref-band .mp-lyric-time {
         display: none;
     }
 
@@ -1118,6 +1194,13 @@ html.mp-modal-open body {
     .mp-art-img,
     .mp-disc,
     .mp-play[data-loading="true"]::after {
+        animation: none;
+    }
+
+    /* 基准句两侧的线：直接落终态，别让「长出来」那段变成看不见 */
+    .mp-lyric.is-browsing .mp-lyric-line.is-ref::before,
+    .mp-lyric.is-browsing .mp-lyric-line.is-ref::after,
+    .mp-lyric.is-browsing .mp-lyric-line.is-ref .mp-lyric-time {
         animation: none;
     }
 }
