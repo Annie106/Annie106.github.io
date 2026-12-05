@@ -4865,7 +4865,9 @@
         }
 
         .music-entry.is-list-open .music-entry-list {
-            max-height: 300px;
+            /* 高度上限默认 300，窗口矮时由 ui.js 按上下剩余空间写进 --me-list-max，
+               免得面板伸出视口（贴着卡片的那条边还会被吸顶导航盖住） */
+            max-height: var(--me-list-max, 300px);
             padding: 8px 10px 8px;
             border-color: var(--me-border);
             box-shadow:
@@ -4886,8 +4888,10 @@
                 border-color 0.24s ease;
         }
 
-        /* 下方空间不够时（靠近页脚）改成向上弹：把锚点翻到卡片顶部，
-           入场位移也反过来，不然后会先往下冒一下再跳上去 */
+        /* 下方放不下、上方更宽裕时改成向上弹：把锚点翻到卡片顶部，
+           入场位移也反过来，不然后会先往下冒一下再跳上去。
+           「够不够」由 ui.js 的 placeCardList() 上下各量一遍后决定 ——
+           只看下方会在矮窗口里把面板顶出视口。 */
         .music-entry.is-list-upward .music-entry-list {
             top: auto;
             bottom: calc(100% + 8px);
@@ -4942,9 +4946,11 @@
         }
 
         /* 歌曲多的时候列表区自己滚，最多露出 4 首的高度；
-           超过就上下滑动，浮层总高度不跟着涨 */
+           超过就上下滑动，浮层总高度不跟着涨。
+           72px 是面板里除列表以外的固定高度（上下内边距 + 「打开完整曲库」）：
+           面板被 --me-list-max 压矮时，先收列表，别把下面那个链接挤出去。 */
         .music-entry-list .music-tracklist {
-            max-height: 192px;
+            max-height: min(192px, calc(var(--me-list-max, 300px) - 72px));
             overflow-y: auto;
             /* 滚到底后别把剩下的滚动「传染」给页面（ui.js 那边还有一道
                wheel 拦截，负责「列表压根没得滚」这种 CSS 管不到的情况） */

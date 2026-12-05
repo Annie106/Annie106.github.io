@@ -47,7 +47,6 @@
 - 标签胶囊 `.tag-pill` **必须是 `<button>`**，不能是 `<span>`（键盘和读屏要用）。`<body>` 首行的 skip link 和 `#app` 的 `tabindex="-1"` 也别删。
 - 文章正文基础字体是 `--font-sans`，别改回 serif（`ul`/`blockquote` 会掉进宋体）；`blockquote` 不要 italic。
 - 滚动条只在 `html` 上声明 `scrollbar-width` / `scrollbar-color`（都是继承属性），**不要写 `::-webkit-scrollbar`** —— 祖先非 `auto` 时 Chrome 会忽略它，写了是死代码。
-- `index.html` 里 `.boot-loading` 那段内联 `<style>` 不要挪进 `style.css`：它要展示的时刻正是样式表还没下载完的时候。
 
 ## 构建与部署
 

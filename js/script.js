@@ -5506,9 +5506,12 @@
                 syncUrlWithView();
 
                 /* 视图显示出来了，元素这时才有真实尺寸：把还没露过面的区块
-                   登记进「滚动出现」。放到下一帧，等 display 变更的布局算完。 */
+                   登记进「滚动出现」。放到下一帧，等 display 变更的布局算完。
+                   只扫刚显示出来的这个视图：别的视图还是 display:none，既量不到
+                   尺寸也登记不了，全文档扫一遍等于在入场动画的第一帧白逼一次
+                   样式 + 布局（目标从 133 个降到二十来个），切换会跟手一些。 */
                 window.requestAnimationFrame(function () {
-                    refreshScrollReveal(document);
+                    refreshScrollReveal(document.querySelector('.view.active-view, .article-detail.active'));
                 });
             }
 
@@ -6502,58 +6505,9 @@
                 playReturnEnterAnimation();
             }
 
-            /* 首屏「正在加载博客数据…」的收尾。
-               提示条本身写在 index.html 里（那时 style.css 还没到，必须自带样式），
-               并且要加载超过 3 秒才会露脸；这里只负责把它收掉。
-               收尾方式参考 .site-toast：去掉 .is-visible 触发透明度 + 位移的过渡。 */
-            function hideBootLoading() {
-                const el = document.getElementById('bootLoading');
-                if (!el || el.getAttribute('data-done')) return;
-                // 打标记，让页面里那个 3 秒计时器别再把它放出来
-                el.setAttribute('data-done', '1');
-
-                // 压根没露过脸（3 秒内就加载完了）：什么都不用做
-                if (!el.classList.contains('is-visible')) {
-                    el.setAttribute('aria-hidden', 'true');
-                    return;
-                }
-
-                /* 刚好在 3 秒出头加载完时，提示可能只露脸一百毫秒 ——
-                   那样「闪一下就没了」比不显示还怪。补足最短展示时间再淡出。 */
-                const shownAt = Number(el.getAttribute('data-shown-at') || 0);
-                const played = shownAt ? Date.now() - shownAt : 0;
-                const MIN_VISIBLE = 700;
-                const wait = played > 0 && played < MIN_VISIBLE ? MIN_VISIBLE - played : 0;
-
-                setTimeout(function () {
-                    /* 退场：加 .is-leaving 播一段 @keyframes 淡出，
-                       播完再把两个类都摘掉（元素回到默认隐藏态）。
-                       这里不用「删 .is-visible 靠 transition 过渡」——
-                       两次样式变更可能被合并进同一帧，transition 会被跳过，
-                       表现就是弹窗「啪」地没影了。 */
-                    el.classList.add('is-leaving');
-                    setTimeout(function () {
-                        el.classList.remove('is-visible');
-                        el.classList.remove('is-leaving');
-                        /* 15 秒后可能已经切到「可重载」态：迟到的完成要把它还原，
-                           否则隐藏的提示里会残留一个仍然可聚焦的按钮 */
-                        el.classList.remove('is-slow');
-                        const reloadBtn = el.querySelector('.boot-loading-reload');
-                        if (reloadBtn) {
-                            reloadBtn.hidden = true;
-                            reloadBtn.disabled = false;
-                            reloadBtn.textContent = '重新加载';
-                        }
-                        // 等动画走完再从无障碍树里摘掉，免得读屏软件还念着「正在加载」
-                        el.setAttribute('aria-hidden', 'true');
-                    }, 380);
-                }, wait);
-            }
-
             init();
             // init() 内部无论从哪条分支返回（首页 / 文章直链 / ?view=xxx），
-            // 走到这里都说明数据已经渲染完了，提示条可以退场
-            hideBootLoading();
+            // 走到这里都说明数据已经渲染完了
 
             console.log('✅ Annie 的个人博客已就绪！');
         })();

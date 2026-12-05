@@ -91,12 +91,14 @@
     --mp-muted: var(--color-text-secondary);
     --mp-faint: var(--color-text-tertiary);
     --mp-line: rgba(17, 17, 17, 0.12);
-    /* 窄屏浏览歌词时，基准句两侧那条细线的颜色 */
-    --mp-ref-line: rgba(17, 17, 17, 0.30);
-    /* 首行被正文占满时的降级选中底纹（不参与排版） */
-    --mp-ref-band: rgba(17, 17, 17, 0.05);
     --mp-fill: var(--color-text-primary);
     --mp-hover-bg: var(--card-control-bg);
+    /* 窄屏贴底那一板的外框线（见 ≤640 的 .mp-panel）。
+       两个主题落到同一个灰度 #6f6f6f（就是参考图那条线的亮度）：
+       浅色用 17,17,17 的 60% 压在白上，深色用白 40% 压在 #0f1115 上。
+       浅色千万别再调淡 —— 背板是一张糊过的页面（常见 #8a 上下），
+       线比它浅就成了「面板到页面的一段过渡」，看着等于没有线。 */
+    --mp-edge: rgba(17, 17, 17, 0.60);
     --mp-accent: var(--card-accent);
     --mp-disc: 200px;
     /* 「正在唱的那句」落在歌词区高度的哪个位置：0.5 是正中。
@@ -351,15 +353,22 @@
     margin-top: 12px;
     min-height: 132px;
     max-height: 236px;
-    padding: 2px 2px 18px;
+    /* 下内边距不是装饰：它决定「最后一句能滚到多高」。
+       滚到底时最后一句要落在焦点高度（--mp-lyric-focus）上，末尾就必须留出
+       焦点以下那一段空白，否则它永远贴在底边（见 ui.js 的 syncLyricTail）。
+       值由 JS 按歌词区实时高度算，18px 只是没算过时的兜底。 */
+    padding: 2px 2px var(--mp-lyric-tail, 18px);
     overflow-y: auto;
     overscroll-behavior: contain;
     /* 歌词区照常滚，但不画滚动条：窄屏下那条竖条正压在歌词右边缘，
        很碍眼；滚轮 / 拖拽 / 触摸都还能滚。 */
     scrollbar-width: thin;
-    /* 只让底部淡出：顶部也淡的话，滚到最上面第一句就是虚的 */
-    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 86%, transparent 100%);
-    mask-image: linear-gradient(180deg, #000 0%, #000 86%, transparent 100%);
+    /* 上下都淡出：滚到中间时上下两端的歌词是被「切」出来的，硬边很扎眼。
+       顶部这条带子故意只给 22px（约半行）—— 滚到最上面时第一句就压在这条带上，
+       带子再高整句就淡没了；用像素不用百分比，是因为窄屏 / 桌面的歌词区高度不同，
+       按比例算会让同一句在两边淡的程度差一截。 */
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 22px, #000 86%, transparent 100%);
+    mask-image: linear-gradient(180deg, transparent 0, #000 22px, #000 86%, transparent 100%);
 }
 
 .mp-lyric-line {
@@ -917,8 +926,9 @@ html.mp-modal-open body {
    只覆盖变量。深色下不要用「反色」当悬停：会变成一块发光白点。 */
 [data-theme="dark"] .mp-panel {
     --mp-line: rgba(255, 255, 255, 0.14);
-    --mp-ref-line: rgba(255, 255, 255, 0.32);
-    --mp-ref-band: rgba(255, 255, 255, 0.06);
+    /* 窄屏浮层的外框线：深色下要的是一条看得见的细线，不是一块灰边，
+       0.40 落在 #0f1115 上约等于 #6f7073 —— 和参考图那条线一个亮度 */
+    --mp-edge: rgba(255, 255, 255, 0.40);
     --mp-fill: #e9ebf0;
     --mp-accent: #d98fa2;
 }
@@ -976,76 +986,17 @@ html.mp-modal-open body {
         scrollbar-width: none;
     }
 
-    /* 窄屏没有鼠标悬停，时间默认不渲染，歌词区右侧也不用给它留位置；
-       浏览歌词时才给「基准句」（停在焦点高度上的那一句）露出它自己的时间。 */
+    /* 窄屏没有鼠标悬停，时间一律不渲染，歌词区右侧也不用给它留位置 */
     .mp-lyric-time {
         display: none;
     }
 
-    /* 基准句：正文两侧各一条细线，右端接上这句的参考时间 —— 线是从歌词
-       长出来、指向时间的，读起来就是「这句 ↔ 这个时间」是一行。
-       --mp-ref-y / -lw / -rw / -ro 由 ui.js 量出正文首行的真实边界后写进来
-       （见 measureLyricRef）：折行、字号、时间块宽度怎么变都不会推歪正文。 */
+    /* 基准句：用户自己滚歌词时，停在焦点高度上的那一句只是「变亮」——
+       和正在唱的那句同一个观感，不描线、不出时间、不加底纹。
+       （早期版本在这句两侧画细线 + 右侧露参考时间，用户要求去掉） */
     .mp-lyric.is-browsing .mp-lyric-line.is-ref {
-        position: relative;
         color: var(--mp-fg);
         opacity: 1;
-    }
-
-    .mp-lyric.is-browsing .mp-lyric-line.is-ref::before,
-    .mp-lyric.is-browsing .mp-lyric-line.is-ref::after {
-        content: '';
-        position: absolute;
-        top: var(--mp-ref-y, 50%);
-        height: 1px;
-        background: var(--mp-ref-line);
-        pointer-events: none;
-        /* 换到新的一句时从歌词一侧长出去，方向感来自 transform-origin */
-        animation: mp-ref-line 0.26s cubic-bezier(0.22, 0.61, 0.36, 1) both;
-    }
-
-    .mp-lyric.is-browsing .mp-lyric-line.is-ref::before {
-        left: 0;
-        width: var(--mp-ref-lw, 0px);
-        transform-origin: right center;
-    }
-
-    .mp-lyric.is-browsing .mp-lyric-line.is-ref::after {
-        right: var(--mp-ref-ro, 0px);
-        width: var(--mp-ref-rw, 0px);
-        transform-origin: left center;
-    }
-
-    @keyframes mp-ref-line {
-        from { opacity: 0; transform: scaleX(0.3); }
-        to { opacity: 1; transform: scaleX(1); }
-    }
-
-    /* 基准句的参考时间：仍贴歌词区最右边、与正文首行同一条中线，
-       但窄屏没有悬停，不套桌面那块浅底胶囊 —— 参照稿里就是一行小字 */
-    .mp-lyric.is-browsing .mp-lyric-line.is-ref .mp-lyric-time {
-        display: inline-flex;
-        padding: 0;
-        background: none;
-        opacity: 1;
-        color: var(--mp-muted);
-        animation: mp-ref-time 0.26s ease-out both;
-    }
-
-    @keyframes mp-ref-time {
-        from { opacity: 0; transform: translateX(5px); }
-        to { opacity: 1; transform: translateX(0); }
-    }
-
-    /* 首行被正文占满（长句 / 折行）时长句没有落脚点：不压字、不画半截线，
-       换成一层很淡的底纹 —— 只画背景，不占排版，列表照样不跳。 */
-    .mp-lyric.is-browsing .mp-lyric-line.is-ref.is-ref-band {
-        border-radius: 10px;
-        background: var(--mp-ref-band);
-    }
-
-    .mp-lyric.is-browsing .mp-lyric-line.is-ref.is-ref-band .mp-lyric-time {
-        display: none;
     }
 
     .mp-lyric-empty {
@@ -1102,7 +1053,19 @@ html.mp-modal-open body {
            但也别留太多——控件下面空一大块，看着像没排完 */
         padding-bottom: 4dvh;
         border-radius: 20px 20px 0 0;
-        border-bottom: 0;
+        /* 两侧 + 上沿是一条干净的 1px 细线（颜色见 --mp-edge）：
+           面板贴满屏宽时这条 border 正好压在视口最外沿，浏览器只要因为
+           小数 DPR 或者预览容器把最外那一像素裁掉/糊掉，就会变成
+           「一边有、一边没有」。整体往内让 1px，两条边就都稳稳落在视口里 */
+        width: calc(100% - 2px);
+        margin-inline: auto;
+        border-color: var(--mp-edge);
+        /* 1.5px 而不是 1px：DevTools 设备模拟（把 395px 的视口缩放塞进面板时
+           是 1.26 倍）、系统缩放到非 100% 这类场景里，1 CSS px 会落成 1.2~1.3 个
+           设备像素，左右两条边分到不同的子像素相位，看上去就一边粗一边细。
+           1.5px 能保证两侧都至少盖满一个整像素，粗细看起来一致。
+           底边那截被屏幕下沿截断，宽度 0 */
+        border-width: 1.5px 1.5px 0;
         box-shadow: 0 -12px 44px rgba(0, 0, 0, 0.22);
         animation-name: mpSheetIn;
         animation-duration: 0.46s;
@@ -1194,13 +1157,6 @@ html.mp-modal-open body {
     .mp-art-img,
     .mp-disc,
     .mp-play[data-loading="true"]::after {
-        animation: none;
-    }
-
-    /* 基准句两侧的线：直接落终态，别让「长出来」那段变成看不见 */
-    .mp-lyric.is-browsing .mp-lyric-line.is-ref::before,
-    .mp-lyric.is-browsing .mp-lyric-line.is-ref::after,
-    .mp-lyric.is-browsing .mp-lyric-line.is-ref .mp-lyric-time {
         animation: none;
     }
 }

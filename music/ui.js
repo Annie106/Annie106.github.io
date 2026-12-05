@@ -609,9 +609,12 @@
         }
     }
 
-    /* ---------------- 播放列表行 ---------------- */
-
-    function buildRows(list, variant) {
+    /* ---------------- 播放列表行 ----------------
+     * deferCover：封面先不挂 src，只放 data-src，等这一行所在的列表
+     * 真正露出来、入场动画演完再挂（见 loadDeferredCovers）。
+     * 音乐页那份必须这么做：视图第一次显示的那一刻如果同时开始解码
+     * 十几张封面，解码会一直占着合成线程，350ms 的入场动画直接掉帧。 */
+    function buildRows(list, variant, deferCover) {
         if (!list || list.dataset.built === '1' || !TRACKS.length) return;
         list.dataset.built = '1';
 
@@ -664,7 +667,8 @@
                     /* 加载失败就留着黑胶，不要把 <img> 换成破图 */
                     cover.classList.remove('is-ready');
                 });
-                cover.src = resolveUrl(track.cover);
+                if (deferCover) cover.dataset.src = resolveUrl(track.cover);
+                else cover.src = resolveUrl(track.cover);
                 art.appendChild(cover);
             } else {
                 art.style.setProperty('--row-accent', track.accent || DEFAULT_ACCENT);
@@ -987,7 +991,24 @@
         if (!card) return;
         var rect = card.getBoundingClientRect();
         var avail = window.innerHeight - Math.max(rect.top, 16) - 24;
-        card.style.setProperty('--me-side-max', Math.max(240, Math.round(avail)) + 'px');
+        /* 不要给下限：原来兜的 240 会在矮窗口里让面板伸到视口外，
+           「打开完整曲库」直接被切掉。宁可少露几首，也要留在屏幕里。 */
+        card.style.setProperty('--me-side-max', Math.round(Math.max(0, avail)) + 'px');
+    }
+
+    /* 歌单面板的两个尺寸：自然高度 ≈ 260（列表最多 192 + 上下内边距 +
+       「打开完整曲库」），CSS 里的上限是 300。 */
+    var LIST_MAX = 300;
+    var LIST_NEED = 260;
+    var LIST_GAP = 8;
+
+    /* 吸顶导航常驻顶部，向上弹的面板要从它下沿开始算，
+       否则会整块钻到导航底下（半透明模糊层只透出一条白边）。 */
+    function headerBottom() {
+        var header = document.querySelector('.site-header');
+        if (!header) return 0;
+        var rect = header.getBoundingClientRect();
+        return Math.max(0, Math.min(rect.bottom, window.innerHeight));
     }
 
     /* 停靠与否只在「打开」时决定；收起时不要摘 is-list-side，
@@ -998,13 +1019,25 @@
         var side = canDockSide();
         card.classList.toggle('is-list-side', side);
         if (side) {
+            card.style.removeProperty('--me-list-max');
             card.classList.remove('is-list-upward');
             syncSideMax();
             return;
         }
-        /* 歌单浮层默认往卡片下面弹；下方空间不够（靠近视口底部 / 页脚）
-           就改成往上弹，避免展开后盖住页脚或伸出屏幕外。 */
-        card.classList.toggle('is-list-upward', window.innerHeight - rect.bottom < 300);
+
+        /* 上下各量一遍再决定往哪边弹。只看「下面够不够」会在矮窗口里
+           把面板整个顶到视口外（露出来的那一条还压在导航下面）；
+           反过来只看上面，卡片靠顶时同样会顶出屏幕。
+           所以：下面放得下就放下边，放不下才往上，且上面必须真的更宽裕；
+           选定方向后按那边的剩余空间压高度，宁少露几首也不越界。 */
+        var below = window.innerHeight - rect.bottom - LIST_GAP - 16;
+        var above = rect.top - headerBottom() - LIST_GAP - 16;
+        var up = below < LIST_NEED && above > below;
+        var avail = up ? above : below;
+
+        card.classList.toggle('is-list-upward', up);
+        card.style.setProperty('--me-list-max',
+            Math.round(Math.max(0, Math.min(LIST_MAX, avail))) + 'px');
     }
 
     function toggleCardList() {
@@ -1189,6 +1222,18 @@
 
         /* 封面 <img> 的 load/error 只绑这一次，之后靠 data-cover 切换黑胶 */
         watchCoverArt(el.art, el.cover);
+
+        /* 预热封面（只做一次）：鼠标移到卡片上 / 键盘聚焦 / 手指按下时就先下好，
+           别等「打开完整曲库」点下去 —— 那时视图入场动画正在跑（见 warmCovers）。 */
+        var warmed = false;
+        function warmOnIntent() {
+            if (warmed) return;
+            warmed = true;
+            warmCovers();
+        }
+        card.addEventListener('pointerenter', warmOnIntent, { passive: true });
+        card.addEventListener('focusin', warmOnIntent);
+        card.addEventListener('touchstart', warmOnIntent, { passive: true });
 
         /* 点封面 / 标题 / 歌手那一块 → 打开播放页（设计稿里红圈标的就是这一块）。
            播放键、上一首/下一首、进度、音量都在自己的按钮/滑杆上，不受影响；
@@ -1635,8 +1680,9 @@
             observer.observe(card);
         }
 
-        /* 手机端：滚到页脚时播放条要自动消失（屏幕小，固定条会盖住页脚内容）。
-           桌面端不做页脚避让。scroll 用 passive + rAF 合并，别在回调里直接量布局。 */
+        /* 滚动时只需要把展开的迷你条收回（顺手同步一次可见性）。
+           注意别再按「滚到页脚就隐藏」处理：窄屏迷你条是贴左沿的半枚小胶囊，
+           不挡页脚内容，滚到底还藏起来会显得图标凭空消失。 */
         var scheduled = false;
         window.addEventListener('scroll', function () {
             if (scheduled) return;
@@ -1665,14 +1711,9 @@
             visible = false;
         }
 
-        /* 只在窄屏（手机）滚到页脚时隐藏：页面底部空间有限，固定条会盖住
-           页脚的版权/链接。桌面端（鼠标）不避让，保持原位。 */
-        if (visible && window.innerWidth <= 600) {
-            var footer = document.querySelector('.site-footer');
-            if (footer && footer.getBoundingClientRect().top < window.innerHeight - 4) {
-                visible = false;
-            }
-        }
+        /* 不再做页脚避让：窄屏的迷你条已经收成贴左边缘的半枚小胶囊
+           （见 dock.css 的 ≤600px 段），只占屏幕左沿一小块，不会再盖住
+           页脚的版权/链接。滚到底还把它藏起来反而像「图标消失了」。 */
 
         if (!visible && dock.classList.contains('is-expanded')) collapseDock();
         dock.classList.toggle('is-visible', visible);
@@ -1727,7 +1768,7 @@
     };
 
     /* 统一记录「用户手动滚开了歌词」：除了 detached 标记，还给歌词区挂
-       .is-browsing —— 窄屏只在浏览时给基准句描线、露时间（见 player.css）。 */
+       .is-browsing —— 窄屏只在浏览时高亮中心那句（见 player.css）。 */
     function setLyricDetached(on) {
         lyric.detached = !!on;
         if (!lyric.detached) {
@@ -1899,7 +1940,7 @@
             volFill: layer.querySelector('.mp-vol-fill')
         };
 
-        buildRows(player.rows, 'lg');
+        buildRows(player.rows, 'lg', true);
         watchCoverArt(player.art, player.artImg);
         bindPlayer();
     }
@@ -1968,12 +2009,13 @@
         window.addEventListener('resize', function () {
             if (!playerOpen) return;
             if (playerQueueOpen) pinBodyHeight(true);
-            /* 歌词宽度变了，基准句两侧的线要按新边界重量（下一帧：布局已落定） */
+            /* 歌词区高度变了，焦点高度上的那句可能换了：重新认一次 */
             if (lyric.detached) {
                 window.requestAnimationFrame(function () {
-                    if (playerOpen && lyric.detached) paintLyricRef(nearestLyricIndex(), true);
+                    if (playerOpen && lyric.detached) paintLyricRef(nearestLyricIndex());
                 });
             }
+            syncLyricTail();
         });
     }
 
@@ -1996,6 +2038,9 @@
         if (!playerOpen) return;
         syncBodyFade();
         if (playerQueueOpen) pinBodyHeight(true);
+        /* 歌词区高了矮了，末尾留白和「正在唱的那句」的位置都要跟着走 */
+        syncLyricTail();
+        if (!lyric.detached && lyric.active >= 0) centerLyric(lyric.active);
     }
 
     function enterFullscreen() {
@@ -2185,12 +2230,13 @@
             syncDock();
             /* 面板刚从 display:none 变为可见：renderLyric 那一刻量不到高度，
                正在唱的那句还停在顶部。等一帧把它摆到焦点线上。
-               上次离开时停在浏览态的话，这里也顺便把基准句的线量出来
-               （隐藏状态下量到的全是 0）。 */
+               上次离开时停在浏览态的话，这里顺便把中心那句的高亮补上。 */
             window.requestAnimationFrame(function () {
                 if (!playerOpen) return;
+                /* 面板可见了才量得到歌词区高度：末尾留白先补上，再居中 */
+                syncLyricTail();
                 if (lyric.detached) {
-                    paintLyricRef(nearestLyricIndex(), true);
+                    paintLyricRef(nearestLyricIndex());
                 } else if (lyric.active >= 0) {
                     centerLyric(lyric.active);
                 }
@@ -2200,8 +2246,12 @@
                等动画结束再摆一次（用户这期间动了歌词就不打扰） */
             window.setTimeout(function () {
                 if (!playerOpen) return;
+                /* 歌单封面同样是延后挂的（buildRows 的 deferCover）：
+                   等入场动画演完再取图，动画里就不夹着十几张图的解码 */
+                loadDeferredCovers(player.rows);
+                syncLyricTail();
                 if (lyric.detached) {
-                    paintLyricRef(nearestLyricIndex(), true);
+                    paintLyricRef(nearestLyricIndex());
                     return;
                 }
                 if (lyric.active >= 0) centerLyric(lyric.active);
@@ -2369,6 +2419,8 @@
         if (!on || !narrow) {
             block.style.height = '';
             block.style.flex = '';
+            /* 歌词区弹回原高：末尾留白和「正在唱的那句」都跟着重算 */
+            syncLyricTail();
             return;
         }
         var body = player.body;
@@ -2385,13 +2437,14 @@
         block.style.flex = '0 0 auto';
         block.style.height = pinned + 'px';
 
-        /* 歌词区被压矮了：基准句要按新高度重新认一句、线也要重量
+        /* 歌词区被压矮了：焦点高度上的那句可能换了，重新认一次
            （下一帧，等这一轮布局落定） */
         if (lyric.detached) {
             window.requestAnimationFrame(function () {
-                if (playerOpen && lyric.detached) paintLyricRef(nearestLyricIndex(), true);
+                if (playerOpen && lyric.detached) paintLyricRef(nearestLyricIndex());
             });
         }
+        syncLyricTail();
     }
 
     /* 歌单在面板底部展开，小屏上很可能落在可视区之外：
@@ -2731,6 +2784,7 @@
         /* 歌词是 fetch 回来的，或者是打开播放页那一刻本来就暂停着：
            画完立刻按当前进度认一次「现在唱到哪句」，不然要等下一次
            timeupdate 才有高亮和居中（暂停时永远等不到）。 */
+        syncLyricTail();
         lyric.active = -1;
         syncLyric(true);
         /* 重新渲染过：基准句的引用全废了，还停在浏览态就重新认一句 */
@@ -2848,6 +2902,25 @@
         return value > 1 ? value / 100 : value;
     }
 
+    /* 末尾留白：滚到底时最后一句也要能停在焦点高度上。
+       滚动范围 = 内容高 - 可视高，最后一句中心离内容末尾只有半行，
+       所以末尾必须补出「焦点以下那一段」的空位（--mp-lyric-tail）。
+       少补 → 最后一句永远贴底；多补 → 到底时最后一句跑到焦点上方。
+       所以按歌词区实时高度和最后一行实测高度算，不写死。 */
+    function syncLyricTail() {
+        var box = player && player.lyric;
+        if (!box) return;
+        var last = lyric.nodes.length ? lyric.nodes[lyric.nodes.length - 1] : null;
+        if (!last) {
+            /* 没有歌词（空状态提示）：别留一大块空白，回到原始内边距 */
+            box.style.setProperty('--mp-lyric-tail', '18px');
+            return;
+        }
+        var half = last.offsetHeight / 2;
+        var tail = box.clientHeight * (1 - lyricFocusRatio(box)) - half;
+        box.style.setProperty('--mp-lyric-tail', Math.max(18, Math.round(tail)) + 'px');
+    }
+
     function centerLyric(index) {
         var box = player && player.lyric;
         var node = lyric.nodes[index];
@@ -2951,14 +3024,9 @@
     }
 
     /* ---------------- 窄屏 · 基准句（.is-ref） ----------------
-     * 手机没有悬停，时间平时根本不出现。用户自己滚歌词时，停在焦点高度上的
-     * 那一句就是「正在看的那句」：给它描两条细线，右边露出它自己的参考时间
-     * （参照稿里 00:32 + 点击从这里播放 那一套，时间按本站版式放右侧）。
-     *
-     * 线的位置**必须按正文首行的真实边界量**：正文是整行居中的，折行宽度、
-     * 字号、时间块宽度都会变。写死百分比、或给 line 加 flex 让位，要么把正文
-     * 挤偏，要么让长句提前折行、整行变高 —— 那就成了「列表跳动」。
-     * 所以这里量一次、把结果写进行内自定义属性，CSS 只负责画。
+     * 手机没有悬停，平时只有「正在唱的那句」是亮的。用户自己滚歌词时，
+     * 停在焦点高度上的那一句就是「正在看的那句」，给它同样的高亮
+     * （颜色提亮 + 不透明），仅此而已 —— 不描线、不出时间、不加底纹。
      */
 
     var lyricRefRaf = 0;
@@ -3009,7 +3077,7 @@
         });
     }
 
-    function paintLyricRef(index, force) {
+    function paintLyricRef(index) {
         var box = player && player.lyric;
         if (!box) return;
         if (!lyric.detached || !isLyricChrome() || index < 0) {
@@ -3021,78 +3089,13 @@
             clearLyricRef();
             return;
         }
-        /* 同一句：只在被要求时重量一次（转屏 / 歌词区高度变了）。
-           滚动过程中每帧都量会把样式反复写脏，没必要。 */
-        if (!force && index === lyric.ref && node.classList.contains('is-ref')) return;
+        if (index === lyric.ref) return;
 
-        if (lyric.ref !== index) {
-            if (lyric.ref >= 0 && lyric.nodes[lyric.ref]) {
-                lyric.nodes[lyric.ref].classList.remove('is-ref');
-            }
-            lyric.ref = index;
-            node.classList.add('is-ref');
+        if (lyric.ref >= 0 && lyric.nodes[lyric.ref]) {
+            lyric.nodes[lyric.ref].classList.remove('is-ref');
         }
-        measureLyricRef(node);
-    }
-
-    /* 正文首行相对这一行的左 / 右 / 垂直中线。
-       Range 的 getClientRects 一行一个矩形，第一个就是首行 ——
-       折行的句子两条线也只贴着第一行，不会横穿第二行。 */
-    function lyricFirstLine(node, text) {
-        var rowRect = node.getBoundingClientRect();
-        var rect = null;
-        if (document.createRange) {
-            try {
-                var range = document.createRange();
-                range.selectNodeContents(text);
-                var rects = range.getClientRects();
-                if (rects.length) rect = rects[0];
-            } catch (error) {}
-        }
-        if (!rect) rect = text.getBoundingClientRect();
-        return {
-            left: rect.left - rowRect.left,
-            right: rect.right - rowRect.left,
-            center: rect.top - rowRect.top + rect.height / 2
-        };
-    }
-
-    function measureLyricRef(node) {
-        var text = node.querySelector('.mp-lyric-text');
-        if (!text) {
-            /* 没时间的行（纯文本 LRC）：只保留选中对比度，不描线也不出时间 */
-            node.classList.remove('is-ref-band');
-            node.style.setProperty('--mp-ref-lw', '0px');
-            node.style.setProperty('--mp-ref-rw', '0px');
-            return;
-        }
-        var line = lyricFirstLine(node, text);
-        /* 宽度取内容盒：不带 border，等于 row 的 padding box，和伪元素的
-           left/right 同一个基准；getBoundingClientRect 会把进场动画的
-           translateX 算进去，线就会短 5px */
-        var width = node.clientWidth;
-
-        /* 右端接到时间块左边：时间块宽度随内容走（00:01 和 10:00 不一样），
-           定死一个预留宽度迟早会压住数字。offsetLeft 同样不吃 transform。 */
-        var rightEdge = width;
-        var stamp = node.querySelector('.mp-lyric-time');
-        var cramped = false;
-        if (stamp && stamp.offsetWidth) {
-            rightEdge = Math.min(width, stamp.offsetLeft - 8);
-            /* 首行被正文占满（长句 / 折行）：时间没地方站，硬贴上去就是压字。
-               这种行不画线也不出时间，改成一层淡底纹标记选中（见 player.css） */
-            cramped = line.right > stamp.offsetLeft - 4;
-        }
-        node.classList.toggle('is-ref-band', cramped);
-
-        /* 两侧各让出 10px 呼吸；短到看不清就不画（长句剩不下地方很正常） */
-        var lw = line.left - 10;
-        var rw = rightEdge - line.right - 10;
-
-        node.style.setProperty('--mp-ref-y', Math.round(line.center) + 'px');
-        node.style.setProperty('--mp-ref-lw', lw >= 12 ? Math.round(lw) + 'px' : '0px');
-        node.style.setProperty('--mp-ref-rw', rw >= 12 ? Math.round(rw) + 'px' : '0px');
-        node.style.setProperty('--mp-ref-ro', Math.max(0, Math.round(width - rightEdge)) + 'px');
+        lyric.ref = index;
+        node.classList.add('is-ref');
     }
 
     /* 播放器里任意一次操作都从这一刻重新数 5 秒（没滚开就不用管） */
@@ -3111,9 +3114,39 @@
 
     /* ---------------- 站内音乐页 ---------------- */
 
+    /* 音乐页封面的延迟挂载（配合 buildRows 的 deferCover）：
+       视图入场动画 350ms，如果在它启动的同一帧开始解码十几张封面，
+       解码线程会把动画挤掉帧。等列表真正进视口、入场动画演完再挂 src，
+       用户看到的是「黑胶占位 → 封面淡入」，和原来的设计一致。 */
+    var VIEW_ENTER_ANIM_MS = 400;
+
+    function loadDeferredCovers(list) {
+        if (!list) return;
+        var covers = list.querySelectorAll('.mt-cover[data-src]');
+        for (var i = 0; i < covers.length; i += 1) {
+            covers[i].src = covers[i].getAttribute('data-src');
+            covers[i].removeAttribute('data-src');
+        }
+    }
+
+    function watchViewCovers(list) {
+        if (!list) return;
+        if (typeof window.IntersectionObserver !== 'function') {
+            loadDeferredCovers(list);
+            return;
+        }
+        var io = new IntersectionObserver(function (entries) {
+            if (!entries[0] || !entries[0].isIntersecting) return;
+            io.disconnect();
+            window.setTimeout(function () { loadDeferredCovers(list); }, VIEW_ENTER_ANIM_MS);
+        });
+        io.observe(list);
+    }
+
     function bindView() {
         if (!view) return;
-        buildRows(el.viewRows, 'lg');
+        buildRows(el.viewRows, 'lg', true);
+        watchViewCovers(el.viewRows);
 
         /* 音乐页顶部只留「打开播放页面」这一个入口：它把播放浮层拉起来，
            不负责起播（起播是曲目行 / 播放页里那颗播放键的事）。
@@ -3142,6 +3175,32 @@
            独立页 /music/ 已经撤掉，改由 script.js 的 SPA 路由切到音乐视图
            （annie:open-view 事件，会压历史记录、按返回能退回原页）。 */
         document.dispatchEvent(new CustomEvent('annie:open-view', { detail: { view: 'music' } }));
+    }
+
+    /* ---------------- 封面预热 ----------------
+     * 曲目行的封面（音乐页 / 播放页歌单）都是延后挂 src 的（见 buildRows 的
+     * deferCover）：不延后的话，视图第一次显示的那一帧就开始解码十几张封面，
+     * 解码一直占着合成，350ms 的入场动画直接掉帧。
+     * 延后之后封面要等动画演完才来，所以鼠标移到卡片上、键盘聚焦、手指按下时
+     * 先悄悄下载并 decode() 一遍 —— 真点开「打开完整曲库」时直接命中缓存，
+     * 动画一结束封面就在了。
+     * 省流量：只有真的对卡片有动作才下（不是首屏无条件预取），
+     * Save-Data 或 2G 网络直接跳过（封面一共约 140KB）。 */
+    function warmCovers() {
+        var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+        if (conn && (conn.saveData || /2g$/.test(conn.effectiveType || ''))) return;
+        var images = [];
+        TRACKS.forEach(function (track) {
+            if (!track.cover) return;
+            var img = new Image();
+            img.decoding = 'async';
+            img.src = resolveUrl(track.cover);
+            images.push(img);
+        });
+        /* 只下载不解码等于没热：decode() 才会把位图放进解码缓存 */
+        images.forEach(function (img) {
+            if (img.decode) img.decode().catch(function () {});
+        });
     }
 
     /* ---------------- 启动 ---------------- */
