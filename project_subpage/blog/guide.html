@@ -1303,7 +1303,7 @@ pinned: false
 };</code></pre>
                 <p>前面的 <code>10</code> 是文章 id。没配过的文章会自动显示「复制文章链接」「查看评论」「问题反馈」三个默认项。</p>
                 <p>菜单项支持三种类型：<code>link</code>（打开指定网址或页面）、<code>article</code>（打开站内文章详情）、<code>externalPage</code>（打开这篇文章自己配置的独立页面）。想加一项就照上面的格式复制一行。</p>
-                <p>反馈表单是站内视图 <code>/?view=feedback</code>（和「全部折腾」同一套，不单独占一个页面）：表单结构在 <code>index.html</code> 的 <code>#view-feedback</code> 里，样式在 <code>css/style.css</code> 的「问题反馈视图」一节，校验和提交逻辑在 <code>js/script.js</code> 的「问题反馈 / 提交成功」一节。反馈类型包括「文章问题」「Bug 反馈」「功能建议」「排版样式」和「其他」。<code>project_subpage/blog/feedback.html</code> 现在只是个跳转桩，旧链接跟过来会自动落到新地址。</p>
+                <p>反馈表单是站内视图 <code>/?view=feedback</code>（和「全部折腾」同一套，不单独占一个页面）：表单结构在 <code>js/feedback-view.js</code> 里（<code>#view-feedback</code> 的标记 + 校验与提交逻辑），样式在 <code>css/feedback-view.css</code>。这两份是<strong>按需加载</strong>的 —— 只有真的进了反馈页 / 提交成功页，<code>js/script.js</code> 才会把它们注入进来，首页和文章页不再下载这几百行。反馈类型包括「文章问题」「Bug 反馈」「功能建议」「排版样式」和「其他」。<code>project_subpage/blog/feedback.html</code> 现在只是个跳转桩，旧链接跟过来会自动落到新地址。</p>
 
                 <!-- 6.7 分享文章 -->
                 <h3 class="guide-subtitle">

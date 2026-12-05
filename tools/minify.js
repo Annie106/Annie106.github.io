@@ -69,7 +69,10 @@ const ASSERTIONS = {
     'music/ui.js': ['AnnieMusicUI'],
     'music/tracks.js': ['window.ANNIE_MUSIC_TRACKS'],
     'js/script.js': ['function openArticle', 'function switchView'],
+    /* 反馈视图是动态注入的：这个全局名被改名，ensureFeedbackView 会静默挂不上 */
+    'js/feedback-view.js': ['window.AnnieFeedbackView'],
     'css/style.css': ['.article-content', '@import'],
+    'css/feedback-view.css': ['.feedback-view', '.thanks-view'],
 };
 
 function kb(bytes) {

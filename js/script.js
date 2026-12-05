@@ -59,8 +59,10 @@
             const movieSubmissionFrame = $('#movieSubmissionFrame');
             const movieSubmissionClose = $('#movieSubmissionClose');
             const viewArticle = $('#view-article');
-            const viewFeedback = $('#view-feedback');
-            const viewThanks = $('#view-thanks');
+            /* 反馈 / 感谢两个视图是按需加载的（见 ensureFeedbackView）：
+               首屏的 DOM 里没有它们，挂上之后才在这里补引用，所以不能用 const。 */
+            let viewFeedback = $('#view-feedback');
+            let viewThanks = $('#view-thanks');
             const viewComments = $('#view-comments');
             const postsListHome = $('#postsListHome');
             const postsListBlog = $('#postsListBlog');
@@ -171,8 +173,8 @@
             /* 评论视图要带的那篇文章（ca / ct），同一个道理 */
             let commentsContext = { id: '', title: '' };
             let commentsEntryActive = false;
-            // 感谢页的倒计时句柄，切走视图时要清掉
-            let thanksCountdownTimer = null;
+            /* 感谢页倒计时句柄现在由 js/feedback-view.js 自己管，
+               切走视图时调 stopThanksCountdown() 转发一下就行。 */
             // ==================== 搜索状态 ====================
             // 当前关键词始终以输入框的值为准，不另存一份，避免两边不一致。
             let searchOpen = false;
@@ -5370,6 +5372,21 @@
             });
 
             function switchView(viewName) {
+                /* 反馈 / 感谢是懒加载的视图：还没挂上时先拉资源，挂好了再切。
+                   这里必须记一个令牌 —— 加载那几百毫秒里用户可能又点了首页 / 文章，
+                   那次切换会立刻执行；等脚本回来时不能再把画面抢回反馈页。 */
+                if ((viewName === 'feedback' || viewName === 'thanks') && !feedbackViewMounted()) {
+                    const token = ++feedbackSwitchToken;
+                    ensureFeedbackView().then(function () {
+                        if (token !== feedbackSwitchToken) return;
+                        switchView(viewName);
+                    }, function () {
+                        if (token !== feedbackSwitchToken) return;
+                        showToast('反馈页加载失败，请检查网络后重试', true);
+                    });
+                    return;
+                }
+                feedbackSwitchToken += 1;
                 const previousView = currentView;
                 // 上一次切视图排下的滚动恢复任务立刻作废，
                 // 免得它在新视图里把滚动条拽回旧位置
@@ -5395,6 +5412,8 @@
                 if (viewName !== 'thanks') stopThanksCountdown();
                 [viewHome, viewBlog, viewArchive, viewTweaks, viewTags, viewMusic, viewMovie, viewAbout,
                     viewArticle, viewFeedback, viewThanks, viewComments].forEach(v => {
+                    // 反馈 / 感谢在加载完成前是 null，跳过就好
+                    if (!v) return;
                     v.style.display = 'none';
                     v.classList.remove('active-view');
                 });
@@ -5531,75 +5550,95 @@
                 switchView('home');
             }
 
-            // ==================== 问题反馈 / 提交成功 ====================
-            /* 反馈页与感谢页现在都是站内视图（?view=feedback / ?view=thanks），
-               原来那两张独立 HTML 里的表单和样式已经搬进 index.html + style.css：
-               旧的 project_subpage/blog/feedback.html 已归档成 archive/feedback.html
-               的跳转桩（老链接由根目录 404.html 接住再送过来），
-               thanks.html 继续给电影投稿那个 iframe 面板用（它带 ?embedded=1）。 */
-            const feedbackForm = $('#feedbackForm');
-            const feedbackArticleCard = $('#feedbackArticleCard');
-            const feedbackArticleTitle = $('#feedbackArticleTitle');
-            const feedbackArticleIdInput = $('#feedbackArticleId');
-            const feedbackArticleTitleInput = $('#feedbackArticleTitleInput');
-            const feedbackTypeOther = $('#feedbackTypeOther');
-            const feedbackTypeOtherBox = $('#feedbackTypeOtherBox');
-            const feedbackTypeOtherText = $('#feedbackTypeOtherText');
-            const feedbackSubmit = $('#feedbackSubmit');
-            const feedbackSubmitHint = $('#feedbackSubmitHint');
-            const feedbackCancel = $('#feedbackCancel');
-            const feedbackContactBox = $('#feedbackContactBox');
-            const feedbackContactValue = $('#feedbackContactValue');
-            const feedbackContactValueLabel = $('#feedbackContactValueLabel');
-            const feedbackContactRadios = feedbackForm
-                ? feedbackForm.querySelectorAll('input[name="contact_allowed"]')
-                : [];
-            const feedbackContactTypeRadios = feedbackForm
-                ? feedbackForm.querySelectorAll('input[name="contact_type"]')
-                : [];
-            const thanksCountdown = $('#thanksCountdown');
-            // web3forms 的 redirect 只认绝对的 https 地址，这里按当前环境拼好
-            const FEEDBACK_THANKS_PATH = 'index.html?view=thanks';
-            //修改反馈可提交次数
-            const FEEDBACK_DAILY_LIMIT = 1;
-            const FEEDBACK_DAILY_COUNT_KEY = 'annie-feedback-daily-count';
+            // ==================== 问题反馈 / 提交成功（按需加载） ====================
+            /* 反馈页与感谢页仍然是站内视图（?view=feedback / ?view=thanks），
+               但标记和逻辑已经搬出主文档：
+                 js/feedback-view.js    ← 视图标记 + 表单交互（window.AnnieFeedbackView）
+                 css/feedback-view.css  ← 两段样式
+               只有用户真的切到这两个视图时才注入。以前它们是跟着首屏一起下载的，
+               而首页 / 文章页根本用不到那 500 行样式和三百多行表单逻辑。
 
-            function getLocalDateKey() {
-                const now = new Date();
-                const month = String(now.getMonth() + 1).padStart(2, '0');
-                const day = String(now.getDate()).padStart(2, '0');
-                return now.getFullYear() + '-' + month + '-' + day;
+               switchView 里有一层守卫：视图还没挂上时先加载，加载完再切；
+               加载的那几帧里旧视图继续显示，不会先白一下。
+               ⚠️ 地址一律用 siteBaseUrl() 拼：文章页的 URL 会被改写成 /posts/<id>/，
+                  相对路径的 js/… 会被解析成 /posts/<id>/js/…，直接 404。 */
+            let feedbackViewLoading = null;
+            /* 排队等待加载的切换请求只认最后一次：加载期间用户可能又点了别的入口，
+               那次切换会立刻执行，等脚本回来时不能把画面抢回反馈页。 */
+            let feedbackSwitchToken = 0;
+
+            function feedbackViewMounted() {
+                return !!(window.AnnieFeedbackView && window.AnnieFeedbackView.isMounted());
             }
 
-            function getFeedbackDailyCount() {
-                const saved = window.localStorage.getItem(FEEDBACK_DAILY_COUNT_KEY);
-                if (!saved) return 0;
-                const record = JSON.parse(saved);
-                if (!record || record.date !== getLocalDateKey()) return 0;
-                if (!Number.isInteger(record.count) || record.count < 0) {
-                    throw new Error('反馈提交次数记录无效');
-                }
-                return record.count;
+            function loadFeedbackStyle() {
+                return new Promise(function (resolve) {
+                    // 脚本加载失败后重试时，样式可能已经在页面里了，别重复插一份
+                    if (document.querySelector('link[data-feedback-view-style]')) {
+                        resolve();
+                        return;
+                    }
+                    const link = document.createElement('link');
+                    link.rel = 'stylesheet';
+                    link.href = siteBaseUrl() + 'css/feedback-view.css';
+                    link.setAttribute('data-feedback-view-style', '');
+                    link.onload = function () { resolve(); };
+                    /* 样式挂了也继续：宁可裸样式，也别让反馈页直接打不开。
+                       和音乐模块的 loadStyle 同一个取舍。 */
+                    link.onerror = function () { resolve(); };
+                    document.head.appendChild(link);
+                });
             }
 
-            function saveFeedbackDailyCount(count) {
-                window.localStorage.setItem(FEEDBACK_DAILY_COUNT_KEY, JSON.stringify({
-                    date: getLocalDateKey(),
-                    count: count,
-                }));
+            function loadFeedbackScript() {
+                return new Promise(function (resolve, reject) {
+                    // 同理：重试时脚本可能已经插过一次了，重复执行会再挂一份同样的视图
+                    if (document.querySelector('script[data-feedback-view]')) {
+                        resolve();
+                        return;
+                    }
+                    const script = document.createElement('script');
+                    script.src = siteBaseUrl() + 'js/feedback-view.js';
+                    script.async = false;
+                    script.setAttribute('data-feedback-view', '');
+                    script.onload = function () { resolve(); };
+                    script.onerror = function () { reject(new Error('反馈视图脚本加载失败')); };
+                    document.body.appendChild(script);
+                });
+            }
+
+            function ensureFeedbackView() {
+                if (feedbackViewMounted()) return Promise.resolve();
+                if (feedbackViewLoading) return feedbackViewLoading;
+                feedbackViewLoading = Promise.all([loadFeedbackStyle(), loadFeedbackScript()])
+                    .then(function () {
+                        window.AnnieFeedbackView.mount({
+                            context: feedbackContext,
+                            goHome: goHome,
+                            showToast: showToast,
+                            siteBaseUrl: siteBaseUrl(),
+                        });
+                        // 视图是现插的，文件开头取到的那两个引用一直是 null，这里补上
+                        viewFeedback = $('#view-feedback');
+                        viewThanks = $('#view-thanks');
+                    })
+                    .catch(function (error) {
+                        // 失败后允许下次重试；否则一次网络抖动就把入口永久钉死
+                        feedbackViewLoading = null;
+                        throw error;
+                    });
+                return feedbackViewLoading;
             }
 
             /* 把「这次反馈针对哪篇文章」写进表单的隐藏字段和顶部卡片。
+               视图还没挂上时只存着，mount 时会把这份上下文带过去。
                没有文章（比如直接从地址栏打开反馈页）时整张卡片收起来。 */
             function applyFeedbackContext(ctx) {
                 const id = ctx && ctx.id !== undefined && ctx.id !== null ? String(ctx.id) : '';
                 const title = ctx && ctx.title ? String(ctx.title) : '';
                 feedbackContext = { id: id, title: title };
-                if (feedbackArticleIdInput) feedbackArticleIdInput.value = id;
-                if (feedbackArticleTitleInput) feedbackArticleTitleInput.value = title;
-                if (feedbackArticleCard && feedbackArticleTitle) {
-                    feedbackArticleCard.hidden = !title;
-                    feedbackArticleTitle.textContent = title;
+                if (window.AnnieFeedbackView && window.AnnieFeedbackView.setContext) {
+                    window.AnnieFeedbackView.setContext(id, title);
                 }
             }
 
@@ -5643,196 +5682,24 @@
                 rememberEntryScroll();
                 pushViewHistoryEntry('feedback', true);
                 switchView('feedback');
-                window.scrollTo({ top: 0, behavior: 'instant' });
-            }
-
-            /* ============================================================
-               一句话 checkValidity() 就能把所有必填校验做完：
-               浏览器会检查表单里所有带 required 的字段，
-               单选组只要组里有一个 required，整组都算必填。
-               ============================================================ */
-            function updateFeedbackSubmitState() {
-                if (!feedbackForm || !feedbackSubmit) return;
-                const ok = feedbackForm.checkValidity();
-                let count;
-                try {
-                    count = getFeedbackDailyCount();
-                } catch (error) {
-                    feedbackSubmit.disabled = true;
-                    if (feedbackSubmitHint) {
-                        feedbackSubmitHint.textContent = '无法读取每日反馈次数，请检查浏览器存储设置后重试';
-                    }
-                    return;
-                }
-                const remaining = Math.max(0, FEEDBACK_DAILY_LIMIT - count);
-                feedbackSubmit.disabled = !ok || remaining === 0;
-                if (feedbackSubmitHint) {
-                    if (remaining === 0) {
-                        feedbackSubmitHint.textContent = '今日反馈次数已达上限';
-                    } else {
-                        feedbackSubmitHint.textContent = ok
-                            ? '信息已填写完整，可以提交'
-                            : '请填写必填项后提交';
-                    }
+                /* 视图还在加载时先别滚：这会先把用户正在读的那篇文章拽到顶部。
+                   加载完成后那次 switchView 会按 viewScrollPositions.feedback = 0
+                   自己归零，滚动位置不会丢。 */
+                if (feedbackViewMounted()) {
+                    window.scrollTo({ top: 0, behavior: 'instant' });
                 }
             }
 
-            function isFeedbackContactAllowed() {
-                if (!feedbackForm) return false;
-                const checked = feedbackForm.querySelector('input[name="contact_allowed"]:checked');
-                return !!checked && checked.value === '允许';
-            }
-
-            /* 只有在「允许联系」时才展开联系方式，并同步切换必填状态：
-               隐藏的输入框如果还挂着 required，表单永远提交不了。 */
-            function updateFeedbackContactField() {
-                if (!feedbackContactBox) return;
-                const allowed = isFeedbackContactAllowed();
-                feedbackContactBox.classList.toggle('visible', allowed);
-                if (allowed) {
-                    if (feedbackContactTypeRadios[0]) feedbackContactTypeRadios[0].required = true;
-                    return;
-                }
-                feedbackContactTypeRadios.forEach(function (radio) {
-                    radio.required = false;
-                    radio.checked = false;
-                });
-                if (feedbackContactValue) {
-                    feedbackContactValue.required = false;
-                    feedbackContactValue.disabled = true;
-                    feedbackContactValue.type = 'text';
-                    feedbackContactValue.placeholder = '请先选择联系方式类型';
-                    feedbackContactValue.value = '';
-                }
-                if (feedbackContactValueLabel) feedbackContactValueLabel.textContent = '你的联系方式';
-            }
-
-            // 感谢页倒计时：结束后回首页，返回键不会再把用户带回感谢页
+            /* 感谢页的倒计时也跟着视图搬进了 js/feedback-view.js。
+               这里只做转发：switchView 每次切走都要停表，模块没加载时无事可做。 */
             function startThanksCountdown() {
-                stopThanksCountdown();
-                if (!thanksCountdown) return;
-                let secondsLeft = 3;
-                thanksCountdown.textContent = secondsLeft + ' 秒后自动返回首页';
-                thanksCountdownTimer = window.setInterval(function () {
-                    secondsLeft -= 1;
-                    if (secondsLeft > 0) {
-                        thanksCountdown.textContent = secondsLeft + ' 秒后自动返回首页';
-                        return;
-                    }
-                    stopThanksCountdown();
-                    // goHome() 会把当前这条历史记录改写成首页
-                    goHome();
-                    showToast('反馈已提交，谢谢！');
-                }, 1000);
+                if (window.AnnieFeedbackView) window.AnnieFeedbackView.startThanksCountdown();
             }
 
             function stopThanksCountdown() {
-                if (thanksCountdownTimer) {
-                    window.clearInterval(thanksCountdownTimer);
-                    thanksCountdownTimer = null;
-                }
+                if (window.AnnieFeedbackView) window.AnnieFeedbackView.stopThanksCountdown();
             }
 
-            if (feedbackForm) {
-                // 提交成功后的落点（绝对地址；file:// 预览时 web3forms 会拦跳转，干脆不带）
-                const redirectField = feedbackForm.querySelector('input[name="redirect"]');
-                if (redirectField) {
-                    if (/^https?:$/.test(window.location.protocol)) {
-                        redirectField.value = new URL(FEEDBACK_THANKS_PATH, window.location.href).href;
-                    } else {
-                        redirectField.remove();
-                    }
-                }
-
-                /* 选到「其他」时，把补充说明框显出来并设为必填；
-                   切走时清空，别把上一条说明残留在表单里 */
-                feedbackForm.querySelectorAll('input[name="type"]').forEach(function (radio) {
-                    radio.addEventListener('change', function () {
-                        if (!feedbackTypeOther || !feedbackTypeOtherBox || !feedbackTypeOtherText) return;
-                        if (feedbackTypeOther.checked) {
-                            feedbackTypeOtherBox.classList.add('visible');
-                            feedbackTypeOtherText.required = true;
-                            feedbackTypeOtherText.focus();
-                        } else {
-                            feedbackTypeOtherBox.classList.remove('visible');
-                            feedbackTypeOtherText.required = false;
-                            feedbackTypeOtherText.value = '';
-                        }
-                        updateFeedbackSubmitState();
-                    });
-                });
-
-                feedbackContactRadios.forEach(function (radio) {
-                    radio.addEventListener('change', function () {
-                        updateFeedbackContactField();
-                        updateFeedbackSubmitState();
-                    });
-                });
-
-                // 微信 / 邮箱 切换时改输入框类型、占位文案和字段名
-                feedbackContactTypeRadios.forEach(function (radio) {
-                    radio.addEventListener('change', function () {
-                        if (!feedbackContactValue) return;
-                        feedbackContactValue.disabled = false;
-                        feedbackContactValue.required = true;
-                        if (radio.value === '邮箱') {
-                            feedbackContactValue.type = 'email';
-                            feedbackContactValue.placeholder = '请输入你的邮箱地址';
-                            if (feedbackContactValueLabel) feedbackContactValueLabel.textContent = '你的邮箱地址';
-                        } else {
-                            feedbackContactValue.type = 'text';
-                            feedbackContactValue.placeholder = '请输入你的微信号';
-                            if (feedbackContactValueLabel) feedbackContactValueLabel.textContent = '你的微信号';
-                        }
-                        feedbackContactValue.value = '';
-                        updateFeedbackSubmitState();
-                    });
-                });
-
-                feedbackForm.addEventListener('input', updateFeedbackSubmitState);
-                feedbackForm.addEventListener('change', updateFeedbackSubmitState);
-
-                feedbackForm.addEventListener('submit', function (e) {
-                    if (!feedbackForm.checkValidity()) {
-                        e.preventDefault();
-                        updateFeedbackSubmitState();
-                        return;
-                    }
-                    let count;
-                    try {
-                        count = getFeedbackDailyCount();
-                        if (count >= FEEDBACK_DAILY_LIMIT) {
-                            e.preventDefault();
-                            updateFeedbackSubmitState();
-                            return;
-                        }
-                        saveFeedbackDailyCount(count + 1);
-                    } catch (error) {
-                        e.preventDefault();
-                        if (feedbackSubmitHint) {
-                            feedbackSubmitHint.textContent = '无法保存每日反馈次数，请检查浏览器存储设置后重试';
-                        }
-                        if (feedbackSubmit) feedbackSubmit.disabled = true;
-                        return;
-                    }
-                    if (feedbackSubmit) {
-                        feedbackSubmit.classList.add('loading');
-                        feedbackSubmit.disabled = true;
-                    }
-                    if (feedbackSubmitHint) {
-                        feedbackSubmitHint.textContent = '正在提交……';
-                    }
-                });
-
-                updateFeedbackContactField();
-                updateFeedbackSubmitState();
-            }
-
-            if (feedbackCancel) {
-                feedbackCancel.addEventListener('click', function () {
-                    goHome();
-                });
-            }
 
             // ==================== 文章评论视图 ====================
             /* 原来是独立页 project_subpage/blog/comments.html（已归档成 archive/comments.html
@@ -6489,11 +6356,28 @@
                 // 不受本地界面记忆影响。
                 const urlView = new URL(window.location.href).searchParams.get(VIEW_PARAM);
                 /* 音乐页已经内嵌为站内视图 ?view=music，和关于/归档/折腾一样直接打开。 */
-                if (urlView === 'about' || urlView === 'archive' || urlView === 'tweaks'
-                    || urlView === 'tags' || urlView === 'music'
-                    || urlView === 'feedback' || urlView === 'thanks' || urlView === 'comments') {
-                    // 反馈 / 评论的文章信息跟着地址栏走，直接打开也能带上
+                /* 反馈 / 感谢视图不在首屏 HTML 里，得先把资源拉下来再切：
+                   直接 switchView 也能用（它自己会排一次队），但入场动画会
+                   演在还显示着的上一页上，所以这里显式等加载完成。 */
+                if (urlView === 'feedback' || urlView === 'thanks') {
                     if (urlView === 'feedback') applyFeedbackContext(readFeedbackContextFromUrl());
+                    /* 和 switchView 里那层守卫用同一个令牌：加载期间用户点了首页 / 文章，
+                       那边会立刻切走并让令牌 +1，这里就不能再把画面抢回来。 */
+                    const token = ++feedbackSwitchToken;
+                    ensureFeedbackView().then(function () {
+                        if (token !== feedbackSwitchToken) return;
+                        switchView(urlView);
+                        playReturnEnterAnimation();
+                    }, function () {
+                        if (token !== feedbackSwitchToken) return;
+                        showToast('反馈页加载失败，请检查网络后重试', true);
+                        switchView('home');
+                    });
+                    return;
+                }
+                if (urlView === 'about' || urlView === 'archive' || urlView === 'tweaks'
+                    || urlView === 'tags' || urlView === 'music' || urlView === 'comments') {
+                    // 评论的文章信息跟着地址栏走，直接打开也能带上
                     if (urlView === 'comments') applyCommentsContext(readCommentsContextFromUrl());
                     switchView(urlView);
                     playReturnEnterAnimation();

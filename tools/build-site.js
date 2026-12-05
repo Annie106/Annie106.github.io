@@ -85,6 +85,11 @@ const MUST_HAVE = [
     'css/style.css',
     'js/script.js',
     'js/posts-data.js',
+    /* 反馈视图是按需加载的独立资源（见 js/script.js 的 ensureFeedbackView），
+       少了任何一个，反馈页 / 提交成功页都会打不开 —— 但首页仍然一切正常，
+       所以必须在这里点名，不能等用户点了才发现。 */
+    'css/feedback-view.css',
+    'js/feedback-view.js',
     'fonts/remixicon.woff2',
     'feed.xml',
 ];

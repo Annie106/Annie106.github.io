@@ -86,6 +86,8 @@ posts/                      文章本体：每篇一个 Markdown 文件（前置
 js/posts-data.js            由 posts/*.md 生成的文章数据（**不要手改**）
 js/markdown.js              正文的 Markdown 渲染器，浏览器和构建脚本共用这一份
 js/script.js                筛选、搜索、路由、页面状态
+js/feedback-view.js         反馈页 / 提交成功页的标记与表单逻辑（按需加载）
+css/feedback-view.css       反馈页 / 提交成功页样式（按需加载）
 js/tweaks-data.js           博客更新记录（首页「本周折腾」+ 独立页共用）
 js/theme.js                 深色模式
 js/touch-hover.js           触屏悬停修正
