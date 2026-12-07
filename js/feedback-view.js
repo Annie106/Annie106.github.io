@@ -60,9 +60,17 @@
         </div>
 
         <!-- 原生表单提交：web3forms 收下后把整页带到 ?view=thanks。
-             redirect 值由 script.js 补成绝对地址（web3forms 只认绝对 https）。 -->
+             redirect 值由本文件的 bind() 补成绝对地址（web3forms 只认绝对 https）。 -->
+        <!-- access_key 天生公开，谁都能拿它提交；别人换域名部署这套源码，访客的数据
+             照样投进你的邮箱。纯静态站没有服务端，这一层拦不住，别再想办法「藏」key。
+             能做的是认来源：source_origin 由 bind() 填成 window.location.origin，真站
+             恒为 https://annie106.github.io，邮件正文里出现别的值就是别人家的页面
+             （它删掉这段脚本则为空，同样是可疑信号）。
+             ⚠️ 别改回 Cloudflare Worker 代理：workers.dev 在国内不可达，试过，投稿
+                会整块失效。想要服务端校验来源只能换掉整个收件服务，见 forms/README.md。 -->
         <form class="feedback-form" id="feedbackForm" action="https://api.web3forms.com/submit" method="POST">
             <input type="hidden" name="access_key" value="14cc0dde-c616-4604-a802-84686ae0c843">
+            <input type="hidden" name="source_origin" value="">
             <!-- 蜜罐（honeypot）：真人看不见，脚本会顺手勾上。web3forms 收到
                  勾选过的请求直接丢弃。access_key 天生是公开的，前端限流只能
                  防君子，这一行才是挡批量提交的。别加 tabindex 之外的可用性
@@ -383,6 +391,11 @@
                 redirectField.remove();
             }
         }
+
+        /* 来源识别：真站恒为 https://annie106.github.io。克隆站上这个值会变成它的
+           域名，邮件正文里一眼能看出来；它删掉这段脚本就是空值，同样值得警惕。 */
+        var originField = form.querySelector('input[name="source_origin"]');
+        if (originField) originField.value = window.location.origin;
 
         /* 选到「其他」时，把补充说明框显出来并设为必填；
            切走时清空，别把上一条说明残留在表单里 */

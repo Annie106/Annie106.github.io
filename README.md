@@ -98,6 +98,7 @@ js/scroll-reveal.js         独立页 / 内嵌页的滚动出现（首页那套�
 js/image-loading.js         图片占位、清晰化与高速/慢速直链（每张图每天 1 次高速）
 project_subpage/blog/       站点页：guide / contact / submission / thanks / 文章不可用提示与原因页 / 文章内嵌页 ...
 project_subpage/projects/   项目页：appeal-guide ...
+forms/                      表单与 key 的交接说明 + 位置检查脚本（不发布，见 forms/README.md）
 archive/                    留档的旧文件，不进产物（构建白名单里没有这个目录）
 ```
 
@@ -122,7 +123,7 @@ archive/                    留档的旧文件，不进产物（构建白名单�
 - 滚动出现：首页、文章列表、文章页、归档、关于的元素滚进视口才淡入；独立页用 `js/scroll-reveal.js` + `data-reveal-targets`，可选 `data-reveal-stagger` / `-distance` / `-duration` / `-inset`，隐藏态只由脚本添加
 - 独立视频页：侧边播放列表、加载动画、水印，附验证码 / 地区限制 / 解码失败等错误提示
 - 点击图标复制微信号、QQ 号、邮箱
-- 反馈表单：文章问题、Bug、功能建议、排版样式、其他
+- 反馈表单：文章问题、Bug、功能建议、排版样式、其他；和电影投稿一起提交到 Web3Forms（两处共用同一把 `access_key`，收件人就是申请 key 的邮箱）。key 位置、换 key、整块删功能的步骤见 `forms/README.md`
 - 「获取联系」页（`project_subpage/blog/contact.html`）：微信号 / QQ 号一键复制、主邮箱 + 备用邮箱；404 页和文章不可用原因页点「获取联系」时都以浮窗加载它（404 支持 Esc / 遮罩 / 右上角 × / 浏览器返回四种关闭方式；原因页那份是独立实现，支持前三种）
 
 ## 修改
@@ -137,6 +138,7 @@ archive/                    留档的旧文件，不进产物（构建白名单�
 | 外链确认 | 给链接加 `data-confirm-leave`，并确认页面引了 `js/leave-confirm.js` |
 | 滚动出现 | 独立页引 `js/scroll-reveal.js`，选择器写在 `data-reveal-targets` |
 | 文章不可用提示 / 原因页 | `project_subpage/blog/article_unavailable.html` / `article_unavailable_reasons.html` |
+| 表单收件 / 删掉反馈与投稿 | `forms/README.md`（key 在哪、怎么换、怎么整块删）；`node forms/find-form-refs.js` 出位置清单 |
 | 文章卡片菜单 | `js/script.js` 的 `articleMenus`（按文章 id） |
 | 音乐 | `music/tracks.js`（加歌、换直链、换封面只改这里；页面是 `?view=music`） |
 | 视频列表 | `movie.html` 的 `VIDEO_LIST` |

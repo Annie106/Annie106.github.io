@@ -563,8 +563,17 @@
         </p>
       </div>
 
+      <!-- 直连 web3forms。access_key 天生公开（官方设计如此），谁都能拿它提交，
+           所以换个域名部署这套源码的克隆站，也能把访客数据投进你的邮箱 ——
+           纯静态站没有服务端，这一层拦不住，别想办法「藏」key。
+           能做的是认来源：source_origin 由页内脚本填成 window.location.origin，
+           真站恒为 https://annie106.github.io，邮件正文里出现别的值就是别人家的页面
+           （脚本被删则为空，同样可疑）。
+           ⚠️ 别改回 Cloudflare Worker 代理：workers.dev 在国内不可达，试过，
+              投稿会整块失效。想要服务端校验来源只能换掉整个收件服务，见 forms/README.md。 -->
       <form class="feedback-form" id="movieForm" action="https://api.web3forms.com/submit" method="POST">
         <input type="hidden" name="access_key" value="14cc0dde-c616-4604-a802-84686ae0c843">
+        <input type="hidden" name="source_origin" id="sourceOrigin" value="">
         <!-- 蜜罐：真人看不见，脚本会顺手勾上，web3forms 见到勾选就直接丢弃。
              和 index.html 里反馈表单那份是同一个道理，两处要一起保留。 -->
         <input type="checkbox" name="botcheck" style="display:none" tabindex="-1" autocomplete="off" aria-hidden="true">
@@ -701,6 +710,10 @@
   const movieTitleInput   = document.getElementById('movieTitle');
   const movieContextCard  = document.getElementById('movieContextCard');
   const movieContextTitle = document.getElementById('movieContextTitle');
+
+  /* 提交来源识别：真站恒为 https://annie106.github.io，别的值就是别人部署的页面。 */
+  const sourceOriginInput = document.getElementById('sourceOrigin');
+  if (sourceOriginInput) sourceOriginInput.value = window.location.origin;
 
   const contactRadios     = form.querySelectorAll('input[name="contact_allowed"]');
   const contactInput      = document.getElementById('contactInput');

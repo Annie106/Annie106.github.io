@@ -88,6 +88,7 @@
 - **外链确认**：`<a data-confirm-leave="GitHub">` 的弹窗在 `js/leave-confirm.js`，全站一份（`index.html` + 各独立页各自引一行）。**别搬回 `script.js`**：不引 script.js 的页面（guide.html 等）拿不到它，属性静默失效。弹窗建在最顶层同源文档里，内嵌页面（guide.html）也不会跑位。
 - **滚动出现**：首页 / 文章列表 / 文章页 / 关于 / 归档的元素滚进视口才淡入上移。隐藏态 `.is-reveal-hidden` **只能由 `script.js` 的 `refreshScrollReveal()` 挂**，CSS / HTML 里预置就是「脚本一挂全站白屏」；新加的站内视图要写进 `REVEAL_TARGETS`。
 - **独立页（不引 script.js）**：`article_14_baidu` / `manor_photo` / `guide` 各自引一行 `<script src="../../js/scroll-reveal.js" data-reveal-targets="选择器">`，同一批滚进来的元素再用 `data-reveal-stagger` 错开（全部参数见脚本头部注释）；目标要拆到「段」而不是整个 section，否则一屏只有一两块，看着等于没动画。它被文章页 iframe 内嵌时按**父窗口的滚动**换算（iframe 高度=全文，自己的 viewport 等于全文高度，IO 会判「全部已出现」）；跨域拿不到 `frameElement` 就退回独立页逻辑，全部直接可见，不会坏。
+- **表单 / key / 反馈入口**：换 key、删反馈功能、查「所有会把数据送到原作者那儿的位置」，看 `forms/README.md`；`node forms/find-form-refs.js` 出实时清单。**key 只留在原处（两处表单各一行），别复制到别的文件**。
 - **`contact.html` / 404 浮窗**：改动前先读这两个文件里的注释——行高、`min-width`、iframe、内联 SVG、高度上报这些坑都记在那儿了。
 
 ## 提交前

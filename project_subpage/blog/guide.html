@@ -1029,6 +1029,7 @@
 │   ├── core.js              ← 播放引擎（全站只有一个 &lt;audio&gt;，点播放才加载）
 │   └── dock.css             ← 迷你播放条和歌单的样式（点播放才加载）
 │
+├── forms/                   ← 表单/key 的交接说明与位置检查脚本（不发布）
 ├── project_subpage/         ← 子页面都放这里
 │   ├── blog/                ← 博客自带的页面
 │   │   ├── article_unavailable.html ← 未开放文章的提示页（详情区自动嵌入）
@@ -1469,6 +1470,8 @@ pinned: false
                 <p><code>name</code> 是列表里显示的名字，<code>url</code> 是播放地址。照格式增删，注意逗号。</p>
                 <p>电影列表底部的「我要投稿」会在博客页面右下角打开投稿面板，不会离开电影页或重载播放器；当前播放状态会保留。面板中的表单会自动带上当前电影名称，提交成功后会在面板里显示感谢提示，关闭面板即可继续观看。点击关闭按钮、按 <kbd>Esc</kbd>，或点击表单里的「返回首页」都只会关闭面板。</p>
                 <p>投稿表单内容在 <code>project_subpage/blog/submission.html</code>，提交成功提示在 <code>project_subpage/blog/thanks.html</code>。若要调整面板外观，改 <code>css/style.css</code>；博客负责接收电影页打开请求及控制面板，逻辑在 <code>js/script.js</code>，电影页的投稿按钮在 <code>movie.html</code>。</p>
+                <p><strong>表单交给谁收</strong>：反馈表单和电影投稿都直接提交到 Web3Forms，用的是同一把 <code>access_key</code>，收件邮箱就是申请这把 key 时填的那个。它写在页面源码里（搜 <code>access_key</code> 能找到两处），这是这类服务的正常设计——key 只决定「投递到哪个邮箱」，不能读取你收到的提交，也不能进后台改设置。所以<strong>换收件人 = 换 key</strong>，换完两处要一起改，否则一半的投稿还会寄到旧邮箱。</p>
+                <p>两个表单里还各有一个 <code>source_origin</code> 隐藏字段，值由脚本自动填成当前域名：真正的博客上它恒为博客自己的域名，邮件里出现别的域名或者干脆是空的，说明这份页面是别人复制出去部署的。它只能帮你认出来，挡不住。所有相关文件、换 key 和整块删掉反馈/投稿的步骤、以及为什么不要自己搭代理中转（<code>workers.dev</code> 在国内经常打不开，接上之后投稿会整块失效），都写在仓库根目录的 <code>forms/README.md</code>；跑一次 <code>node forms/find-form-refs.js</code> 能列出全部位置。</p>
 
                 <!-- 6.12 页脚 -->
                 <h3 class="guide-subtitle">
