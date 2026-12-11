@@ -2958,6 +2958,11 @@
                 transform: scale(0.985);
             }
         }
+        /* 二级菜单的弹出 / 收起和桌面端播放列表（music/ui.js 里的卡片歌单）
+           是同一套形状：外层管定位、配色和整块淡入淡出，内层 .post-menu-body
+           管「高度从零长出来」。收起则反过来 —— 先淡出，等完全看不见了才把
+           高度归零，否则能看到菜单被一层层压扁。
+           外层不能 overflow: hidden，不然按钮下面那个小三角会被裁掉。 */
         .post-menu {
             position: absolute;
             /* 紧贴三点按钮下方：卡片上内边距 20px + 元信息行 26px + 6px 间隙，
@@ -2966,24 +2971,34 @@
             right: 22px;
             z-index: 6;
             min-width: 190px;
-            padding: 5px;
+            /* 收起态上下内边距归零：和歌单一样，展开时连内边距一起长，
+               否则面板会先闪出一条 12px 高的白边再往上长 */
+            padding: 0 5px;
             border: 1px solid var(--menu-border);
             border-radius: 14px;
             background: var(--menu-bg);
             box-shadow: var(--menu-shadow);
-            /* 展开 / 收起过渡：用透明度和位移，而不是 display，
-               这样打开和关闭都能看到动画。
-               关闭走得快（0.13s）—— 点完菜单还等它慢慢淡走很拖沓；
-               打开稍慢一点、尾巴收得松，落下来才有「浮层弹出」的手感。 */
             opacity: 0;
             visibility: hidden;
             pointer-events: none;
-            transform: translateY(-6px) scale(0.97);
-            transform-origin: top right;
+            /* 收起时的落点：朝三点按钮方向缩回去。位移大小和时长由 script.js
+               按触发场景写进 --menu-exit-*（再点按钮 / 点空白 / 滚走 三档不同），
+               和播放列表的 EXIT_MOTION 一个思路。
+               visibility 必须吃满整段时长，早一步 hidden 会把位移截断。 */
+            transform: translate(var(--menu-exit-x, 0px), var(--menu-exit-y, -6px));
             transition:
-                opacity 0.13s ease,
-                transform 0.13s ease,
-                visibility 0.13s;
+                opacity var(--menu-exit-fade, 0.2s) ease-out,
+                transform var(--menu-exit-dur, 0.26s) var(--menu-exit-ease, cubic-bezier(0.4, 0, 0.2, 1)),
+                visibility var(--menu-exit-dur, 0.26s),
+                padding 0s var(--menu-exit-dur, 0.26s);
+        }
+        /* 高度动画只在里层做：overflow 裁剪碰不到上面那个三角。
+           收起这条是「等淡出走完（0s + delay）再塌陷」，展开那条写在
+           .menu-open 里，两态各读各的，不用额外加类去切。 */
+        .post-menu-body {
+            overflow: hidden;
+            max-height: 0;
+            transition: max-height 0s var(--menu-exit-dur, 0.26s);
         }
         /* 顶端的小三角：菜单看着像是从三点按钮上「长」出来的，
            而不是凭空贴在卡片上。10px 的方块转 45°，只留上、左两条描边，
@@ -3008,11 +3023,21 @@
             opacity: 1;
             visibility: visible;
             pointer-events: auto;
-            transform: translateY(0) scale(1);
+            padding: 5px;
+            transform: none;
+            /* 展开：淡入 0.18s 起步，位移 / 高度 0.3s 落定（和歌单同一组数） */
             transition:
-                opacity 0.16s ease,
-                transform 0.24s cubic-bezier(0.16, 1, 0.3, 1),
-                visibility 0.24s;
+                opacity 0.18s ease-out,
+                transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1),
+                visibility 0.3s,
+                padding 0.24s ease;
+        }
+        .post-card.menu-open .post-menu-body {
+            /* 上限由 script.js 按内容实际高度写进 --menu-max（量 scrollHeight），
+               量不到才退回这个够大的默认值。写精确值才不会有「长度超过内容、
+               最后半段空转」的手感。 */
+            max-height: var(--menu-max, 320px);
+            transition: max-height 0.3s cubic-bezier(0.22, 0.61, 0.36, 1);
         }
         /* 菜单的显示状态由上面的透明度控制，hidden 只用于无障碍语义 */
         .post-menu[hidden] {
@@ -3048,7 +3073,8 @@
             margin-top: 2px;
         }
         @media (prefers-reduced-motion: reduce) {
-            .post-menu {
+            .post-menu,
+            .post-menu-body {
                 transition: none;
             }
         }

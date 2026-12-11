@@ -36,6 +36,80 @@
                 //],
             };
 
+            // ---------------- 二级菜单的打开 / 收起 ----------------
+            /* 弹出和收起的形状对齐桌面端播放列表（music/ui.js 的卡片歌单）：
+               展开时内层 .post-menu-body 的 max-height 从 0 长到内容高度、
+               整块淡入并从上往下落；收起时先淡出，等看不见了才塌陷。
+               收起速度分三档，理由和那边一样 —— 用户是怎么走的，
+               它就该怎么消失：
+                 tap    再点按钮 / 选了菜单项：意图明确，快一点，朝按钮回缩；
+                 blur   点了空白处：视线已经移开，慢半拍，别抢注意力；
+                 scroll 滚轮滚走了：页面正在动，越快越好，纯淡出不带位移。 */
+            const POST_MENU_EXIT = {
+                tap: { dur: 0.26, fade: 0.2, ease: 'cubic-bezier(0.4, 0, 0.2, 1)', shift: 6 },
+                blur: { dur: 0.34, fade: 0.28, ease: 'cubic-bezier(0.4, 0, 0.2, 1)', shift: 3 },
+                scroll: { dur: 0.18, fade: 0.14, ease: 'cubic-bezier(0.32, 0.72, 0, 1)', shift: 0 },
+            };
+
+            /* 当前展开的那张卡片。滚动收起是每帧都会问一次的事，
+               有个变量就能直接短路，不必每帧扫一遍 DOM。 */
+            let activePostMenuCard = null;
+
+            /* 只改状态，不碰动画参数。hidden 只用于无障碍语义
+               （CSS 里 .post-menu[hidden] 仍是 display:block，视觉由透明度管），
+               inert 顺手把收起后的菜单项从 Tab 序列里摘掉。 */
+            function setPostMenuState(card, open) {
+                const menu = card.querySelector('.post-menu');
+                const button = card.querySelector('.options');
+                if (!menu) return null;
+                card.classList.toggle('menu-open', open);
+                if (button) button.setAttribute('aria-expanded', open ? 'true' : 'false');
+                menu.hidden = !open;
+                menu.inert = !open;
+                return menu;
+            }
+
+            function openPostMenu(card) {
+                if (!card) return;
+                /* 同时只留一个：切到别的卡片是明确的动作，走 tap 那档快速收起 */
+                closeAllPostMenus('tap', card);
+
+                const menu = card.querySelector('.post-menu');
+                const body = menu && menu.querySelector('.post-menu-body');
+                if (body) {
+                    /* 收起态 max-height 是 0，但 scrollHeight 仍是内容高度 ——
+                       先把目标值写好再展开，动画才是一次落到位的 */
+                    const height = Math.ceil(body.scrollHeight);
+                    if (height > 0) menu.style.setProperty('--menu-max', height + 'px');
+                }
+                setPostMenuState(card, true);
+                activePostMenuCard = card;
+            }
+
+            function closePostMenu(card, reason) {
+                if (!card || !card.classList.contains('menu-open')) return;
+                const menu = card.querySelector('.post-menu');
+                const preset = POST_MENU_EXIT[reason] || POST_MENU_EXIT.tap;
+                if (menu) {
+                    menu.style.setProperty('--menu-exit-dur', preset.dur + 's');
+                    menu.style.setProperty('--menu-exit-fade', preset.fade + 's');
+                    menu.style.setProperty('--menu-exit-ease', preset.ease);
+                    /* 菜单挂在按钮下方 —— 收回去就是往上，位移取负 */
+                    menu.style.setProperty('--menu-exit-y', (preset.shift ? -preset.shift : 0) + 'px');
+                }
+                setPostMenuState(card, false);
+                if (activePostMenuCard === card) activePostMenuCard = null;
+            }
+
+            function closeAllPostMenus(reason, except) {
+                /* 列表重渲染过之后旧节点已经脱离文档，别再拿它当「有菜单开着」 */
+                if (activePostMenuCard && !activePostMenuCard.isConnected) activePostMenuCard = null;
+                document.querySelectorAll('.post-card.menu-open').forEach(card => {
+                    if (card === except) return;
+                    closePostMenu(card, reason);
+                });
+            }
+
             // ==================== DOM 引用 ====================
             const $ = (sel) => document.querySelector(sel);
             const $$ = (sel) => document.querySelectorAll(sel);
@@ -2252,7 +2326,7 @@
                                     <svg xml:space="preserve" viewBox="0 0 41.915 41.916" xmlns="http://www.w3.org/2000/svg" id="Capa_1" version="1.1" fill="#000000" aria-hidden="true"><g stroke-width="0" id="SVGRepo_bgCarrier"></g><g stroke-linejoin="round" stroke-linecap="round" id="SVGRepo_tracerCarrier"></g><g id="SVGRepo_iconCarrier"><g><g><path d="M11.214,20.956c0,3.091-2.509,5.589-5.607,5.589C2.51,26.544,0,24.046,0,20.956c0-3.082,2.511-5.585,5.607-5.585 C8.705,15.371,11.214,17.874,11.214,20.956z"></path><path d="M26.564,20.956c0,3.091-2.509,5.589-5.606,5.589c-3.097,0-5.607-2.498-5.607-5.589c0-3.082,2.511-5.585,5.607-5.585 C24.056,15.371,26.564,17.874,26.564,20.956z"></path><path d="M41.915,20.956c0,3.091-2.509,5.589-5.607,5.589c-3.097,0-5.606-2.498-5.606-5.589c0-3.082,2.511-5.585,5.606-5.585 C39.406,15.371,41.915,17.874,41.915,20.956z"></path></g></g></g></svg>
                                 </button>
                                 <div class="post-menu" role="menu" hidden>
-                                    ${menuLinks}
+                                    <div class="post-menu-body" role="presentation">${menuLinks}</div>
                                 </div>
                             </div>
                             <h3 class="task-title"><a href="posts/${p.id}/">${p.title}</a></h3>
@@ -2301,26 +2375,17 @@
                     button.addEventListener('click', function(e) {
                         e.stopPropagation();
                         const card = this.closest('.post-card');
-                        const isOpen = !card.classList.contains('menu-open');
-                        document.querySelectorAll('.post-card.menu-open').forEach(openCard => {
-                            openCard.classList.remove('menu-open');
-                            openCard.querySelector('.options').setAttribute('aria-expanded', 'false');
-                            openCard.querySelector('.post-menu').hidden = true;
-                        });
-                        if (isOpen) {
-                            card.classList.add('menu-open');
-                            this.setAttribute('aria-expanded', 'true');
-                            card.querySelector('.post-menu').hidden = false;
-                        }
+                        if (!card) return;
+                        /* 再点一次就是收起，和播放列表的列表按钮一个节奏 */
+                        if (card.classList.contains('menu-open')) closePostMenu(card, 'tap');
+                        else openPostMenu(card);
                     });
                 });
                 container.querySelectorAll('.post-menu [data-action="article"]').forEach(button => {
                     button.addEventListener('click', function(e) {
                         e.stopPropagation();
                         const card = this.closest('.post-card');
-                        card.classList.remove('menu-open');
-                        card.querySelector('.options').setAttribute('aria-expanded', 'false');
-                        card.querySelector('.post-menu').hidden = true;
+                        closePostMenu(card, 'tap');
                         openArticle(parseInt(card.getAttribute('data-article-id')));
                     });
                 });
@@ -2328,9 +2393,7 @@
                     button.addEventListener('click', function(e) {
                         e.stopPropagation();
                         const card = this.closest('.post-card');
-                        card.classList.remove('menu-open');
-                        card.querySelector('.options').setAttribute('aria-expanded', 'false');
-                        card.querySelector('.post-menu').hidden = true;
+                        closePostMenu(card, 'tap');
                         const post = blogPosts.find(item => item.id === parseInt(card.getAttribute('data-article-id'), 10));
                         // 菜单项写的是「复制链接」，就只复制，不弹系统分享面板
                         if (post) copyArticleLink(post);
@@ -2340,9 +2403,7 @@
                     button.addEventListener('click', function(e) {
                         e.stopPropagation();
                         const card = this.closest('.post-card');
-                        card.classList.remove('menu-open');
-                        card.querySelector('.options').setAttribute('aria-expanded', 'false');
-                        card.querySelector('.post-menu').hidden = true;
+                        closePostMenu(card, 'tap');
                         const post = blogPosts.find(item => item.id === parseInt(card.getAttribute('data-article-id'), 10));
                         openComments(post || null);
                     });
@@ -2351,9 +2412,7 @@
                     button.addEventListener('click', function(e) {
                         e.stopPropagation();
                         const card = this.closest('.post-card');
-                        card.classList.remove('menu-open');
-                        card.querySelector('.options').setAttribute('aria-expanded', 'false');
-                        card.querySelector('.post-menu').hidden = true;
+                        closePostMenu(card, 'tap');
                         const post = blogPosts.find(item => item.id === parseInt(card.getAttribute('data-article-id'), 10));
                         openFeedback(post || null);
                     });
@@ -2362,9 +2421,7 @@
                     link.addEventListener('click', function(e) {
                         e.stopPropagation();
                         const card = this.closest('.post-card');
-                        card.classList.remove('menu-open');
-                        card.querySelector('.options').setAttribute('aria-expanded', 'false');
-                        card.querySelector('.post-menu').hidden = true;
+                        closePostMenu(card, 'tap');
                         // 同标签页跳转到其它 HTML 页面时，先记住当前界面
                         if (this.target !== '_blank') saveViewState();
                     });
@@ -6276,24 +6333,40 @@
                 }
             });
 
-            document.addEventListener('click', function(e) {
-                if (!e.target.closest('.post-card.menu-open')) {
-                    document.querySelectorAll('.post-card.menu-open').forEach(card => {
-                        card.classList.remove('menu-open');
-                        card.querySelector('.options').setAttribute('aria-expanded', 'false');
-                        card.querySelector('.post-menu').hidden = true;
-                    });
-                }
-            });
+            /* 点、滚都收菜单 —— 和播放列表的 dismissOpenPanels 一个思路：
+               点用 pointerdown（捕获阶段），手指 / 鼠标一按下就收，不等抬手；
+               滚轮只观察（passive），不插手滚动本身。 */
+            document.addEventListener('pointerdown', function(e) {
+                if (!activePostMenuCard) return;
+                /* 点自己的三点按钮：交给它的 click 去 toggle，这里先收了会来回闪 */
+                if (e.target.closest('.options')) return;
+                /* 点菜单内部：正常操作菜单项，别半路收走 */
+                if (e.target.closest('.post-menu')) return;
+                /* 点卡片本体（接下来要打开文章）意图明确，走快的 tap 那档；
+                   点空白处视线已经移开，慢半拍 */
+                closeAllPostMenus(e.target.closest('.post-card') ? 'tap' : 'blur');
+            }, true);
+
+            /* 滚走了就收起，这一档最快、纯淡出不带位移 —— 页面正在动的时候，
+               任何拖泥带水的动画都会显得卡。 */
+            document.addEventListener('wheel', function(e) {
+                if (!e.deltaY || !activePostMenuCard) return;
+                closeAllPostMenus('scroll');
+            }, { passive: true });
+
+            /* 键盘翻页、拖滚动条这类不经过 wheel 的滚动也走同一档 */
+            window.addEventListener('scroll', function() {
+                if (!activePostMenuCard) return;
+                closeAllPostMenus('scroll');
+            }, { passive: true });
 
             document.addEventListener('keydown', function(e) {
                 if (e.key !== 'Escape') return;
                 const openCard = document.querySelector('.post-card.menu-open');
                 if (!openCard) return;
-                openCard.classList.remove('menu-open');
-                openCard.querySelector('.options').setAttribute('aria-expanded', 'false');
-                openCard.querySelector('.post-menu').hidden = true;
-                openCard.querySelector('.options').focus();
+                closePostMenu(openCard, 'tap');
+                const button = openCard.querySelector('.options');
+                if (button) button.focus();
             });
 
             // ==================== 初始化 ====================
