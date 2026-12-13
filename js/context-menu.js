@@ -942,6 +942,21 @@
         });
     }
 
+    /* ---------------- 加载期兜底 ----------------
+       index.html / 各独立页 <head> 里有一小段内联脚本：在本文件下载完之前，
+       右键会先 preventDefault 并把这一次记进 window.__annieCtxPending。
+       这里接管过来：标记就绪，并把那一次补开。
+       ⚠️ 不设「太旧就丢掉」的时限：那一次右键的原生菜单已经被压掉了，
+       补开得晚一点总比什么都没有好；上限由 <head> 里那段的 5 秒放弃时间兜着。 */
+    window.__annieCtxReady = true;
+    (function replayPending() {
+        const pending = window.__annieCtxPending;
+        window.__annieCtxPending = null;
+        if (!pending) return;
+        if (!pending.target || !pending.target.isConnected) return;
+        open(pending.x, pending.y, pending.target, false);
+    })();
+
     /* 内嵌在 iframe 里时，滚的是父窗口 —— 子窗口收不到那个 scroll，
        菜单会一直挂在原地，得借父窗口的滚动 / 尺寸变化把它收掉 */
     (function watchHostWindow() {

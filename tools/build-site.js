@@ -231,6 +231,24 @@ function fail(msg) {
 const CTX_SCRIPT = 'context-menu.js';
 const CTX_COPY_SCRIPT = 'copyToClipboard.js';
 const CTX_COMMENT = '<!-- 构建时注入：桌面端右键菜单。源码 HTML 里不写这两行，见 tools/build-site.js -->';
+/* 和 index.html <head> 里那段一模一样：脚本还没到时先压住原生菜单、把这次右键记下来。
+   独立页同样有这个空窗（脚本在 </body> 前才开始下载），所以也在构建时补进 <head>。 */
+const CTX_STUB = `<script>
+    (function () {
+        if (!window.matchMedia || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+        window.__annieCtxPending = null;
+        var giveUpAt = Date.now() + 5000;
+        document.addEventListener('contextmenu', function (e) {
+            if (window.__annieCtxReady || Date.now() > giveUpAt) return;
+            var target = e.target;
+            if (!target || !target.closest) return;
+            if (target.closest('input, textarea, select, video, audio, [contenteditable]:not([contenteditable="false"])')) return;
+            e.preventDefault();
+            window.__annieCtxPending = { x: e.clientX, y: e.clientY, target: target, at: Date.now() };
+        }, true);
+    })();
+</script>
+`;
 
 function hasScriptTag(html, name) {
     const escaped = name.replace(/\./g, '\\.');
@@ -248,6 +266,15 @@ function injectContextMenu() {
         if (!/<link[^>]+href="[^"]*style\.css"/i.test(html)) continue;
         if (hasScriptTag(html, CTX_SCRIPT)) continue;
         if (html.lastIndexOf('</body>') === -1) continue;
+
+        /* 加载期兜底：排在 <head> 最前面，越早接管右键越好 */
+        if (!html.includes('__annieCtxPending')) {
+            const headMatch = html.match(/<head[^>]*>/i);
+            if (headMatch) {
+                const at = headMatch.index + headMatch[0].length;
+                html = html.slice(0, at) + '\n' + CTX_STUB + html.slice(at);
+            }
+        }
 
         const depth = file.rel.split('/').length - 1;
         const prefix = depth ? '../'.repeat(depth) : '';
