@@ -153,6 +153,22 @@
         }
     }
 
+    /* Tab 键可能把焦点送进还没显形的内容里（opacity:0 拦不住焦点）。
+       挨到就立刻显形，别让人对着空气按键盘 —— 表单页尤其需要这条
+       （投稿页把整个 <form> 挂成了一个目标）。 */
+    document.addEventListener('focusin', function (event) {
+        var target = event.target;
+        if (!target || typeof target.closest !== 'function') return;
+        var hidden = target.closest('.is-reveal-hidden');
+        if (!hidden) return;
+        var idx = -1;
+        for (var i = 0; i < pending.length; i += 1) {
+            if (pending[i].el === hidden) { idx = i; break; }
+        }
+        if (idx >= 0) pending.splice(idx, 1);
+        reveal(hidden, 0);
+    }, true);
+
     var ticking = false;
     function tick() {
         ticking = false;

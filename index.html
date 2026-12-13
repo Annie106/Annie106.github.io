@@ -791,7 +791,7 @@
             </section>
 
             <!-- 版本号：从页脚挪到这里，收在关于页右下角 -->
-            <p class="about-version">版本 0.4.28.002</p>
+            <p class="about-version">版本 0.4.29.012</p>
         </div>
 
         <!-- ==================== 文章详情视图 ==================== -->
@@ -1103,6 +1103,10 @@
     <!-- 外链确认弹窗（<a data-confirm-leave="GitHub">）。和 guide.html 这类
          独立页共用同一份，逻辑不在 script.js 里。独立页要自己引这一行。 -->
     <script src="js/leave-confirm.js"></script>
+    <!-- 桌面端右键菜单：接管右键，换成站内同款的浮层（输入框、选中文字、触屏、
+         别的浮层内部照旧交给浏览器）。和 leave-confirm.js 一样全站一份，
+         独立页要自己引这一行；它不依赖 script.js，排在前面即可。 -->
+    <script src="js/context-menu.js"></script>
     <script src="js/script.js"></script>
     <script>
         (function () {

@@ -61,5 +61,14 @@
             检查图标名有没有拼错（拼错不会报错，只会显示空白）。</p>
     </div>
 </div>
+
+<!-- ⑤ 滚动出现（可选）：元素滚进视口时淡入 + 轻轻上移，和其它页面一套。
+     独立页不引 script.js，所以用 js/scroll-reveal.js 这一份；
+     首屏里的元素按规矩直接可见、不参与动画，页面很短时可以整段删掉。
+     参数（错开毫秒、位移、时长）见 js/scroll-reveal.js 头部注释。
+     同样按层级改路径：子目录里写成 ../../js/scroll-reveal.js -->
+<script src="js/scroll-reveal.js"
+        data-reveal-targets=".page > *"
+        data-reveal-stagger="60"></script>
 </body>
 </html>

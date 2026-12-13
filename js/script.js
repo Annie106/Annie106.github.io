@@ -5075,15 +5075,43 @@
                 '#view-music .tweaks-hero',
                 '#view-music .music-view-bar',
                 '#view-music .music-tracklist--view .mt-row',
-                '#view-music .music-view-note'
+                '#view-music .music-view-note',
+                /* —— 最近折腾（?view=tweaks）：抬头 + 每一条小记 ——
+                   列表由 renderTweaksFeed() 画进 #tweaksFeed，切视图时已经在了。 */
+                '#view-tweaks .tweaks-hero',
+                '#view-tweaks .tweak-entry',
+                /* —— 标签总览（?view=tags）：抬头 + 每个标签 + 底部返回 ——
+                   标签是构建时生成的 <a class="tag-landing-item">，一屏 12 个左右，错开正合适。 */
+                '#view-tags .tweaks-hero',
+                '#view-tags .tag-landing-item',
+                '#view-tags .tag-hub-back',
+                /* —— 问题反馈（?view=feedback，按需注入）——
+                   只挂抬头和 .feedback-body 的三块。别拆到每个输入框：
+                   键盘 Tab 可能把焦点送进还没显形的字段，人看不见光标在哪。
+                   表单里那些条件显示的小块（联系方式等）也不挂，避免一露头就被藏。 */
+                '#view-feedback .feedback-hero',
+                '#view-feedback .feedback-body > *',
+                /* —— 评论（?view=comments）：抬头 + 底部两个入口 ——
+                   中间的 giscus 是异源 iframe，高度一直在长，不参与。 */
+                '#view-comments .comments-view-head',
+                '#view-comments .comments-view-bottombar'
             ].join(',');
 
-            /* 同一批进视口的元素按屏幕位置从上到下依次错开。上限 3 档（270ms）：
-               再多就变成「等动画」而不是内容在出现 —— 尤其跳转 / 快速滚动时
-               一整屏元素同时进场，末尾那几个的延迟必须压得住。
-               90ms 是参考站（ulyssesyang.top）的节奏。 */
-            const REVEAL_STAGGER = 90;
-            const REVEAL_STAGGER_MAX = 3;
+            /* 两套节奏，按元素在不在首页（#view-home）分：
+
+               ① 站内其它视图 + 独立页 —— 照 project_subpage/blog/guide.html
+                  那套（就是 js/scroll-reveal.js）：全透明起步、上移 18px、
+                  520ms、cubic-bezier(0.22,1,0.36,1)，每项错开 60ms。
+                  这是「向下滚动时内容一块块弹出来」的观感。
+
+               ② 首页 —— 2026-12-13 用户要求「首页回到之前版本」，所以保留旧节奏：
+                  40% 透明 + 6px 毛玻璃起步、1000ms 慢慢化开、错开 90ms。
+                  首页是落地页，慢慢化开比「弹出」更像原来的样子，别顺手改成 ①。 */
+            const REVEAL_STAGGER = 60;
+            const REVEAL_STAGGER_MAX = 5;
+            /* 一次命中超过这么多，多半是快速滚动 / 锚点跳转（整屏跨过去那种），
+               整批立刻出现、不做错开，别让人盯着空屏等 —— 和 guide 那边同一个数。 */
+            const REVEAL_BATCH_MAX = 9;
             /* 低性能设备只看两个信号：逻辑核数、设备内存（Safari / Firefox
                不报 deviceMemory，取 0 就跳过这条判断，不会误伤）。 */
             const REVEAL_LITE = (function () {
@@ -5091,18 +5119,37 @@
                 const memory = navigator.deviceMemory || 0;
                 return (cores > 0 && cores <= 2) || (memory > 0 && memory <= 2);
             })();
-            /* 1000ms：0.8s 是参考站的节奏，用户又要求再长一点。
-               低性能机 320ms —— 那边主要靠合成层，拖长了更像卡顿。 */
-            const REVEAL_DURATION = REVEAL_LITE ? 320 : 1000;
-            const REVEAL_DISTANCE = REVEAL_LITE ? 10 : 18;
-            /* 起始不透明度：元素一碰到视口下沿就以「半显示」的状态立在那儿。
-               不能从 0 起：视口最下面那一条会是一整片纯白，读者以为已经到底了
-               （2026-11-20 用户截图里那块空白就是这么来的）。 */
-            const REVEAL_BASE_OPACITY = 0.4;
-            /* 参考 ulyssesyang.top 的收尾：先是一团毛玻璃，再走到清晰。
-               只有透明度的话「出现」是个弱信号，加一点 blur 才有对焦感。
-               低性能机（REVEAL_LITE）不加 —— filter 动画最费的是合成，不是位移。 */
-            const REVEAL_BLUR = 6;
+
+            /* ① 弹出（guide 同款）。低性能机 320ms / 10px，主要靠合成层，
+               拖长了更像卡顿。 */
+            const REVEAL_PROFILE = {
+                duration: REVEAL_LITE ? 320 : 520,
+                distance: REVEAL_LITE ? 10 : 18,
+                opacity: 0,
+                /* 不加 blur：内容一出现就是清晰的，「弹出」才有冲击力 */
+                blur: 0,
+                easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                stagger: REVEAL_STAGGER,
+                staggerMax: REVEAL_STAGGER_MAX
+            };
+            /* ② 首页旧版：先是一团毛玻璃 + 略低，再走到清晰 —— 只有透明度的话
+               「出现」是个弱信号，加一点 blur 才有对焦感。低性能机不加
+               （filter 动画最费的是合成，不是位移），位移也收一档。 */
+            const HOME_REVEAL_PROFILE = {
+                duration: REVEAL_LITE ? 320 : 1000,
+                distance: REVEAL_LITE ? 10 : 18,
+                opacity: 0.4,
+                blur: REVEAL_LITE ? 0 : 6,
+                easing: 'cubic-bezier(0.165, 0.84, 0.44, 1)',
+                stagger: 90,
+                staggerMax: 3
+            };
+
+            function revealProfileOf(el) {
+                return (el.closest && el.closest('#view-home'))
+                    ? HOME_REVEAL_PROFILE
+                    : REVEAL_PROFILE;
+            }
 
             let revealObserver = null;
             /* 还没显形的元素。IO 负责「正常的滚入」，这份名单负责「直接被跳过」
@@ -5130,11 +5177,14 @@
                     batch.sort(function (a, b) {
                         return a.getBoundingClientRect().top - b.getBoundingClientRect().top;
                     });
+                    /* 错开的档数按元素所在的那套节奏走（首页 90ms/3 档，
+                       其它 60ms/5 档）。一次命中太多（快速滚动 / 跳转）就整批同时出现。 */
+                    const allowStagger = batch.length <= REVEAL_BATCH_MAX;
                     batch.forEach(function (el, index) {
-                        const delay = REVEAL_LITE
-                            ? 0
-                            : Math.min(index, REVEAL_STAGGER_MAX) * REVEAL_STAGGER;
-                        playReveal(el, delay);
+                        if (REVEAL_LITE) { playReveal(el, 0); return; }
+                        const profile = revealProfileOf(el);
+                        const step = allowStagger ? profile.stagger : 0;
+                        playReveal(el, Math.min(index, profile.staggerMax) * step);
                     });
                 }, {
                     /* 底边不内缩也不外扩：
@@ -5155,22 +5205,22 @@
                 el.classList.remove('is-reveal-hidden');
                 el.setAttribute('data-reveal', 'in');
                 if (instant || !wasHidden || typeof el.animate !== 'function') return;
-                /* 收尾对齐 ulyssesyang.top：power3.out、每项错开 0.09s，
-                   前半程是「毛玻璃 + 略低」——读者一眼看出还有内容没读。
-                   filter 只加在非低性能机上，关键帧里给两端，中间由浏览器插值。 */
+                /* 两帧由 revealProfileOf 给：首页是「40% + 毛玻璃 → 清晰」的旧版，
+                   其余视图是「全透明 + 低 18px → 归位」的弹出（guide 同款）。 */
+                const profile = revealProfileOf(el);
                 const start = {
-                    opacity: REVEAL_BASE_OPACITY,
-                    transform: 'translate3d(0, ' + REVEAL_DISTANCE + 'px, 0)'
+                    opacity: profile.opacity,
+                    transform: 'translate3d(0, ' + profile.distance + 'px, 0)'
                 };
                 const end = { opacity: 1, transform: 'none' };
-                if (!REVEAL_LITE) {
-                    start.filter = 'blur(' + REVEAL_BLUR + 'px)';
+                if (profile.blur) {
+                    start.filter = 'blur(' + profile.blur + 'px)';
                     end.filter = 'blur(0px)';
                 }
                 const animation = el.animate([start, end], {
-                    duration: REVEAL_DURATION,
+                    duration: profile.duration,
                     delay: delay,
-                    easing: 'cubic-bezier(0.165, 0.84, 0.44, 1)',
+                    easing: profile.easing,
                     fill: 'both'
                 });
                 /* 播完把动画撤掉。留着 fill:both 会把 transform 钉成 none、

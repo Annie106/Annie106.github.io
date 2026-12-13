@@ -399,7 +399,8 @@ html:not(.is-touch-input) .music-dock-fab:hover {
     color: var(--md-muted);
 }
 
-.music-dock-panel .mt-row-hit:hover {
+.music-dock-panel .mt-row-hit:hover,
+.music-dock-panel .mt-row.is-ctx-target .mt-row-hit {
     background: var(--md-btn-hover-bg);
 }
 

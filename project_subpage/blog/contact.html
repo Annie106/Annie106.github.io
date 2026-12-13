@@ -390,6 +390,12 @@
 </main>
 
 <script src="../../js/copyToClipboard.js"></script>
+<!-- 滚动出现：抬头逐行、每张联系卡、底部说明依次滚进视口时淡入上移。
+     窄屏上这一页会滚一屏多，桌面基本在首屏（首屏元素按规矩直接可见，不参与动画）。
+     参数见 js/scroll-reveal.js 头部注释。 -->
+<script src="../../js/scroll-reveal.js"
+        data-reveal-targets=".contact-hero > *, .contact-channel-group, .contact-note"
+        data-reveal-stagger="60"></script>
 <script>
 (function () {
     'use strict';

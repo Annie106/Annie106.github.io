@@ -534,6 +534,13 @@
     </main>
   </div>
   <script src="../../js/theme.js"></script>
+
+  <!-- 滚动出现：标题区逐行、每条原因、底部按钮依次滚进视口时淡入上移。
+       这一页不引 script.js，用独立版（参数见 js/scroll-reveal.js 头部注释）。 -->
+  <script src="../../js/scroll-reveal.js"
+          data-reveal-targets=".reasons-head > *, .reasons-item, .reasons-actions"
+          data-reveal-stagger="60"></script>
+
   <script>
     (function () {
       const backLink = document.getElementById('reasonsBackLink');

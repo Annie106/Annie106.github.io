@@ -1,0 +1,669 @@
+/* ==================== 桌面端右键菜单 ====================
+   桌面端右键不再交给浏览器，换成站内自己做的一层浮层。形状、配色、动效都
+   对齐卡片右上角的三点菜单（css/style.css 里的 .post-menu）：
+   同一组 --menu-* 配色令牌、同样的 14px 圆角和三层的 --menu-shadow、
+   同样的「淡入 + 轻微位移」曲线，菜单项直接复用 .post-menu-item 的样式，
+   所以两边永远不会长歪。
+
+   为什么不用原生菜单：它的字体、圆角、投影跟站点无关，深色模式下还会突然
+   弹出一块纯亮（或纯黑）的面板，和整站的灰阶对不上。
+
+   什么时候放行给浏览器 —— 别让「接管右键」变成「什么都右键不了」：
+     · 输入框 / 可编辑区域   —— 剪切、粘贴、拼写检查都在原生菜单里
+     · 按住 Shift            —— 紧急逃生口（和不少站点、IDE 的习惯一致）
+     · 触屏设备              —— 长按菜单里还有「选择文字 / 分享」，换掉更差
+     · 播放器 / 搜索面板 / 提示条这类浮层内部 —— 层级和焦点都是它们自己的
+
+   内容按右键点到的位置变：
+     · 选中了文字 → 复制选中文字 / 复制本页链接
+     · 文章卡片   → 打开文章 / 在新标签页打开 / 复制文章链接
+     · 歌单一行   → 播放这首 / 复制歌名
+     · 链接       → 在新标签页打开 / 复制链接地址
+     · 图片       → 查看原图（当前页放大；外面包着链接就多一项「复制链接地址」）
+     · 音乐播放器 → 打开播放页面 / 复制本页链接 / 站内搜索 / 回到顶部 / 切换主题
+                     （右键封面再多一项「查看原图」）
+     · 播放页     → 关闭播放页 / 复制歌曲信息 / 复制本页链接 / 切换主题
+     · 文章页     → 返回 / 复制本页链接 / 站内搜索 / 回到顶部 / 切换主题
+     · 其它空白处 → 复制本页链接 / 站内搜索 / 回到顶部 / 切换主题
+*/
+(function () {
+    'use strict';
+
+    /* 只在「有精确指针 + 能悬停」的设备上接管。触屏（含手机、平板）连
+       contextmenu 事件都不一定会发，长按还会弹系统菜单，接管只会更差。 */
+    const FINE_POINTER = window.matchMedia('(hover: hover) and (pointer: fine)');
+
+    const MARGIN = 8;   // 菜单离视口边缘的最小距离
+    const GAP = 2;      // 光标到菜单左上角的距离（贴太紧会像粘在指针上）
+
+    /* 这些地方右键交给浏览器。表单和可编辑区域原样放行；
+       搜索面板也放行 —— 它本来就是模态的，而且「站内搜索」这一项
+       点下去只会把它自己关掉，摆在这里等于自相矛盾。
+       播放页（#mpModal）和歌单**不**在这里：它们有自己的一套菜单，
+       见 buildMenu 里的 player / .mt-row 分支。 */
+    const SKIP_SELECTOR = [
+        'input', 'textarea', 'select', 'video', 'audio',
+        '[contenteditable]:not([contenteditable="false"])',
+        '.search-overlay', '#siteToast', '.leave-confirm', '.ctx-viewer',
+    ].join(', ');
+
+    let menu = null;          // 懒创建，整个页面只有这一个节点
+    let items = [];           // 当前菜单项，键盘上下移动用
+    let openedByKeyboard = false;
+    let restoreFocusTo = null;
+    /* 在播放页里打开时，焦点原本属于那个对话框；菜单收起后要还回去，
+       否则 Tab 顺序会跑到背板背后的页面里 */
+    let restoreToPanel = null;
+    /* 右键点中的那一块（歌单行 / 播放器卡片），菜单开着期间给它挂
+       .is-ctx-target，CSS 据此复刻它的 :hover 外观 */
+    let ctxTarget = null;
+
+    /* 鼠标一移到菜单上，原来那一行的 :hover 就没了 —— 菜单会像是悬空的，
+       看不出自己要对谁下手。所以右键时把命中的那块标出来，CSS 用同一个类
+       把悬停外观钉住，收起时再摘掉（那时指针在哪儿，:hover 自己会接管）。 */
+    function setCtxTarget(target) {
+        clearCtxTarget();
+        const hit = target.closest('.mt-row, .music-entry');
+        if (!hit) return;
+        hit.classList.add('is-ctx-target');
+        ctxTarget = hit;
+    }
+
+    function clearCtxTarget() {
+        if (!ctxTarget) return;
+        ctxTarget.classList.remove('is-ctx-target');
+        ctxTarget = null;
+    }
+
+    function ensureMenu() {
+        if (menu) return menu;
+        menu = document.createElement('div');
+        menu.className = 'ctx-menu';
+        menu.id = 'siteContextMenu';
+        menu.setAttribute('role', 'menu');
+        menu.setAttribute('aria-label', '页面菜单');
+        /* 面板自己可聚焦：右键打开时焦点给它（键盘能直接接管），
+           鼠标打开时又不至于让某一项亮着高亮 —— 和播放浮层的做法一致。 */
+        menu.tabIndex = -1;
+        menu.inert = true;
+        document.body.appendChild(menu);
+        return menu;
+    }
+
+    function hasSelection() {
+        const selection = window.getSelection();
+        return !!(selection && !selection.isCollapsed && String(selection).trim());
+    }
+
+    /* ---------------- 菜单项 ---------------- */
+
+    function makeItem(label, icon, run) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'post-menu-item';
+        button.setAttribute('role', 'menuitem');
+        button.tabIndex = -1;
+        /* 文案和图标都是写死的常量，不掺用户输入，所以直接拼 */
+        button.innerHTML = '<i class="' + icon + '" aria-hidden="true"></i>' + label;
+        button.addEventListener('click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            /* 带着 'select' 收起：这一下是「选了某一项」，焦点该跟着动作走，
+               别再还回打开菜单之前的位置 */
+            close('select');
+            run();
+        });
+        return button;
+    }
+
+    /* ---------------- 具体动作 ---------------- */
+
+    function copyText(text, message) {
+        /* copyToClipboard 在 js/copyToClipboard.js 里（全站一份，自带顶部轻提示）。
+           极端情况下它没加载：自己兜一层，别让「复制」变成点了没反应。 */
+        if (typeof window.copyToClipboard === 'function') {
+            window.copyToClipboard(text, message);
+            return;
+        }
+        if (navigator.clipboard) {
+            navigator.clipboard.writeText(text).catch(function () {});
+        }
+    }
+
+    function openUrlInNewTab(url) {
+        if (!url) return;
+        window.open(url, '_blank', 'noopener,noreferrer');
+    }
+
+    /* ---------------- 查看原图：在当前页放大，不开新标签页 ----------------
+       复用浏览器已经解码过的那张图（currentSrc），所以点开是「立刻就有」，
+       不额外消耗一次图床额度；关掉时把 src 摘掉，别让大图一直占着内存。 */
+
+    let viewer = null;
+    let viewerImg = null;
+    let viewerHideTimer = null;
+
+    function ensureViewer() {
+        if (viewer) return viewer;
+        viewer = document.createElement('div');
+        viewer.className = 'ctx-viewer';
+        viewer.id = 'ctxImageViewer';
+        viewer.hidden = true;
+        viewer.tabIndex = -1;
+        viewer.setAttribute('role', 'dialog');
+        viewer.setAttribute('aria-modal', 'true');
+        viewer.setAttribute('aria-label', '查看原图');
+        viewer.innerHTML = [
+            '<div class="ctx-viewer-backdrop"></div>',
+            '<figure class="ctx-viewer-frame"><img class="ctx-viewer-img" alt=""></figure>',
+            '<button class="ctx-viewer-close" type="button" aria-label="关闭">',
+            '  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">',
+            '    <path d="M6.4 6.4l11.2 11.2M17.6 6.4L6.4 17.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>',
+            '  </svg>',
+            '</button>',
+        ].join('');
+        document.body.appendChild(viewer);
+        viewerImg = viewer.querySelector('.ctx-viewer-img');
+
+        viewer.querySelector('.ctx-viewer-backdrop').addEventListener('click', function () { closeViewer(); });
+        viewer.querySelector('.ctx-viewer-close').addEventListener('click', function () { closeViewer(); });
+        /* 点图片本身也关：放大看图时最顺手的动作就是再点一下 */
+        viewerImg.addEventListener('click', function () { closeViewer(); });
+        return viewer;
+    }
+
+    function openViewer(src) {
+        if (!src) return;
+        ensureViewer();
+
+        /* 锁滚动会少掉一根滚动条，先把这段宽度量出来补到 body 右内边距上，
+           否则背后的页面会横跳一下（播放页那边是同一个做法） */
+        const gap = window.innerWidth - document.documentElement.clientWidth;
+        document.documentElement.style.setProperty('--ctx-viewer-gap', (gap > 0 ? gap : 0) + 'px');
+        document.documentElement.classList.add('ctx-viewer-open');
+
+        window.clearTimeout(viewerHideTimer);
+        viewerImg.src = src;
+        viewer.hidden = false;
+        /* 先让 display:flex 生效，再挂 .is-open，淡入和缩放才会真的播 */
+        void viewer.offsetWidth;
+        viewer.classList.add('is-open');
+        viewer.focus({ preventScroll: true });
+    }
+
+    function closeViewer() {
+        if (!viewer || viewer.hidden) return;
+        viewer.classList.remove('is-open');
+        document.documentElement.classList.remove('ctx-viewer-open');
+        window.clearTimeout(viewerHideTimer);
+        viewerHideTimer = window.setTimeout(function () {
+            viewer.hidden = true;
+            viewerImg.removeAttribute('src');
+        }, 200);
+    }
+
+    /* 去掉查询串和锚点，只留干净的地址 */
+    function cleanUrl(url) {
+        try {
+            const parsed = new URL(url, window.location.href);
+            parsed.search = '';
+            parsed.hash = '';
+            return parsed.href;
+        } catch (e) {
+            return url;
+        }
+    }
+
+    function copyPageLink() {
+        /* 文章视图的地址栏本来就收敛成 /posts/<id>/，直接拿就是干净的文章地址。
+           构建出的静态文章页还带 canonical，用它更保险。 */
+        const canonical = document.querySelector('link[rel="canonical"]');
+        const url = canonical && canonical.href ? canonical.href : cleanUrl(window.location.href);
+        copyText(url, '本页链接已复制');
+    }
+
+    function scrollToTop() {
+        const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+    }
+
+    function toggleTheme() {
+        const button = document.getElementById('themeToggle');
+        if (button) button.click();
+    }
+
+    /* 主题那一项在两个分支里都要用，文案和图标跟着当前主题走，
+       和导航里那个按钮同一个口径（浅色下是「切深色 + 月亮」） */
+    function themeMenuItem() {
+        if (!document.getElementById('themeToggle')) return null;
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        return makeItem(
+            isDark ? '切换到浅色模式' : '切换到深色模式',
+            isDark ? 'ri-sun-line' : 'ri-moon-line',
+            toggleTheme
+        );
+    }
+
+    function textOf(node) {
+        return node ? node.textContent.replace(/\s+/g, ' ').trim() : '';
+    }
+
+    /* 「婚 - 沐可儿」：标题在 .mp-title，歌手藏在 .mp-meta 里，
+       那行的写法是「歌手 沐可儿 · 专辑 婚」，按「·」切开找「歌手」那一段 */
+    function playerTrackInfo() {
+        const modal = document.getElementById('mpModal');
+        if (!modal) return '';
+        const title = textOf(modal.querySelector('.mp-title'));
+        const meta = textOf(modal.querySelector('.mp-meta'));
+        const artist = (meta.split('·').map(function (part) { return part.trim(); })
+            .filter(function (part) { return part.indexOf('歌手') === 0; })[0] || '')
+            .replace(/^歌手\s*/, '');
+        if (title && artist) return title + ' - ' + artist;
+        return title || meta;
+    }
+
+    function openSearch() {
+        /* 搜索面板的入口按钮是 [data-search-open]（首页 / 文章列表各一枚）。
+           点可见的那枚，关闭时焦点才会还到屏幕上真实存在的按钮上。 */
+        const triggers = Array.prototype.slice.call(document.querySelectorAll('[data-search-open]'));
+        const visible = triggers.filter(function (el) {
+            return el.offsetParent !== null && !el.closest('[hidden]');
+        });
+        const target = visible[0] || triggers[0];
+        if (target) target.click();
+    }
+
+    /* ---------------- 按右键位置决定菜单内容 ---------------- */
+
+    /* 文章页左上 / 文末那两个「返回」是同一件事（都调 returnToArticlePosition，
+       历史记录、回到列表的滚动位置全在那边管）。这里只找节点、点它，
+       不自己再实现一遍返回 —— 两套返回逻辑迟早会分叉。 */
+    function articleBackControl() {
+        const view = document.getElementById('view-article');
+        if (!view || !view.classList.contains('active')) return null;
+        const links = Array.prototype.slice.call(view.querySelectorAll('.back-link'));
+        if (!links.length) return null;
+        /* 优先视口里看得见的那个；读到文末时顶部那个已经滚出去了，
+           但点它的效果一样，所以拿不到可见的就退回第一个 */
+        const visible = links.filter(function (el) { return el.offsetParent !== null; });
+        return visible[0] || links[0];
+    }
+
+    /* 页面级的那几项（普通空白处、音乐播放器共用）。
+       文章页多一项「返回」放最前面 —— 读到文末时左上角那个返回链接早就
+       滚出去了，右键正好补上，和它同一个动作。 */
+    function pageItems(frag) {
+        const backControl = articleBackControl();
+        if (backControl) {
+            frag.appendChild(makeItem('返回', 'ri-arrow-left-line', function () {
+                backControl.click();
+            }));
+        }
+        frag.appendChild(makeItem('复制本页链接', 'ri-file-copy-line', copyPageLink));
+        frag.appendChild(makeItem('站内搜索', 'ri-search-line', openSearch));
+
+        /* 已经在页顶就不用摆「回到顶部」：点了没反应的菜单项比没有更糟 */
+        if (window.scrollY > 80) {
+            frag.appendChild(makeItem('回到顶部', 'ri-arrow-up-line', scrollToTop));
+        }
+
+        const theme = themeMenuItem();
+        if (theme) frag.appendChild(theme);
+
+        return frag;
+    }
+
+    function buildMenu(target) {
+        const frag = document.createDocumentFragment();
+
+        /* 选中了文字：最常见的是想把这段话复制走。这里给一项「复制选中文字」，
+           而不是把右键让给浏览器 —— 交接做成「选字就弹原生菜单」的话，
+           用户会以为右键坏了（同一块页面两种菜单）。输入框里的选择另说，
+           那边原样放行。 */
+        if (hasSelection()) {
+            /* 选中的内容在打开这一刻就抄下来：焦点一会儿会被挪到菜单上，
+               有的浏览器会顺手把选区收掉，等点菜单项时再读就成空字符串了 */
+            const selected = String(window.getSelection() || '').trim();
+            frag.appendChild(makeItem('复制选中文字', 'ri-file-copy-line', function () {
+                copyText(selected, '已复制选中内容');
+            }));
+            frag.appendChild(makeItem('复制本页链接', 'ri-link', copyPageLink));
+            return frag;
+        }
+
+        const card = target.closest('.post-card[data-article-id]');
+        if (card) {
+            const link = card.querySelector('.task-title a');
+            const href = link ? cleanUrl(link.href) : '';
+            frag.appendChild(makeItem('打开文章', 'ri-article-line', function () {
+                /* 点标题那个真链接，而不是自己再找一遍 openArticle：
+                   站内翻页、历史记录、返回落点这些逻辑都在卡片自己的
+                   click 处理里，绕过去就会多压一条或者丢掉视图状态。 */
+                if (link) link.click();
+            }));
+            frag.appendChild(makeItem('在新标签页打开', 'ri-external-link-line', function () {
+                openUrlInNewTab(href);
+            }));
+            frag.appendChild(makeItem('复制文章链接', 'ri-link', function () {
+                copyText(href, '文章链接已复制');
+            }));
+            return frag;
+        }
+
+        /* 歌单的一行（播放页队列、音乐页列表、卡片歌单共用这一套结构）：
+           右键一行，想干的就是「放这首」和「把歌名抄走」 */
+        const row = target.closest('.mt-row');
+        if (row) {
+            const hit = row.querySelector('.mt-row-hit');
+            const title = textOf(row.querySelector('.mt-title'));
+            const sub = textOf(row.querySelector('.mt-sub'));
+            frag.appendChild(makeItem('播放这首', 'ri-play-line', function () {
+                if (hit) hit.click();
+            }));
+            frag.appendChild(makeItem('复制歌名', 'ri-music-2-line', function () {
+                copyText([title, sub].filter(Boolean).join(' - '), '歌名已复制');
+            }));
+            return frag;
+        }
+
+        /* 音乐播放器（首页那张卡片、底下的迷你播放条）：先给一项
+           「打开播放页面」。动作就是点卡片上的封面 / 标题那块 —— music/ui.js
+           在 `openFromHit` 里挂的就是 openPlayer。卡片哪怕当前视图看不见、
+           还藏在 #view-home 里，程序化点它照样能开（事件监听不看可见性）。
+           ⚠️ 这一支必须排在图片前面：卡片封面自己就是 <img>，排在后面的话
+           右键封面只会得到「查看原图」，反而没有「打开播放页面」。 */
+        const musicCard = target.closest('.hero-player, .music-dock');
+        if (musicCard) {
+            const entry = document.querySelector('.music-entry-info');
+            frag.appendChild(makeItem('打开播放页面', 'ri-equalizer-2-line', function () {
+                if (entry) entry.click();
+            }));
+            const cover = target.closest('img');
+            if (cover) {
+                const coverSrc = cover.currentSrc || cover.src;
+                frag.appendChild(makeItem('查看原图', 'ri-image-line', function () {
+                    openViewer(coverSrc);
+                }));
+            }
+            return pageItems(frag);
+        }
+
+        /* 图片要排在链接前面：正文里的配图几乎都包在 <a> 里（点开看原图），
+           按链接处理就会变成「打开一个图片文件」，看不出差别还少了「看原图」。
+           外面那层链接的地址单独补一项，两边都不丢。
+           ⚠️ 不要加「复制图片地址」：图床给的是带时效的高速直链，
+           复制出去过一会儿就打不开了，拿到的等于一条死链。 */
+        const image = target.closest('img');
+        if (image) {
+            const src = image.currentSrc || image.src;
+            frag.appendChild(makeItem('查看原图', 'ri-image-line', function () {
+                openViewer(src);
+            }));
+            const imageLink = image.closest('a[href]');
+            if (imageLink && imageLink.href) {
+                frag.appendChild(makeItem('复制链接地址', 'ri-link', function () {
+                    copyText(imageLink.href, '链接地址已复制');
+                }));
+            }
+            return frag;
+        }
+
+        const link = target.closest('a[href]');
+        if (link && link.href) {
+            frag.appendChild(makeItem('在新标签页打开', 'ri-external-link-line', function () {
+                openUrlInNewTab(link.href);
+            }));
+            frag.appendChild(makeItem('复制链接地址', 'ri-link', function () {
+                copyText(link.href, '链接地址已复制');
+            }));
+            return frag;
+        }
+
+        /* 播放页：这里不能摆「回到顶部」（页面锁着滚动，点了什么也不会发生），
+           也不能摆「站内搜索」（搜索面板层级比播放页低，开了会藏在它后面），
+           换成播放页自己的几件事 */
+        const player = target.closest('#mpModal');
+        if (player) {
+            frag.appendChild(makeItem('关闭播放页', 'ri-close-line', function () {
+                /* 和右上角那个 × 是同一个按钮，收起动效、历史记录回退都在 ui.js 里 */
+                const closeButton = player.querySelector('.mp-panel-close');
+                if (closeButton) closeButton.click();
+            }));
+            const info = playerTrackInfo();
+            if (info) {
+                frag.appendChild(makeItem('复制歌曲信息', 'ri-music-2-line', function () {
+                    copyText(info, '歌曲信息已复制');
+                }));
+            }
+            /* 封面这张 <img> 上面盖着唱片贴纸（.mp-disc），右键永远落在贴纸上，
+               图片那一支轮不到它 —— 所以「查看原图」在这里补一份，图是同一张 */
+            const coverImg = player.querySelector('.mp-art-img');
+            if (coverImg && !coverImg.hidden && coverImg.getAttribute('src')) {
+                frag.appendChild(makeItem('查看原图', 'ri-image-line', function () {
+                    openViewer(coverImg.currentSrc || coverImg.src);
+                }));
+            }
+            frag.appendChild(makeItem('复制本页链接', 'ri-link', copyPageLink));
+            const playerTheme = themeMenuItem();
+            if (playerTheme) frag.appendChild(playerTheme);
+            return frag;
+        }
+
+        /* 空白处 / 音乐卡片共用这一组：只放「在哪儿都用得上」的几件事 */
+        return pageItems(frag);
+    }
+
+    /* ---------------- 打开 / 收起 ---------------- */
+
+    function focusItem(index) {
+        if (!items.length) return;
+        const next = (index + items.length) % items.length;
+        items[next].focus({ preventScroll: true });
+    }
+
+    function open(x, y, target, byKeyboard) {
+        ensureMenu();
+
+        /* 菜单项换掉之前，先把上一份的布局状态清掉：
+           否则新内容会按旧的 transform-origin / 位移量播动画 */
+        menu.classList.remove('is-open');
+        menu.replaceChildren(buildMenu(target));
+        items = Array.prototype.slice.call(menu.querySelectorAll('.post-menu-item'));
+        menu.inert = false;
+        setCtxTarget(target);
+
+        /* 先按光标位置摆一次，量尺寸。用 offsetWidth / offsetHeight 而不是
+           getBoundingClientRect：后者会把收起态的 translate + scale 算进去，
+           量出来的宽高偏小 3%，夹边的时候就会算错几个像素。 */
+        menu.style.left = x + GAP + 'px';
+        menu.style.top = y + GAP + 'px';
+
+        const width = menu.offsetWidth;
+        const height = menu.offsetHeight;
+
+        let left = x + GAP;
+        let top = y + GAP;
+        let flipX = false;
+        let flipY = false;
+
+        if (left + width > window.innerWidth - MARGIN) {
+            left = x - width - GAP;
+            flipX = true;
+        }
+        if (top + height > window.innerHeight - MARGIN) {
+            top = y - height - GAP;
+            flipY = true;
+        }
+        /* 菜单比视口还宽 / 还高时（窄窗口、缩放到很大）上面两步都救不回来，
+           最后再夹一次，宁可盖住光标也别伸到屏幕外面去 */
+        left = Math.max(MARGIN, Math.min(left, window.innerWidth - width - MARGIN));
+        top = Math.max(MARGIN, Math.min(top, window.innerHeight - height - MARGIN));
+
+        menu.style.left = Math.round(left) + 'px';
+        menu.style.top = Math.round(top) + 'px';
+
+        /* 动画从「离光标最近的那个角」长出来：往上翻就从底部起，往左翻就从
+           右边起。位移方向也跟着翻，否则收起时会朝着反方向窜一下。 */
+        menu.style.transformOrigin = (flipX ? 'right' : 'left') + ' ' + (flipY ? 'bottom' : 'top');
+        menu.style.setProperty('--ctx-shift', (flipY ? 4 : -4) + 'px');
+
+        /* 先把「已定位 + 收起」这一帧提交掉，再加 .is-open，
+           不然两次样式变更会被合并，淡入和位移整个被跳过（硬闪出来） */
+        void menu.offsetWidth;
+        menu.classList.add('is-open');
+
+        openedByKeyboard = !!byKeyboard;
+        restoreFocusTo = byKeyboard && document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        /* 播放页里打开时记下面板，收起后把焦点还回去（见 close） */
+        restoreToPanel = target.closest('#mpModal')
+            ? document.querySelector('#mpModal .mp-panel')
+            : null;
+
+        if (byKeyboard) focusItem(0);
+        else menu.focus({ preventScroll: true });
+
+        /* 这里必须真的拿到焦点：播放页里焦点一旦不在菜单上，Esc 就会被
+           播放页自己的键盘处理接走，按一次把播放页也关了。
+           前提是 CSS 里 `.ctx-menu.is-open` 的 visibility 不过渡（0s）——
+           跟着淡入一起过渡的话，这一瞬间元素还算「不可见」，focus() 会被
+           静默忽略。 */
+    }
+
+    function close(reason) {
+        if (!menu || !menu.classList.contains('is-open')) return;
+        const focusStuckInMenu = menu.contains(document.activeElement);
+        menu.classList.remove('is-open');
+        menu.inert = true;
+        /* 和菜单一起「松手」：这时指针在菜单上，摘掉类那一行会自然回到常态 */
+        clearCtxTarget();
+
+        /* 键盘打开的，用键盘关掉（Esc / 选项）之后焦点要回到原来的位置；
+           鼠标打开的不用还 —— 焦点跟着鼠标走，硬拉回去反而怪。 */
+        if (openedByKeyboard && restoreFocusTo && reason !== 'select' && document.contains(restoreFocusTo)) {
+            restoreFocusTo.focus({ preventScroll: true });
+        } else if (focusStuckInMenu && restoreToPanel && restoreToPanel.isConnected
+            && restoreToPanel.getClientRects().length) {
+            /* 播放页是模态对话框：焦点不能就这么掉到 body 上，
+               否则 Tab 顺序会跑到背板背后的页面里。面板还开着就还给它。 */
+            restoreToPanel.focus({ preventScroll: true });
+        }
+        openedByKeyboard = false;
+        restoreFocusTo = null;
+        restoreToPanel = null;
+    }
+
+    /* ---------------- 事件 ---------------- */
+
+    document.addEventListener('contextmenu', function (e) {
+        if (!FINE_POINTER.matches) return;
+        if (e.defaultPrevented) return;
+
+        const target = e.target instanceof Element ? e.target : null;
+        if (!target) return;
+
+        /* 菜单自己身上右键：拦住原生菜单，也不重新定位（否则面板会跳一下） */
+        if (menu && target.closest('#siteContextMenu')) {
+            e.preventDefault();
+            return;
+        }
+
+        if (e.shiftKey) return;                     // Shift + 右键 = 放行原生菜单
+        if (target.closest(SKIP_SELECTOR)) return;  // 表单、可编辑区、别的浮层
+
+        e.preventDefault();
+
+        let x = e.clientX;
+        let y = e.clientY;
+        let byKeyboard = false;
+
+        /* 键盘触发（Shift + F10 / 菜单键）时坐标可能全是 0，
+           那就贴着当前焦点的左上角弹，别飘到屏幕角落去 */
+        if (!x && !y) {
+            const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            const rect = active && active !== document.body ? active.getBoundingClientRect() : null;
+            if (rect) {
+                x = Math.round(rect.left + Math.min(rect.width / 2, 24));
+                y = Math.round(rect.top + Math.min(rect.height, 24));
+            } else {
+                x = Math.round(window.innerWidth / 2);
+                y = Math.round(window.innerHeight / 2);
+            }
+            byKeyboard = true;
+        }
+
+        /* 卡片的二级菜单如果还开着，先让它收起：两张浮层叠在一起，
+           右键菜单（fixed、z-index 1520）会把卡片菜单压住一半，看着像错位。
+           点一下三点按钮走它自己的收起逻辑，别在这边手动改类名。 */
+        const openCardMenu = document.querySelector('.post-card.menu-open');
+        if (openCardMenu) {
+            const options = openCardMenu.querySelector('.options');
+            if (options) options.click();
+        }
+
+        open(x, y, target, byKeyboard);
+    }, true);
+
+    /* 点到别处（包括再按一次右键）就收起。用 pointerdown 而不是 click：
+       右键的 pointerdown 先于 contextmenu 到达，旧菜单能先让位。 */
+    document.addEventListener('pointerdown', function (e) {
+        if (!menu || !menu.classList.contains('is-open')) return;
+        if (e.target instanceof Node && menu.contains(e.target)) return;
+        close('outside');
+    }, true);
+
+    /* 页面一动，浮层就没有依附的点了：滚轮 / 窗口尺寸变化 / 切走标签页都收起。
+       scroll 用捕获阶段，连内部滚动容器也一起管住。 */
+    window.addEventListener('scroll', function () { close('scroll'); }, { passive: true, capture: true });
+    window.addEventListener('resize', function () { close('resize'); });
+    window.addEventListener('blur', function () { close('blur'); });
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) close('hidden');
+    });
+
+    /* 查看原图开着时 Esc 关掉它。菜单那一套 Esc 在下面另一支里，
+       两边不会打架：点「查看原图」的那一刻菜单就已经收起了。 */
+    document.addEventListener('keydown', function (e) {
+        if (!viewer || viewer.hidden || e.key !== 'Escape') return;
+        e.preventDefault();
+        closeViewer();
+    });
+
+    /* 键盘：上下移动、Home / End、Esc 收起。Tab 直接放行 ——
+       焦点交回页面，让浏览器按正常顺序走。 */
+    document.addEventListener('keydown', function (e) {
+        if (!menu || !menu.classList.contains('is-open')) return;
+        const index = items.indexOf(document.activeElement);
+
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            /* restoreFocusTo 由 close() 自己还回去，这里不用再补一次 */
+            close('escape');
+            return;
+        }
+        if (e.key === 'Tab') {
+            close('tab');
+            return;
+        }
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            focusItem(index < 0 ? 0 : index + 1);
+            return;
+        }
+        if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            focusItem(index < 0 ? items.length - 1 : index - 1);
+            return;
+        }
+        if (e.key === 'Home') {
+            e.preventDefault();
+            focusItem(0);
+            return;
+        }
+        if (e.key === 'End') {
+            e.preventDefault();
+            focusItem(items.length - 1);
+        }
+    });
+})();

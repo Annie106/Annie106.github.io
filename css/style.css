@@ -3103,6 +3103,165 @@
                 padding: 11px 12px;
             }
         }
+        /* ==================== 桌面端右键菜单 ====================
+           和上面那张卡片菜单同源：配色用同一组 --menu-* 令牌，圆角、投影、
+           菜单项（.post-menu-item）全部复用，所以两边不会长歪。
+           区别只在定位：卡片菜单贴在三点按钮下方（absolute），这个是跟着
+           光标走的（fixed），视口夹边和「从哪一角长出来」由 js/context-menu.js
+           算好写进来。 */
+        .ctx-menu {
+            position: fixed;
+            /* 实际坐标由 JS 逐次写入，这里只给一个合法的起点 */
+            top: 0;
+            left: 0;
+            /* 高于吸顶导航（100）、搜索面板（1200）和播放页（music/player.css 的
+               1500）—— 播放页里也要能右键；低于顶部轻提示 / 联系浮窗（1600） */
+            z-index: 1520;
+            min-width: 188px;
+            max-width: min(300px, calc(100vw - 16px));
+            padding: 5px;
+            border: 1px solid var(--menu-border);
+            border-radius: 14px;
+            background: var(--menu-bg);
+            box-shadow: var(--menu-shadow);
+            /* 收起态：淡出 + 朝光标那一角缩 3%。位移方向由 JS 判断「往上翻还是
+               往下翻」后写进 --ctx-shift，transform-origin 也是 JS 设的 */
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transform: translateY(var(--ctx-shift, -4px)) scale(0.97);
+            transition:
+                opacity 0.14s ease-out,
+                transform 0.18s cubic-bezier(0.4, 0, 0.2, 1),
+                visibility 0.18s;
+        }
+        .ctx-menu.is-open {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
+            transform: none;
+            /* 展开和卡片菜单同一组数：淡入 0.18s 起步，位移 0.3s 落定。
+               ⚠️ visibility 必须写 0s：跟着淡入一起过渡的话，打开那一瞬间
+               computed 值还是 hidden —— 菜单自己 focus() 会被静默忽略，
+               播放页里按 Esc 就会被播放页的键盘处理接走。 */
+            transition:
+                opacity 0.18s ease-out,
+                transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1),
+                visibility 0s;
+        }
+        /* 鼠标右键打开时焦点落在面板本身（这样 Esc 和方向键能直接接管），
+           别给它描边 —— 一圈框看着像「整个菜单被选中了」 */
+        .ctx-menu:focus {
+            outline: none;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .ctx-menu {
+                transition: none;
+            }
+        }
+
+        /* ==================== 查看原图（右键 → 当前页放大） ====================
+           不开新标签页：点开就在当前页盖一层深色背板，图按原比例缩到视口里。
+           背板配色走播放页 / 歌单那一套（半透明深色 + 模糊），
+           出场是「淡入 + 从 96.5% 放到原大」，和站内对话框同一组曲线。 */
+        html.ctx-viewer-open {
+            overflow: hidden;
+            overscroll-behavior: none;
+        }
+        /* 播放页（music/player.css 的 html.mp-modal-open）已经锁过一次了，
+           那边还额外补了滚动条宽度 —— 别再插一手，否则打开时页面会横跳一下 */
+        html.ctx-viewer-open:not(.mp-modal-open) body {
+            /* ⚠️ 和播放页一样必须是 clip：hidden 会把 body 变成滚动容器，
+               吸顶导航会跟着内容被推出屏幕 */
+            overflow: clip;
+            overscroll-behavior: none;
+            padding-right: calc(var(--body-pad-x, 24px) + var(--ctx-viewer-gap, 0px));
+        }
+        .ctx-viewer {
+            position: fixed;
+            inset: 0;
+            z-index: 1700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 5vh 4vw;
+            opacity: 0;
+            transition: opacity 0.18s ease-out;
+        }
+        /* display:flex 会盖掉 [hidden] 的默认样式，必须显式收回来 */
+        .ctx-viewer[hidden] {
+            display: none;
+        }
+        .ctx-viewer.is-open {
+            opacity: 1;
+        }
+        .ctx-viewer-backdrop {
+            position: absolute;
+            inset: 0;
+            background: rgba(12, 14, 18, 0.82);
+            -webkit-backdrop-filter: blur(6px);
+            backdrop-filter: blur(6px);
+        }
+        .ctx-viewer-frame {
+            position: relative;
+            margin: 0;
+            transform: scale(0.965);
+            transition: transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1);
+        }
+        .ctx-viewer.is-open .ctx-viewer-frame {
+            transform: none;
+        }
+        .ctx-viewer-img {
+            display: block;
+            /* 原比例显示，只缩不放：小图不糊，大图不撑出视口 */
+            width: auto;
+            height: auto;
+            max-width: min(1200px, 92vw);
+            max-height: 86vh;
+            border-radius: 12px;
+            box-shadow: 0 30px 80px -24px rgba(0, 0, 0, 0.7);
+            cursor: zoom-out;
+        }
+        .ctx-viewer-close {
+            position: absolute;
+            top: max(16px, env(safe-area-inset-top));
+            right: max(16px, env(safe-area-inset-right));
+            display: grid;
+            place-items: center;
+            width: 40px;
+            height: 40px;
+            padding: 0;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.12);
+            color: #fff;
+            cursor: pointer;
+            transition: background 0.16s ease, border-color 0.16s ease;
+        }
+        .ctx-viewer-close svg {
+            width: 15px;
+            height: 15px;
+            fill: none;
+        }
+        html:not(.is-touch-input) .ctx-viewer-close:hover {
+            background: rgba(255, 255, 255, 0.22);
+            border-color: rgba(255, 255, 255, 0.3);
+        }
+        .ctx-viewer-close:focus-visible {
+            outline: 2px solid #fff;
+            outline-offset: 2px;
+        }
+        /* 面板自己拿到焦点（Esc 能直接关），别描边 */
+        .ctx-viewer:focus {
+            outline: none;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .ctx-viewer,
+            .ctx-viewer-frame {
+                transition: none;
+            }
+        }
+
         .task-title {
             font-size: 1.14rem;
             font-weight: 700;
@@ -4349,7 +4508,8 @@
         }
 
         @media (hover: hover) {
-            html:not(.is-touch-input) .music-entry:hover {
+            html:not(.is-touch-input) .music-entry:hover,
+            html:not(.is-touch-input) .music-entry.is-ctx-target {
                 border-color: rgba(17, 17, 17, 0.12);
                 box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 22px 46px -22px rgba(15, 23, 42, 0.3);
             }
@@ -4574,6 +4734,7 @@
         }
 
         .music-entry:hover .music-entry-skip,
+        .music-entry.is-ctx-target .music-entry-skip,
         .music-entry:focus-within .music-entry-skip {
             opacity: 1;
             transform: none;
@@ -5050,7 +5211,11 @@
             transition: background 0.16s ease;
         }
 
-        .mt-row-hit:hover {
+        /* 右键菜单开着时（.is-ctx-target，由 js/context-menu.js 挂），
+           被点中的那一行要和悬停长一个样：鼠标移到菜单上就再选一次同一套规则，
+           不然菜单看着像悬空的、不知道要对哪一首下手 */
+        .mt-row-hit:hover,
+        .mt-row.is-ctx-target .mt-row-hit {
             background: var(--card-control-bg);
         }
 
@@ -5114,11 +5279,13 @@
             fill: currentColor;
         }
 
-        html:not(.is-touch-input) .mt-row-hit:hover .mt-num {
+        html:not(.is-touch-input) .mt-row-hit:hover .mt-num,
+        html:not(.is-touch-input) .mt-row.is-ctx-target .mt-num {
             display: none;
         }
 
-        html:not(.is-touch-input) .mt-row-hit:hover .mt-play {
+        html:not(.is-touch-input) .mt-row-hit:hover .mt-play,
+        html:not(.is-touch-input) .mt-row.is-ctx-target .mt-play {
             display: grid;
             place-items: center;
         }
@@ -5132,11 +5299,13 @@
         }
 
         /* 正在播放的行：音柱优先，hover 也别换成播放三角 */
-        html:not(.is-touch-input) .mt-row.is-playing .mt-row-hit:hover .mt-play {
+        html:not(.is-touch-input) .mt-row.is-playing .mt-row-hit:hover .mt-play,
+        html:not(.is-touch-input) .mt-row.is-playing.is-ctx-target .mt-play {
             display: none;
         }
 
-        html:not(.is-touch-input) .mt-row.is-playing .mt-row-hit:hover .mt-eq {
+        html:not(.is-touch-input) .mt-row.is-playing .mt-row-hit:hover .mt-eq,
+        html:not(.is-touch-input) .mt-row.is-playing.is-ctx-target .mt-eq {
             display: flex;
         }
 
@@ -5476,7 +5645,8 @@
         }
 
         @media (hover: hover) {
-            html:not(.is-touch-input)[data-theme="dark"] .music-entry:hover {
+            html:not(.is-touch-input)[data-theme="dark"] .music-entry:hover,
+            html:not(.is-touch-input)[data-theme="dark"] .music-entry.is-ctx-target {
                 border-color: rgba(255, 255, 255, 0.14);
                 box-shadow: 0 1px 2px rgba(0, 0, 0, 0.36), 0 24px 50px -24px rgba(0, 0, 0, 0.85);
             }
@@ -8181,11 +8351,13 @@
             background: rgba(255, 255, 255, 0.07);
         }
 
-        html:not(.is-touch-input) .music-entry-list.is-sheet .mt-row-hit:hover {
+        html:not(.is-touch-input) .music-entry-list.is-sheet .mt-row-hit:hover,
+        html:not(.is-touch-input) .music-entry-list.is-sheet .mt-row.is-ctx-target .mt-row-hit {
             background: rgba(17, 17, 17, 0.035);
         }
 
-        html:not(.is-touch-input)[data-theme="dark"] .music-entry-list.is-sheet .mt-row-hit:hover {
+        html:not(.is-touch-input)[data-theme="dark"] .music-entry-list.is-sheet .mt-row-hit:hover,
+        html:not(.is-touch-input)[data-theme="dark"] .music-entry-list.is-sheet .mt-row.is-ctx-target .mt-row-hit {
             background: rgba(255, 255, 255, 0.04);
         }
 

@@ -698,6 +698,13 @@
 <script src="../../js/touch-hover.js"></script>
 <script src="../../js/theme.js"></script>
 
+<!-- 滚动出现：抬头、说明、提示条、表单整块滚进视口时淡入上移（本页不引 script.js，用独立版）。
+     表单挂成一整块、不拆到每个输入框：拆了以后 Tab 会落进还没显形的字段里。
+     参数见 js/scroll-reveal.js 头部注释。 -->
+<script src="../../js/scroll-reveal.js"
+        data-reveal-targets=".feedback-intro > *"
+        data-reveal-stagger="60"></script>
+
 <script>
 (function () {
   const form              = document.getElementById('movieForm');

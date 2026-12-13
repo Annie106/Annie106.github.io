@@ -65,6 +65,8 @@ const ASSERTIONS = {
     'js/tweaks-data.js': ['window.BLOG_TWEAKS'],
     'js/image-loading.js': ['window.AnnieImageLoading'],
     'js/leave-confirm.js': ['window.LeaveConfirm'],
+    /* 右键菜单是独立文件，被改名 / 被压没都不报错，只会在页面上静默不生效 */
+    'js/context-menu.js': ['siteContextMenu', 'post-menu-item'],
     'music/core.js': ['AnnieMusic'],
     'music/ui.js': ['AnnieMusicUI'],
     'music/tracks.js': ['window.ANNIE_MUSIC_TRACKS'],

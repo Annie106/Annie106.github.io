@@ -861,7 +861,8 @@ html:not(.is-touch-input) .mp-lyric-line.is-seekable:hover .mp-lyric-time {
     font-weight: 600;
 }
 
-html:not(.is-touch-input) .mp-queue-list .mt-row-hit:hover {
+html:not(.is-touch-input) .mp-queue-list .mt-row-hit:hover,
+html:not(.is-touch-input) .mp-queue-list .mt-row.is-ctx-target .mt-row-hit {
     background: rgba(17, 17, 17, 0.035);
 }
 
@@ -874,7 +875,8 @@ html:not(.is-touch-input) .mp-queue-list .mt-row-hit:hover {
     background: rgba(255, 255, 255, 0.07);
 }
 
-html:not(.is-touch-input)[data-theme="dark"] .mp-queue-list .mt-row-hit:hover {
+html:not(.is-touch-input)[data-theme="dark"] .mp-queue-list .mt-row-hit:hover,
+html:not(.is-touch-input)[data-theme="dark"] .mp-queue-list .mt-row.is-ctx-target .mt-row-hit {
     background: rgba(255, 255, 255, 0.04);
 }
 
