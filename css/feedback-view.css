@@ -231,7 +231,7 @@
                 color var(--transition-fast);
 }
 @media (hover: hover) and (pointer: fine) {
-    .feedback-view .radio-group label:hover {
+    .feedback-view .radio-group label:is(:hover, .is-ctx-target) {
         border-color: var(--color-text-tertiary);
     }
 }
@@ -275,7 +275,7 @@
                 color var(--transition-fast);
 }
 @media (hover: hover) and (pointer: fine) {
-    .feedback-view .rating-group label:hover {
+    .feedback-view .rating-group label:is(:hover, .is-ctx-target) {
         border-color: var(--color-text-tertiary);
     }
 }
@@ -388,12 +388,12 @@
                 opacity var(--transition-fast);
 }
 @media (hover: hover) and (pointer: fine) {
-    .feedback-view .btn-primary:hover:not(:disabled) {
+    .feedback-view .btn-primary:is(:hover, .is-ctx-target):not(:disabled) {
         background: var(--color-accent-hover);
         transform: translateY(-1px);
         box-shadow: var(--shadow-sm);
     }
-    .feedback-view .btn-primary:hover:not(:disabled) i {
+    .feedback-view .btn-primary:is(:hover, .is-ctx-target):not(:disabled) i {
         transform: translateX(3px);
     }
 }
@@ -437,7 +437,7 @@
     transition: color var(--transition-fast);
 }
 @media (hover: hover) and (pointer: fine) {
-    .feedback-view .btn-ghost:hover {
+    .feedback-view .btn-ghost:is(:hover, .is-ctx-target) {
         color: var(--color-text-secondary);
     }
 }

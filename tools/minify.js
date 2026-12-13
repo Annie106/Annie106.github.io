@@ -67,6 +67,8 @@ const ASSERTIONS = {
     'js/leave-confirm.js': ['window.LeaveConfirm'],
     /* 右键菜单是独立文件，被改名 / 被压没都不报错，只会在页面上静默不生效 */
     'js/context-menu.js': ['siteContextMenu', 'post-menu-item'],
+    /* 锁滚动守卫：被改名 / 没引上不会报错，只会让浮层一开页面就横跳一下 */
+    'js/page-scroll-guard.js': ['data-scroll-guard'],
     'music/core.js': ['AnnieMusic'],
     'music/ui.js': ['AnnieMusicUI'],
     'music/tracks.js': ['window.ANNIE_MUSIC_TRACKS'],

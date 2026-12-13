@@ -221,6 +221,51 @@ function fail(msg) {
     process.exit(1);
 }
 
+/* 独立页的右键菜单：**不改源码 HTML**，构建时往产物里补两行 <script>。
+   为什么放在这儿而不是让页面自己引：
+     · 那些页面（guide / contact / article_14_baidu / manor_photo…）是「双击就能打开」
+       的静态文档，源码里不想为了右键多两行脚本；
+     · 但线上它们也会被单独访问，没有菜单就是浏览器原生菜单，和站内不一致。
+   判断条件：引了 css/style.css（菜单皮肤在里头）、还没引过 context-menu.js。
+   404 / movie 没引 style.css，自动跳过 —— 没皮肤的菜单不如不给。 */
+const CTX_SCRIPT = 'context-menu.js';
+const CTX_COPY_SCRIPT = 'copyToClipboard.js';
+const CTX_COMMENT = '<!-- 构建时注入：桌面端右键菜单。源码 HTML 里不写这两行，见 tools/build-site.js -->';
+
+function hasScriptTag(html, name) {
+    const escaped = name.replace(/\./g, '\\.');
+    return new RegExp('<script[^>]+src="[^"]*' + escaped + '"').test(html);
+}
+
+function injectContextMenu() {
+    const injected = [];
+    const files = walk(OUT, '', []);
+    for (const file of files) {
+        if (!/\.html?$/i.test(file.rel)) continue;
+        if (file.rel.startsWith('posts/')) continue;
+        const abs = path.join(OUT, file.rel);
+        let html = fs.readFileSync(abs, 'utf8');
+        if (!/<link[^>]+href="[^"]*style\.css"/i.test(html)) continue;
+        if (hasScriptTag(html, CTX_SCRIPT)) continue;
+        if (html.lastIndexOf('</body>') === -1) continue;
+
+        const depth = file.rel.split('/').length - 1;
+        const prefix = depth ? '../'.repeat(depth) : '';
+        const lines = [CTX_COMMENT];
+        if (!hasScriptTag(html, CTX_COPY_SCRIPT)) {
+            lines.push('<script src="' + prefix + 'js/' + CTX_COPY_SCRIPT + '"></script>');
+        }
+        lines.push('<script src="' + prefix + 'js/' + CTX_SCRIPT + '"></script>');
+        const block = lines.join('\n') + '\n';
+
+        const at = html.lastIndexOf('</body>');
+        html = html.slice(0, at) + block + html.slice(at);
+        fs.writeFileSync(abs, html, 'utf8');
+        injected.push(file.rel);
+    }
+    return injected;
+}
+
 function main() {
     /* 构建前置：图标子集必须是「按当前源码生成过的」。
        加了新图标却没重跑生成时，字形不在字体里、页面只会显示空白，肉眼很难发现，
@@ -274,6 +319,11 @@ function main() {
     if (missing.length) {
         fail('这些该发布的东西在仓库里找不到 ——\n  ' + missing.join('\n  ') +
             '\n如果是有意删除，请同步改 tools/build-site.js 的白名单。');
+    }
+
+    const injectedPages = injectContextMenu();
+    if (injectedPages.length) {
+        console.log('  已给独立页注入右键菜单：' + injectedPages.join('  '));
     }
 
     for (const rel of MUST_HAVE) {

@@ -58,12 +58,29 @@
        .is-ctx-target，CSS 据此复刻它的 :hover 外观 */
     let ctxTarget = null;
 
-    /* 鼠标一移到菜单上，原来那一行的 :hover 就没了 —— 菜单会像是悬空的，
-       看不出自己要对谁下手。所以右键时把命中的那块标出来，CSS 用同一个类
-       把悬停外观钉住，收起时再摘掉（那时指针在哪儿，:hover 自己会接管）。 */
+    /* 「查看原图」只给**正文里的图**。头像、站名、音乐封面这些是界面的一部分：
+       放大看没有意义，而且会把本该属于页面 / 播放器的菜单顶掉。
+       正文容器：文章视图（.article-content）、百度那篇（.baidu-article）、
+       归宿照片（.manor-article）、操作指南（.guide-content）。 */
+    const CONTENT_IMAGE_ROOT = '.article-content, .baidu-article, .manor-article, .guide-content';
+
+    /* 右键命中的那一块：先认「整块可点」的容器，再退回最近的链接 / 按钮。
+       顺序不能反 —— 卡片里的三点按钮会先命中 button，那样整张卡片就不会
+       像悬停时那样抬起来（.task:hover 本来就包含「悬停在按钮上」）。 */
+    const CTX_TARGET_BLOCK = [
+        '.task', '.mt-row', '.music-entry', '.tl-post',
+        '.tweak-card', '.tweak-entry', '.tag-post-item', '.tag-landing-item',
+        '.back-link',
+    ].join(', ');
+    const CTX_TARGET_CONTROL = 'a, button';
+
+    /* 鼠标一移到菜单上，原来那一块的 :hover 就没了 —— 菜单会像是悬空的，
+       看不出自己要对谁下手。所以右键时把命中的那块标出来，CSS 里每条
+       :hover 规则都写成 :is(:hover, .is-ctx-target)，把悬停外观钉住；
+       收起时摘掉（那时指针在哪儿，:hover 自己会接管）。 */
     function setCtxTarget(target) {
         clearCtxTarget();
-        const hit = target.closest('.mt-row, .music-entry');
+        const hit = target.closest(CTX_TARGET_BLOCK) || target.closest(CTX_TARGET_CONTROL);
         if (!hit) return;
         hit.classList.add('is-ctx-target');
         ctxTarget = hit;
@@ -156,6 +173,7 @@
         viewer.innerHTML = [
             '<div class="ctx-viewer-backdrop"></div>',
             '<figure class="ctx-viewer-frame"><img class="ctx-viewer-img" alt=""></figure>',
+            '<p class="ctx-viewer-hint">点击图片或按 Esc 退出</p>',
             '<button class="ctx-viewer-close" type="button" aria-label="关闭">',
             '  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">',
             '    <path d="M6.4 6.4l11.2 11.2M17.6 6.4L6.4 17.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>',
@@ -174,7 +192,34 @@
 
     function openViewer(src) {
         if (!src) return;
+        /* 在 iframe 里右键时，浮层要画在**博客（父文档）**上，不是 iframe 里：
+           iframe 高度 = 全文高度，而且在博客里永远压在吸顶导航下面 ——
+           在 iframe 里画只能盖住正文那一段，图上下的页面 / 导航都还露着。
+           自己是同源 iframe 时就把这件事交给父文档里那一个实例去开
+           （它本来就在，hostDocument() 在那边是 null，不会再转发一次）。 */
+        const parentDoc = hostDocument();
+        if (parentDoc) {
+            parentDoc.dispatchEvent(new CustomEvent('annie:view-image', { detail: { src: src } }));
+            return;
+        }
         ensureViewer();
+
+        /* 浮层要盖住「用户看得见的那一段」，不是整张文档：
+           内嵌在文章 iframe 里时，iframe 高度 = 全文高度（manor_photo 那篇 2668px），
+           照 .ctx-viewer 默认的 inset:0 + 垂直居中，图会落在视口外面 ——
+           用户只看得到一层暗背景，这就是「查看原图没反应」。
+           普通页面 band 就是 [0, innerHeight]，和 inset:0 等价。 */
+        const band = visibleBand();
+        const bandHeight = Math.max(120, Math.round(band.bottom - band.top));
+        /* 内边距和灯箱同一条公式 clamp(12px, 3vw, 40px)：内嵌 iframe 里 3vw 是
+           相对 iframe 宽度，和 vh 那套不一样，这里按窗口宽度算更稳 */
+        const pad = Math.min(40, Math.max(12, Math.round(window.innerWidth * 0.03)));
+        viewer.style.top = Math.round(band.top) + 'px';
+        viewer.style.bottom = 'auto';
+        viewer.style.height = bandHeight + 'px';
+        viewer.style.padding = pad + 'px';
+        /* 图片上限 = 可见高度 − 上下内边距；CSS 里的 100% 在 flex 里量不准 */
+        viewerImg.style.maxHeight = Math.max(80, bandHeight - pad * 2) + 'px';
 
         /* 锁滚动会少掉一根滚动条，先把这段宽度量出来补到 body 右内边距上，
            否则背后的页面会横跳一下（播放页那边是同一个做法） */
@@ -202,6 +247,31 @@
         }, 200);
     }
 
+    /* 内嵌在同源 iframe 里时，有些动作得由**博客那边**来做：
+       搜索面板、主题开关、文章页的「返回」都在父文档里，iframe 里根本没有。
+       拿不到（普通页面 / 跨域）就返回 null，下面的代码一律退回本窗口。 */
+    function hostDocument() {
+        const frame = window.frameElement;
+        if (!frame) return null;
+        try {
+            return frame.ownerDocument;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function hostWindow() {
+        const doc = hostDocument();
+        return doc ? doc.defaultView : null;
+    }
+
+    /* 「在哪儿滚」这件事在 iframe 里和外面不一样：
+       内嵌页高度=全文，滚的是父窗口，本窗口的 scrollTo / scrollY 全是 0。 */
+    function scrollContext() {
+        const win = hostWindow() || window;
+        return win;
+    }
+
     /* 去掉查询串和锚点，只留干净的地址 */
     function cleanUrl(url) {
         try {
@@ -216,26 +286,43 @@
 
     function copyPageLink() {
         /* 文章视图的地址栏本来就收敛成 /posts/<id>/，直接拿就是干净的文章地址。
-           构建出的静态文章页还带 canonical，用它更保险。 */
-        const canonical = document.querySelector('link[rel="canonical"]');
-        const url = canonical && canonical.href ? canonical.href : cleanUrl(window.location.href);
+           构建出的静态文章页还带 canonical，用它更保险。
+           内嵌在 iframe 里时「本页」指的是**外面那篇文章**，不是 iframe 的原始
+           地址（guide.html 这种）—— 复制出去要能直接看，所以找宿主的 canonical。 */
+        const doc = hostDocument() || document;
+        const canonical = doc.querySelector('link[rel="canonical"]');
+        const url = canonical && canonical.href
+            ? canonical.href
+            : cleanUrl(doc === document ? window.location.href : doc.location.href);
         copyText(url, '本页链接已复制');
     }
 
     function scrollToTop() {
         const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+        /* 内嵌时滚父窗口 —— 内嵌页自己是不可滚的 */
+        scrollContext().scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+    }
+
+    /* 主题开关在博客的顶栏里；内嵌页自己没有就借宿主的 */
+    function themeToggleButton() {
+        const hosts = [document, hostDocument()];
+        for (let i = 0; i < hosts.length; i++) {
+            if (!hosts[i]) continue;
+            const button = hosts[i].getElementById('themeToggle');
+            if (button) return button;
+        }
+        return null;
     }
 
     function toggleTheme() {
-        const button = document.getElementById('themeToggle');
+        const button = themeToggleButton();
         if (button) button.click();
     }
 
     /* 主题那一项在两个分支里都要用，文案和图标跟着当前主题走，
        和导航里那个按钮同一个口径（浅色下是「切深色 + 月亮」） */
     function themeMenuItem() {
-        if (!document.getElementById('themeToggle')) return null;
+        if (!themeToggleButton()) return null;
         const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
         return makeItem(
             isDark ? '切换到浅色模式' : '切换到深色模式',
@@ -262,14 +349,28 @@
         return title || meta;
     }
 
+    /* 搜索入口是 [data-search-open]（首页 / 文章列表各一枚）。
+       独立页（guide / contact / 文章附属页…）根本没有这个按钮，
+       那边就不摆「站内搜索」这一项 —— 点了没反应的菜单项比没有更糟。 */
+    function searchTrigger() {
+        /* 内嵌页里没有搜索按钮，但父文档（博客）里有 —— 借它，菜单才一致 */
+        const docs = [document, hostDocument()];
+        for (let i = 0; i < docs.length; i++) {
+            const doc = docs[i];
+            if (!doc) continue;
+            const triggers = Array.prototype.slice.call(doc.querySelectorAll('[data-search-open]'));
+            if (!triggers.length) continue;
+            const visible = triggers.filter(function (el) {
+                return el.offsetParent !== null && !el.closest('[hidden]');
+            });
+            return visible[0] || triggers[0];
+        }
+        return null;
+    }
+
     function openSearch() {
-        /* 搜索面板的入口按钮是 [data-search-open]（首页 / 文章列表各一枚）。
-           点可见的那枚，关闭时焦点才会还到屏幕上真实存在的按钮上。 */
-        const triggers = Array.prototype.slice.call(document.querySelectorAll('[data-search-open]'));
-        const visible = triggers.filter(function (el) {
-            return el.offsetParent !== null && !el.closest('[hidden]');
-        });
-        const target = visible[0] || triggers[0];
+        /* 点可见的那枚，关闭时焦点才会还到屏幕上真实存在的按钮上 */
+        const target = searchTrigger();
         if (target) target.click();
     }
 
@@ -278,32 +379,69 @@
     /* 文章页左上 / 文末那两个「返回」是同一件事（都调 returnToArticlePosition，
        历史记录、回到列表的滚动位置全在那边管）。这里只找节点、点它，
        不自己再实现一遍返回 —— 两套返回逻辑迟早会分叉。 */
-    function articleBackControl() {
-        const view = document.getElementById('view-article');
-        if (!view || !view.classList.contains('active')) return null;
-        const links = Array.prototype.slice.call(view.querySelectorAll('.back-link'));
-        if (!links.length) return null;
-        /* 优先视口里看得见的那个；读到文末时顶部那个已经滚出去了，
-           但点它的效果一样，所以拿不到可见的就退回第一个 */
-        const visible = links.filter(function (el) { return el.offsetParent !== null; });
-        return visible[0] || links[0];
+    /* 当前激活的视图根节点。文章详情挂的是 .active（不是 .active-view），
+       而且它优先级最高：开着文章时别的视图元素还在 DOM 里。 */
+    function activeViewRoot(doc) {
+        if (!doc) return null;
+        const article = doc.getElementById('view-article');
+        if (article && article.classList.contains('active')) return article;
+        return doc.querySelector('.view.active-view');
+    }
+
+    /* 视图自带的「返回」按钮：文章页两个（顶 / 底）、标签总览、评论页、
+       音乐页各一个。都是页面本来就有、点了会走完整返回逻辑（历史记录、
+       回原视图的滚动位置），菜单只负责点它，不自己再实现一遍。
+       内嵌页里没有视图，返回控件在宿主（博客）那边。 */
+    function viewBackControl() {
+        const docs = [document, hostDocument()];
+        for (let i = 0; i < docs.length; i++) {
+            const root = activeViewRoot(docs[i]);
+            if (!root) continue;
+            const controls = Array.prototype.slice.call(
+                root.querySelectorAll('.back-link, .music-view-back')
+            );
+            if (!controls.length) continue;
+            /* 优先视口里看得见的那个；读到文末时顶部那个已经滚出去了，
+               但点它的效果一样，所以拿不到可见的就退回第一个 */
+            const visible = controls.filter(function (el) { return el.offsetParent !== null; });
+            return visible[0] || controls[0];
+        }
+        return null;
+    }
+
+    /* 没有返回按钮的视图（最近折腾 / 问题反馈）：退浏览器记录，
+       和站内那些返回按钮同一个效果（popstate 会切回上一个视图）。
+       内嵌时要退的是宿主的记录，退 iframe 自己那条没意义。 */
+    function goBack() {
+        const win = hostWindow();
+        (win || window).history.back();
     }
 
     /* 页面级的那几项（普通空白处、音乐播放器共用）。
        文章页多一项「返回」放最前面 —— 读到文末时左上角那个返回链接早就
        滚出去了，右键正好补上，和它同一个动作。 */
     function pageItems(frag) {
-        const backControl = articleBackControl();
+        const backControl = viewBackControl();
         if (backControl) {
             frag.appendChild(makeItem('返回', 'ri-arrow-left-line', function () {
                 backControl.click();
             }));
+        } else {
+            /* 视图没有返回按钮，但也不是首页（最近折腾 / 问题反馈这类）：
+               用浏览器返回，效果一样 */
+            const root = activeViewRoot(document) || activeViewRoot(hostDocument());
+            if (root && root.id !== 'view-home') {
+                frag.appendChild(makeItem('返回', 'ri-arrow-left-line', goBack));
+            }
         }
         frag.appendChild(makeItem('复制本页链接', 'ri-file-copy-line', copyPageLink));
-        frag.appendChild(makeItem('站内搜索', 'ri-search-line', openSearch));
+        if (searchTrigger()) {
+            frag.appendChild(makeItem('站内搜索', 'ri-search-line', openSearch));
+        }
 
-        /* 已经在页顶就不用摆「回到顶部」：点了没反应的菜单项比没有更糟 */
-        if (window.scrollY > 80) {
+        /* 已经在页顶就不用摆「回到顶部」：点了没反应的菜单项比没有更糟。
+           内嵌页里 scrollY 恒为 0，得看父窗口滚到哪儿了（滚的本来就是它） */
+        if (scrollContext().scrollY > 80) {
             frag.appendChild(makeItem('回到顶部', 'ri-arrow-up-line', scrollToTop));
         }
 
@@ -378,13 +516,7 @@
             frag.appendChild(makeItem('打开播放页面', 'ri-equalizer-2-line', function () {
                 if (entry) entry.click();
             }));
-            const cover = target.closest('img');
-            if (cover) {
-                const coverSrc = cover.currentSrc || cover.src;
-                frag.appendChild(makeItem('查看原图', 'ri-image-line', function () {
-                    openViewer(coverSrc);
-                }));
-            }
+            /* 封面是界面的一部分（不是正文里的图），不给「查看原图」 */
             return pageItems(frag);
         }
 
@@ -394,7 +526,7 @@
            ⚠️ 不要加「复制图片地址」：图床给的是带时效的高速直链，
            复制出去过一会儿就打不开了，拿到的等于一条死链。 */
         const image = target.closest('img');
-        if (image) {
+        if (image && image.closest(CONTENT_IMAGE_ROOT)) {
             const src = image.currentSrc || image.src;
             frag.appendChild(makeItem('查看原图', 'ri-image-line', function () {
                 openViewer(src);
@@ -435,14 +567,6 @@
                     copyText(info, '歌曲信息已复制');
                 }));
             }
-            /* 封面这张 <img> 上面盖着唱片贴纸（.mp-disc），右键永远落在贴纸上，
-               图片那一支轮不到它 —— 所以「查看原图」在这里补一份，图是同一张 */
-            const coverImg = player.querySelector('.mp-art-img');
-            if (coverImg && !coverImg.hidden && coverImg.getAttribute('src')) {
-                frag.appendChild(makeItem('查看原图', 'ri-image-line', function () {
-                    openViewer(coverImg.currentSrc || coverImg.src);
-                }));
-            }
             frag.appendChild(makeItem('复制本页链接', 'ri-link', copyPageLink));
             const playerTheme = themeMenuItem();
             if (playerTheme) frag.appendChild(playerTheme);
@@ -459,6 +583,34 @@
         if (!items.length) return;
         const next = (index + items.length) % items.length;
         items[next].focus({ preventScroll: true });
+    }
+
+    /* 可见区域的上下边界（用本窗口的坐标表示）。
+       普通页面就是 [0, innerHeight]；被同源 iframe 内嵌时换成父窗口的视口：
+       iframe 盒子在父窗口里的位置矩形的 top 是负的，换算过来就是「父窗口
+       视口在这个子文档坐标里对应的那一段」。拿不到（跨域）就退回自己的视口。 */
+    function visibleBand() {
+        const frame = window.frameElement;
+        if (!frame) return { top: 0, bottom: window.innerHeight };
+        try {
+            const rect = frame.getBoundingClientRect();
+            const hostDoc = frame.ownerDocument;
+            const hostWindow = hostDoc.defaultView;
+            const height = hostWindow ? hostWindow.innerHeight : window.innerHeight;
+            let top = -rect.top;
+            const bottom = height - rect.top;
+            /* 博客的吸顶导航盖在正文上面（且层级比 iframe 高）：内嵌页里
+               贴着 iframe 顶部的菜单 / 关闭键会被它压住，所以可见区域的上沿
+               再让一个导航高度出来。别让 top 越过 bottom。 */
+            const header = hostDoc.querySelector('.site-header');
+            if (header) {
+                const headerBottom = header.getBoundingClientRect().bottom - rect.top;
+                if (headerBottom > top) top = Math.min(headerBottom, bottom - 120);
+            }
+            return { top: top, bottom: bottom };
+        } catch (e) {
+            return { top: 0, bottom: window.innerHeight };
+        }
     }
 
     function open(x, y, target, byKeyboard) {
@@ -485,19 +637,23 @@
         let top = y + GAP;
         let flipX = false;
         let flipY = false;
+        /* 上下夹边按「用户真正看得见的那一段」算：普通页就是自己的视口，
+           内嵌 iframe 里是父窗口的视口（内嵌 iframe 高度 = 全文高度，
+           拿自己的 innerHeight 夹边，菜单会一路排到屏幕外面去） */
+        const band = visibleBand();
 
         if (left + width > window.innerWidth - MARGIN) {
             left = x - width - GAP;
             flipX = true;
         }
-        if (top + height > window.innerHeight - MARGIN) {
+        if (top + height > band.bottom - MARGIN) {
             top = y - height - GAP;
             flipY = true;
         }
-        /* 菜单比视口还宽 / 还高时（窄窗口、缩放到很大）上面两步都救不回来，
+        /* 菜单比可见区域还宽 / 还高时（窄窗口、缩放到很大）上面两步都救不回来，
            最后再夹一次，宁可盖住光标也别伸到屏幕外面去 */
         left = Math.max(MARGIN, Math.min(left, window.innerWidth - width - MARGIN));
-        top = Math.max(MARGIN, Math.min(top, window.innerHeight - height - MARGIN));
+        top = Math.max(band.top + MARGIN, Math.min(top, band.bottom - height - MARGIN));
 
         menu.style.left = Math.round(left) + 'px';
         menu.style.top = Math.round(top) + 'px';
@@ -630,6 +786,13 @@
         closeViewer();
     });
 
+    /* 同源 iframe 里的「查看原图」转发到这里：由博客自己那一份实例开浮层，
+       盖住整页（含吸顶导航），滚动锁 / Esc / 焦点也都归博客管。 */
+    document.addEventListener('annie:view-image', function (e) {
+        const src = e.detail && e.detail.src;
+        if (src) openViewer(src);
+    });
+
     /* 键盘：上下移动、Home / End、Esc 收起。Tab 直接放行 ——
        焦点交回页面，让浏览器按正常顺序走。 */
     document.addEventListener('keydown', function (e) {
@@ -666,4 +829,137 @@
             focusItem(items.length - 1);
         }
     });
+
+    /* ---------------- 内嵌 iframe：由博客把菜单送进去 ----------------
+       文章正文里的「独立 HTML 页」（guide / article_14_baidu / manor_photo…）
+       是塞在同源 iframe 里看的。那些页面本身不引本站脚本，**也不为右键去改
+       它们的 HTML** —— 这里由博客这边把两个脚本注入进去，注入失败就自然没有：
+         · 跨域（拿不到 contentDocument）
+         · 那页没引 css/style.css（404 / movie）—— 没皮肤的菜单不如不给
+         · 博客脚本还没跑起来（内嵌页单独打开时也一样，本来就没有宿主）
+       注入的是脚本而不是样式：菜单本身就是按「页面里有个 style.css」写的，
+       内嵌页只要引了那份样式，注入进去的菜单和主站长得一模一样。 */
+    const SELF_SRC = document.currentScript && document.currentScript.src
+        ? document.currentScript.src
+        : '';
+
+    function injectMenuIntoFrame(frame) {
+        let doc = null;
+        try {
+            doc = frame.contentDocument;
+        } catch (e) {
+            return false;
+        }
+        if (!doc || !doc.body || !doc.documentElement) return false;
+        if (doc.documentElement.hasAttribute('data-annie-ctx-menu')) return true;
+        if (!doc.querySelector('link[rel="stylesheet"][href*="style.css"]')) return false;
+        doc.documentElement.setAttribute('data-annie-ctx-menu', '1');
+
+        const base = SELF_SRC.replace(/[^/]*$/, '');
+        if (!base) return false;
+        ['copyToClipboard.js', 'context-menu.js'].forEach(function (name) {
+            /* 内嵌页自己引过的（contact / submission 这些）别重复加载 */
+            if (doc.querySelector('script[src*="' + name + '"]')) return;
+            const script = doc.createElement('script');
+            script.src = base + name;
+            script.setAttribute('data-annie-ctx-menu', '1');
+            doc.body.appendChild(script);
+        });
+        return true;
+    }
+
+    /* ⚠️ 只等 iframe 的 load 太晚了：那一页要下载、解析、跑完脚本才轮到我，
+       快的几百毫秒、慢的两三秒，这期间右键还是浏览器原生菜单。
+       所以「body 一出现就注入」—— 每 120ms 试一次，最多盯 WATCH_MS；
+       注入成功后立刻停，超时交给 load 兜底（跨域 / 404 这类永远注入不了的
+       也不会一直轮询下去）。 */
+    const WATCH_MS = 8000;
+    const watching = new Map();
+
+    function watchFrame(frame) {
+        if (watching.has(frame)) return;
+        const startedAt = Date.now();
+        const timer = window.setInterval(function () {
+            if (injectMenuIntoFrame(frame) || Date.now() - startedAt > WATCH_MS || !frame.isConnected) {
+                window.clearInterval(timer);
+                watching.delete(frame);
+            }
+        }, 120);
+        watching.set(frame, timer);
+    }
+
+    function scanFrames() {
+        const frames = document.querySelectorAll('iframe');
+        for (let i = 0; i < frames.length; i++) {
+            if (!injectMenuIntoFrame(frames[i])) watchFrame(frames[i]);
+        }
+    }
+
+    scanFrames();
+    /* iframe 的 load 不冒泡，用捕获接；文章页切视图时是换 iframe 的 src，
+       每次 load 都会再走一遍（documentElement 上那枚标记保证只注入一次） */
+    document.addEventListener('load', function (e) {
+        if (!e.target || e.target.tagName !== 'IFRAME') return;
+        if (injectMenuIntoFrame(e.target)) {
+            /* 已经注入过就別再轮询了 */
+            const timer = watching.get(e.target);
+            if (timer) {
+                window.clearInterval(timer);
+                watching.delete(e.target);
+            }
+        }
+    }, true);
+
+    /* 内嵌 iframe 是 script.js 后面才设 src 的（一开始是空 / about:blank），
+       那时候上面那次 scan 已经跑过了。盯一下 src 变化和新插入的 iframe。 */
+    if (window.MutationObserver) {
+        const frameObserver = new MutationObserver(function (records) {
+            for (let i = 0; i < records.length; i++) {
+                const record = records[i];
+                if (record.type === 'attributes' && record.target.tagName === 'IFRAME') {
+                    scanFrames();
+                    return;
+                }
+                if (record.type === 'childList') {
+                    for (let j = 0; j < record.addedNodes.length; j++) {
+                        const node = record.addedNodes[j];
+                        if (node.nodeName === 'IFRAME'
+                            || (node.querySelector && node.querySelector('iframe'))) {
+                            scanFrames();
+                            return;
+                        }
+                    }
+                }
+            }
+        });
+        /* 只看 iframe：src 变化（换文章）和新插入的 iframe。
+           别把 <img src> 也收进来 —— 图片加载会把这里点成筛子。 */
+        frameObserver.observe(document.documentElement, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['src'],
+        });
+    }
+
+    /* 内嵌在 iframe 里时，滚的是父窗口 —— 子窗口收不到那个 scroll，
+       菜单会一直挂在原地，得借父窗口的滚动 / 尺寸变化把它收掉 */
+    (function watchHostWindow() {
+        const frame = window.frameElement;
+        if (!frame) return;
+        let hostWindow = null;
+        try {
+            hostWindow = frame.ownerDocument.defaultView;
+        } catch (e) {
+            return;
+        }
+        if (!hostWindow) return;
+        hostWindow.addEventListener('scroll', function () {
+            close('scroll');
+            /* 看图浮层是 fixed 在子文档里的，父窗口一滚它也跟着页面走，
+               干脆收掉，别让人看着一张贴在文档中间的大图 */
+            closeViewer();
+        }, { passive: true, capture: true });
+        hostWindow.addEventListener('resize', function () { close('resize'); });
+    })();
 })();

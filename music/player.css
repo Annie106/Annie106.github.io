@@ -454,12 +454,12 @@
     cursor: pointer;
 }
 
-html:not(.is-touch-input) .mp-lyric-line.is-seekable:hover {
+html:not(.is-touch-input) .mp-lyric-line.is-seekable:is(:hover, .is-ctx-target) {
     color: var(--mp-fg);
     opacity: 1;
 }
 
-html:not(.is-touch-input) .mp-lyric-line.is-seekable:hover .mp-lyric-time {
+html:not(.is-touch-input) .mp-lyric-line.is-seekable:is(:hover, .is-ctx-target) .mp-lyric-time {
     opacity: 1;
     color: var(--mp-muted);
 }
@@ -566,7 +566,7 @@ html:not(.is-touch-input) .mp-lyric-line.is-seekable:hover .mp-lyric-time {
     transition: opacity 0.16s ease;
 }
 
-.mp-bar:hover::after,
+.mp-bar:is(:hover, .is-ctx-target)::after,
 .mp-bar.is-dragging::after,
 .mp-bar:focus-visible::after {
     opacity: 1;
@@ -770,7 +770,7 @@ html:not(.is-touch-input) .mp-lyric-line.is-seekable:hover .mp-lyric-time {
     transition: opacity 0.16s ease;
 }
 
-.mp-vol:hover::after,
+.mp-vol:is(:hover, .is-ctx-target)::after,
 .mp-vol.is-dragging::after,
 .mp-vol:focus-visible::after {
     opacity: 1;
@@ -881,35 +881,43 @@ html:not(.is-touch-input)[data-theme="dark"] .mp-queue-list .mt-row.is-ctx-targe
 }
 
 /* 浮窗打开时锁住背后滚动（ui.js 会写 --mp-modal-gap 补滚动条宽度）。
+   桌面只拦滚动事件（js/page-scroll-guard.js），让滚动条留着不动 ——
+   html 一旦 overflow: hidden，右侧那条 10px 会在开 / 关时吞吐一次，
+   看着像整页左右抖。触屏没有占位滚动条，才真的锁 overflow。
    ⚠️ body 上必须是 overflow: clip，不能写 hidden：hidden 会让 body 变成
    滚动容器，里面的 .site-header（position: sticky）就改成相对 body 定位，
    页面已经滚过一段时顶栏会跟着内容被推出屏幕 —— 窄屏打开播放页时
    顶上那条导航错乱就是这个。clip 只裁不滚，不建立滚动容器，sticky 仍对着视口。 */
 html.mp-modal-open {
-    overflow: hidden;
     overscroll-behavior: none;
 }
 
-html.mp-modal-open body {
-    overflow: clip;
-    overscroll-behavior: none;
-    padding-right: calc(var(--body-pad-x, 24px) + var(--mp-modal-gap, 0px));
+@media (hover: none), (pointer: coarse) {
+    html.mp-modal-open {
+        overflow: hidden;
+    }
+
+    html.mp-modal-open body {
+        overflow: clip;
+        overscroll-behavior: none;
+        padding-right: calc(var(--body-pad-x, 24px) + var(--mp-modal-gap, 0px));
+    }
 }
 
 /* ---------------- 悬停 ---------------- */
 @media (hover: hover) {
-    html:not(.is-touch-input) .mp-btn:not(.mp-play):hover {
+    html:not(.is-touch-input) .mp-btn:not(.mp-play):is(:hover, .is-ctx-target) {
         background: var(--mp-hover-bg);
         color: var(--mp-fg);
     }
-    html:not(.is-touch-input) .mp-play:hover {
+    html:not(.is-touch-input) .mp-play:is(:hover, .is-ctx-target) {
         filter: brightness(1.14);
     }
-    html:not(.is-touch-input) .mp-panel-close:hover {
+    html:not(.is-touch-input) .mp-panel-close:is(:hover, .is-ctx-target) {
         background: var(--mp-hover-bg);
         color: var(--mp-fg);
     }
-    html:not(.is-touch-input) .mp-queue-btn:hover {
+    html:not(.is-touch-input) .mp-queue-btn:is(:hover, .is-ctx-target) {
         color: var(--mp-fg);
         border-color: var(--color-text-tertiary);
         background: var(--mp-hover-bg);

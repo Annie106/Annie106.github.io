@@ -1107,6 +1107,11 @@
          别的浮层内部照旧交给浏览器）。和 leave-confirm.js 一样全站一份，
          独立页要自己引这一行；它不依赖 script.js，排在前面即可。 -->
     <script src="js/context-menu.js"></script>
+    <!-- 锁滚动时不让滚动条消失：搜索面板 / 播放页 / 看图 / 窄屏歌单打开时，
+         桌面端只拦 wheel / 触摸 / 翻页键，滚动条留在原地，页面不会左右抖一下。
+         只服务「站内视图 + 浮层」，独立页没有这些浮层，不用引。
+         必须排在 script.js 前（相对路径规则见上面那段注释）。 -->
+    <script src="js/page-scroll-guard.js"></script>
     <script src="js/script.js"></script>
     <script>
         (function () {

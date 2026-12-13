@@ -109,6 +109,15 @@
             scroll-behavior: smooth;
             -webkit-font-smoothing: antialiased;
             -moz-osx-font-smoothing: grayscale;
+            /* 滚动条槽常驻。标签总览 / 评论这类内容不足一屏的视图原本没有滚动条，
+               一过去正文就整体右移半个滚动条宽度（Windows 上约 5px），
+               切回来又跳回去 —— 看着像「整个页面左右乱跳」。
+               常驻之后视口宽度恒定，正文、吸顶栏、fixed 浮层的基准宽度也跟着稳。
+               ⚠️ 别改成「切视图时给 body 补 padding」：那只挪得动正文，
+               挪不动 fixed 元素，也拦不住真滚动条本身忽隐忽现。
+               锁滚动的几个类（search-open / mp-modal-open / …）会把它覆盖成
+               hidden，滚动条照旧消失，那边已有的 padding 补差逻辑不受影响。 */
+            overflow-y: scroll;
         }
 
         body {
@@ -152,7 +161,7 @@
             transition: color var(--transition-fast), text-decoration-color var(--transition-fast);
         }
 
-        a:hover,
+        a:is(:hover, .is-ctx-target),
         a:focus-visible {
             color: var(--color-link-hover);
             text-decoration-color: var(--color-link-hover);
@@ -368,10 +377,10 @@
             z-index: -1;
             transition: opacity var(--transition-fast);
         }
-        html:not(.is-touch-input) .nav-links a:not(.active):hover {
+        html:not(.is-touch-input) .nav-links a:not(.active):is(:hover, .is-ctx-target) {
             color: var(--color-text-primary);
         }
-        html:not(.is-touch-input) .nav-links a:not(.active):hover::before {
+        html:not(.is-touch-input) .nav-links a:not(.active):is(:hover, .is-ctx-target)::before {
             opacity: 1;
         }
         html:not(.is-touch-input) .nav-links a:not(.active):active {
@@ -418,10 +427,10 @@
 
         /* 品牌区悬停：整块轻微浮起，头像同步放大一点点 */
         @media (hover: hover) {
-            html:not(.is-touch-input) .site-branding:hover {
+            html:not(.is-touch-input) .site-branding:is(:hover, .is-ctx-target) {
                 background: rgba(17, 17, 17, 0.045);
             }
-            html:not(.is-touch-input) .site-branding:hover .avatar {
+            html:not(.is-touch-input) .site-branding:is(:hover, .is-ctx-target) .avatar {
                 transform: scale(1.06);
                 box-shadow:
                     0 0 0 1px rgba(17, 17, 17, 0.1),
@@ -528,7 +537,7 @@
             color: #fff;
             box-shadow: 0 10px 24px rgba(0, 0, 0, 0.08);
         }
-        html:not(.is-touch-input) .hero-button-primary:hover {
+        html:not(.is-touch-input) .hero-button-primary:is(:hover, .is-ctx-target) {
             transform: translateY(-1px);
             box-shadow: 0 14px 28px rgba(0, 0, 0, 0.12);
         }
@@ -596,7 +605,7 @@
            html:not(.is-touch-input) 进一步排除「报告支持悬停、
            但用户其实是手指触摸」的设备（iPad、桌面版网站模式等）。 */
         @media (hover: hover) {
-            html:not(.is-touch-input) .social-links :is(a, button):hover {
+            html:not(.is-touch-input) .social-links :is(a, button):is(:hover, .is-ctx-target) {
                 background: var(--color-text-primary);
                 color: #fff;
                 border-color: var(--color-text-primary);
@@ -680,7 +689,7 @@
         }
         /* :not(.active) 不能省：选中项是「黑底白字」，
            悬停时如果再把字色压成主文字色，就成了黑底黑字，标签直接看不见 */
-        html:not(.is-touch-input) .tag-pill:not(.active):hover {
+        html:not(.is-touch-input) .tag-pill:not(.active):is(:hover, .is-ctx-target) {
             border-color: #ccc;
             color: var(--color-text-primary);
         }
@@ -764,7 +773,7 @@
             box-shadow: none;
             transition: color var(--transition-fast);
         }
-        html:not(.is-touch-input) .tag-filter-more:hover {
+        html:not(.is-touch-input) .tag-filter-more:is(:hover, .is-ctx-target) {
             color: var(--color-text-primary);
         }
         /* 触屏没有 hover，按下时也只提亮文字，不加底色 */
@@ -815,7 +824,7 @@
             color: var(--color-text-tertiary);
             font-size: 0.74rem;
         }
-        html:not(.is-touch-input) .home-tag-filter .tag-pill:hover {
+        html:not(.is-touch-input) .home-tag-filter .tag-pill:is(:hover, .is-ctx-target) {
             border-color: transparent;
             color: var(--color-text-primary);
         }
@@ -911,12 +920,12 @@
             font-weight: 600;
             letter-spacing: 0.02em;
         }
-        html:not(.is-touch-input) .search-trigger:hover {
+        html:not(.is-touch-input) .search-trigger:is(:hover, .is-ctx-target) {
             color: var(--color-text-primary);
             background: rgba(17, 17, 17, 0.05);
             border-color: rgba(17, 17, 17, 0.06);
         }
-        html:not(.is-touch-input) .search-trigger:hover i {
+        html:not(.is-touch-input) .search-trigger:is(:hover, .is-ctx-target) i {
             transform: scale(1.12) rotate(-8deg);
         }
         html.is-touch-input .search-trigger:active {
@@ -958,21 +967,28 @@
             opacity: 1;
         }
 
-        /* 打开搜索时锁住背景滚动。用 html 上的类，而不是 body{overflow:hidden}，
-           后者在 iOS 上会让页面跳到顶部。
-           锁滚动会让滚动条消失、内容区变宽，所以要把省出来的宽度补回去，
-           否则背景会横向抖一下（这就是「点搜索时闪一下」的根源）。
-           注意：这里必须写成 calc(原有内边距 + 补差)，
-           不能直接 padding-right: 补差——那会把 body 原本的 24px / 16px
-           内边距整个覆盖掉，内容反而往右跳。
-           --search-scrollbar-gap 由 JS 写入。 */
-        html.search-open,
-        html.search-open body {
-            overflow: hidden;
+        /* 打开搜索时锁住背景滚动。
+           ⚠️ 桌面端**不能**用 overflow: hidden 锁：html 一 hidden 滚动条就消失，
+           右侧那 10px 在「有 / 无」之间吞吐一次，看着就是整页左右抖
+           （短视图靠 html 的 overflow-y: scroll 常驻解决，这里同理不能让条没）。
+           桌面改成 js/page-scroll-guard.js 拦 wheel / 触摸 / 翻页键，
+           滚动条留在原地、布局一个像素都不变，也就不再需要补差。
+           触屏设备本来就没有占位滚动条，照旧用 overflow 锁 + 补回滚动条宽度。 */
+        html.search-open {
             overscroll-behavior: none;
         }
-        html.search-open body {
-            padding-right: calc(var(--body-pad-x, 24px) + var(--search-scrollbar-gap, 0px));
+        @media (hover: none), (pointer: coarse) {
+            html.search-open,
+            html.search-open body {
+                overflow: hidden;
+                overscroll-behavior: none;
+            }
+            /* 补差必须是 calc(原有内边距 + 省出来的宽度)，
+               不能直接写 padding-right: 补差——那会把 body 原本的 24px / 16px
+               内边距整个覆盖掉，内容反而往右跳。--search-scrollbar-gap 由 JS 写入。 */
+            html.search-open body {
+                padding-right: calc(var(--body-pad-x, 24px) + var(--search-scrollbar-gap, 0px));
+            }
         }
 
         .search-panel {
@@ -1263,9 +1279,9 @@
         /* 鼠标进入某个滚动区时把滑块提亮一档，给一点「知道你在滚」的反馈。
            只能逐个容器点名，不能写成 *:hover —— 那会让整棵树都重算继承值。 */
         .search-body:hover,
-        .guide-toc-list:hover,
-        .guide-content pre:hover,
-        .guide-table-wrap:hover {
+        .guide-toc-list:is(:hover, .is-ctx-target),
+        .guide-content pre:is(:hover, .is-ctx-target),
+        .guide-table-wrap:is(:hover, .is-ctx-target) {
             scrollbar-color: var(--scrollbar-thumb-hover) transparent;
         }
 
@@ -2467,8 +2483,8 @@
         .home-pager-step i {
             font-size: 0.92rem;
         }
-        html:not(.is-touch-input) .home-pager-step:not([disabled]):hover,
-        html:not(.is-touch-input) .home-pager-page:not([aria-current]):hover {
+        html:not(.is-touch-input) .home-pager-step:not([disabled]):is(:hover, .is-ctx-target),
+        html:not(.is-touch-input) .home-pager-page:not([aria-current]):is(:hover, .is-ctx-target) {
             border-color: #ccc;
             color: var(--color-text-primary);
         }
@@ -2785,7 +2801,7 @@
             transition: transform var(--transition-card), box-shadow var(--transition-card), border-color var(--transition-card);
         }
         @media (hover: hover) and (pointer: fine) {
-            .task:hover {
+            .task:is(:hover, .is-ctx-target) {
                 transform: translateY(-2px);
                 box-shadow: 0 10px 24px rgba(15, 23, 42, 0.07);
                 border-color: rgba(17, 17, 17, 0.13);
@@ -2810,7 +2826,7 @@
             pointer-events: none;
         }
         @media (hover: hover) and (pointer: fine) {
-            .task:hover::after {
+            .task:is(:hover, .is-ctx-target)::after {
                 transform: scaleX(1);
             }
         }
@@ -2915,12 +2931,12 @@
             opacity: 0.45;
             transition: background 0.2s ease, opacity 0.2s ease;
         }
-        html:not(.is-touch-input) .task:hover .options,
+        html:not(.is-touch-input) .task:is(:hover, .is-ctx-target) .options,
         html:not(.is-touch-input) .options:focus-visible {
             opacity: 1;
             background: var(--card-control-bg);
         }
-        html:not(.is-touch-input) .options:hover {
+        html:not(.is-touch-input) .options:is(:hover, .is-ctx-target) {
             background: var(--card-control-bg-hover);
         }
         .options:active {
@@ -3164,18 +3180,24 @@
            不开新标签页：点开就在当前页盖一层深色背板，图按原比例缩到视口里。
            背板配色走播放页 / 歌单那一套（半透明深色 + 模糊），
            出场是「淡入 + 从 96.5% 放到原大」，和站内对话框同一组曲线。 */
+        /* 看图浮层的滚动锁：桌面只拦滚动事件（js/page-scroll-guard.js），
+           条留着不动；触屏才真的把 overflow 锁掉。见搜索面板那一段的说明。 */
         html.ctx-viewer-open {
-            overflow: hidden;
             overscroll-behavior: none;
         }
-        /* 播放页（music/player.css 的 html.mp-modal-open）已经锁过一次了，
-           那边还额外补了滚动条宽度 —— 别再插一手，否则打开时页面会横跳一下 */
-        html.ctx-viewer-open:not(.mp-modal-open) body {
-            /* ⚠️ 和播放页一样必须是 clip：hidden 会把 body 变成滚动容器，
-               吸顶导航会跟着内容被推出屏幕 */
-            overflow: clip;
-            overscroll-behavior: none;
-            padding-right: calc(var(--body-pad-x, 24px) + var(--ctx-viewer-gap, 0px));
+        @media (hover: none), (pointer: coarse) {
+            html.ctx-viewer-open {
+                overflow: hidden;
+            }
+            /* 播放页（music/player.css 的 html.mp-modal-open）已经锁过一次了，
+               那边还额外补了滚动条宽度 —— 别再插一手，否则打开时页面会横跳一下 */
+            html.ctx-viewer-open:not(.mp-modal-open) body {
+                /* ⚠️ 和播放页一样必须是 clip：hidden 会把 body 变成滚动容器，
+                   吸顶导航会跟着内容被推出屏幕 */
+                overflow: clip;
+                overscroll-behavior: none;
+                padding-right: calc(var(--body-pad-x, 24px) + var(--ctx-viewer-gap, 0px));
+            }
         }
         .ctx-viewer {
             position: fixed;
@@ -3184,9 +3206,11 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 5vh 4vw;
+            /* 内边距由 js/context-menu.js 按可见区域算（内嵌 iframe 里 5vh 会是几千像素） */
+            padding: clamp(12px, 3vw, 40px);
             opacity: 0;
             transition: opacity 0.18s ease-out;
+            cursor: zoom-out;
         }
         /* display:flex 会盖掉 [hidden] 的默认样式，必须显式收回来 */
         .ctx-viewer[hidden] {
@@ -3195,32 +3219,53 @@
         .ctx-viewer.is-open {
             opacity: 1;
         }
+        /* 配色和版式对齐 manor_photo 自己那套灯箱（.manor-lightbox），
+           内嵌页和独立页看起来是同一个东西 */
         .ctx-viewer-backdrop {
             position: absolute;
             inset: 0;
-            background: rgba(12, 14, 18, 0.82);
-            -webkit-backdrop-filter: blur(6px);
-            backdrop-filter: blur(6px);
+            background: rgba(10, 10, 12, 0.95);
+            -webkit-backdrop-filter: blur(8px);
+            backdrop-filter: blur(8px);
         }
         .ctx-viewer-frame {
             position: relative;
             margin: 0;
-            transform: scale(0.965);
-            transition: transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1);
+            display: flex;
+            max-width: 100%;
+            max-height: 100%;
+            transform: scale(0.985);
+            transition: transform 0.22s ease;
         }
         .ctx-viewer.is-open .ctx-viewer-frame {
             transform: none;
         }
         .ctx-viewer-img {
             display: block;
-            /* 原比例显示，只缩不放：小图不糊，大图不撑出视口 */
+            /* 原比例显示，只缩不放：小图不糊，大图不撑出视口。
+               max-height 由 JS 按「可见区域 − 上下内边距」写成像素值 */
             width: auto;
             height: auto;
-            max-width: min(1200px, 92vw);
-            max-height: 86vh;
-            border-radius: 12px;
-            box-shadow: 0 30px 80px -24px rgba(0, 0, 0, 0.7);
+            max-width: 100%;
+            max-height: 100%;
+            border-radius: 10px;
+            box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.9);
             cursor: zoom-out;
+            user-select: none;
+            -webkit-user-drag: none;
+        }
+        /* 底部提示：和灯箱那句一字不差 */
+        .ctx-viewer-hint {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: max(14px, env(safe-area-inset-bottom));
+            margin: 0;
+            color: rgba(255, 255, 255, 0.62);
+            font-size: 0.74rem;
+            letter-spacing: 0.1em;
+            text-align: center;
+            pointer-events: none;
         }
         .ctx-viewer-close {
             position: absolute;
@@ -3231,9 +3276,9 @@
             width: 40px;
             height: 40px;
             padding: 0;
-            border: 1px solid rgba(255, 255, 255, 0.18);
+            border: 1px solid rgba(255, 255, 255, 0.22);
             border-radius: 50%;
-            background: rgba(255, 255, 255, 0.12);
+            background: rgba(20, 20, 24, 0.55);
             color: #fff;
             cursor: pointer;
             transition: background 0.16s ease, border-color 0.16s ease;
@@ -3244,8 +3289,8 @@
             fill: none;
         }
         html:not(.is-touch-input) .ctx-viewer-close:hover {
-            background: rgba(255, 255, 255, 0.22);
-            border-color: rgba(255, 255, 255, 0.3);
+            background: rgba(255, 255, 255, 0.16);
+            border-color: rgba(255, 255, 255, 0.5);
         }
         .ctx-viewer-close:focus-visible {
             outline: 2px solid #fff;
@@ -3281,7 +3326,7 @@
            以为这一行是「可点的说明文字」，而且和卡片整体的圆角风格打架。
            两行截断仍由上面的 .task-title 负责，这里不能再套 display:box。 */
         .task-title a,
-        .task-title a:hover,
+        .task-title a:is(:hover, .is-ctx-target),
         .task-title a:focus,
         .task-title a:visited {
             color: inherit;
@@ -3610,7 +3655,7 @@
             cursor: pointer;
             font-weight: 500;
         }
-        .back-link:hover {
+        .back-link:is(:hover, .is-ctx-target) {
             color: var(--color-text-primary);
         }
         /* 文章页顶部一行：左边返回，右边分享。
@@ -3654,7 +3699,7 @@
         .article-share i {
             font-size: 0.95rem;
         }
-        html:not(.is-touch-input) .article-share:hover {
+        html:not(.is-touch-input) .article-share:is(:hover, .is-ctx-target) {
             color: var(--color-text-primary);
             border-color: var(--color-text-tertiary);
             background: var(--color-surface);
@@ -4372,7 +4417,7 @@
             text-decoration: none;
             transition: border-color 0.18s ease;
         }
-        .article-adjacent-link:hover {
+        .article-adjacent-link:is(:hover, .is-ctx-target) {
             border-color: var(--color-border);
         }
         /* 「下一篇」右对齐，标签里的箭头也跟着翻到右侧 —— 视觉上指明方向，
@@ -4448,7 +4493,7 @@
         .article-feedback i {
             font-size: 0.95rem;
         }
-        html:not(.is-touch-input) .article-feedback:hover {
+        html:not(.is-touch-input) .article-feedback:is(:hover, .is-ctx-target) {
             color: var(--color-text-primary);
             border-color: var(--color-text-tertiary);
             background: var(--color-surface);
@@ -4469,49 +4514,47 @@
            播放引擎（music/core.js）要等第一次点播放才加载，所以这堆样式要能
            独立撑起「没点之前」的样子：封面来自 tracks.js，歌单也是。
 
-           配色走卡片自己的局部变量（--me-*），深色只覆盖变量、不重写规则。
+           2026-12-13 重做外观：不再做「一张独立的白色浮卡」，改成和文章卡片
+           （.task）同一套语言 —— 页面底色 + 一根很淡的描边 + 一层几乎看不见的
+           投影，容器本身往后退，层次交给字号 / 行距 / 留白。
+           颜色一律取全站变量（--color-*、--card-accent、--card-control-bg），
+           深色只补那几个必须单独给值的（卡片面、浮层实色、黑胶）。
            没有封面时用 repeating-radial-gradient 画黑胶，不引任何图片。 */
         .music-entry {
-            --me-surface: #ffffff;
+            /* 卡片面：浅色是页面白，深色是 3.5% 的白（和文章卡片一模一样） */
+            --me-face: var(--color-bg);
             --me-border: rgba(17, 17, 17, 0.07);
-            --me-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 18px 40px -22px rgba(15, 23, 42, 0.22);
-            --me-title: #1a1a1a;
-            --me-muted: #6b6b6b;
-            --me-faint: #9a9a9a;
-            --me-chip: #f4f4f4;
-            --me-track: #ececec;
-            --me-fill: #1a1a1a;
-            --me-fill-ink: #ffffff;
-            --me-label: #b45f74;
+            --me-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 10px 24px -16px rgba(15, 23, 42, 0.1);
+            /* 歌单浮层必须实色：它浮在卡片和正文上面，半透明会透出底下的字 */
+            --me-surface: var(--color-bg);
+            --me-hairline: var(--color-divider);
+            --me-title: var(--color-text-primary);
+            --me-muted: var(--color-text-secondary);
+            --me-faint: var(--color-text-tertiary);
+            --me-chip: var(--color-tag-bg);
+            --me-track: var(--color-divider);
+            --me-fill: var(--color-accent);
+            --me-fill-ink: var(--color-bg);
+            --me-label: var(--card-accent);
             --me-disc-1: #2b2b30;
             --me-disc-2: #191a1d;
 
             position: relative;
-            padding: 13px 16px 12px;
+            padding: 15px 17px 15px;
             border: 1px solid var(--me-border);
-            border-radius: 18px;
-            background: var(--me-surface);
+            border-radius: var(--radius-lg);
+            background: var(--me-face);
             box-shadow: var(--me-shadow);
             /* ⚠️ 不能写 overflow:hidden：播放列表是绝对定位、浮在卡片下面的，
-               一裁就整块没了。暖光改成贴着卡片四边画，不需要裁。 */
-            transition: border-color 0.3s ease, box-shadow 0.3s ease;
+               一裁就整块没了。 */
+            transition: border-color var(--transition-card), box-shadow var(--transition-card);
         }
 
-        /* 卡片整体的暖光：右上角一点极淡的粉，纯白卡片才不至于像一块表格 */
-        .music-entry::before {
-            content: '';
-            position: absolute;
-            inset: 0;
-            border-radius: inherit;
-            background: radial-gradient(circle at 100% 0, rgba(180, 95, 116, 0.16), rgba(180, 95, 116, 0) 52%);
-            pointer-events: none;
-        }
-
+        /* 悬停只把描边提亮一档、投影略沉一点点：卡片是「纸」，不该被抬起来 */
         @media (hover: hover) {
-            html:not(.is-touch-input) .music-entry:hover,
-            html:not(.is-touch-input) .music-entry.is-ctx-target {
+            html:not(.is-touch-input) .music-entry:is(:hover, .is-ctx-target) {
                 border-color: rgba(17, 17, 17, 0.12);
-                box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 22px 46px -22px rgba(15, 23, 42, 0.3);
+                box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 14px 30px -18px rgba(15, 23, 42, 0.16);
             }
         }
 
@@ -4521,16 +4564,18 @@
             align-items: center;
             justify-content: space-between;
             gap: 10px;
-            margin-bottom: 11px;
+            margin-bottom: 14px;
         }
 
+        /* 「音乐播放」只是这张卡的一行栏目标签：字号最小、颜色最淡、字距略开，
+           让下面的曲名成为第一眼看到的东西 */
         .music-entry-label {
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            font-size: 0.72rem;
-            font-weight: 600;
-            letter-spacing: 0.08em;
+            font-size: 0.7rem;
+            font-weight: 500;
+            letter-spacing: 0.1em;
             color: var(--me-faint);
         }
 
@@ -4539,12 +4584,12 @@
             line-height: 1;
         }
 
-        /* 「播放列表」开关：一枚小胶囊，展开时反色 */
+        /* 「播放列表」开关：一枚小胶囊，展开时反色（同全站的主按钮语言） */
         .music-entry-list-toggle {
             display: inline-flex;
             align-items: center;
             gap: 5px;
-            padding: 5px 10px 5px 8px;
+            padding: 4px 9px 4px 7px;
             border: 0;
             border-radius: 999px;
             background: var(--me-chip);
@@ -4553,22 +4598,22 @@
             font-size: 0.72rem;
             font-weight: 500;
             cursor: pointer;
-            transition: background 0.18s ease, color 0.18s ease;
+            transition: background var(--transition-fast), color var(--transition-fast);
         }
 
         .music-entry-list-toggle i {
             font-size: 0.95rem;
         }
 
-        html:not(.is-touch-input) .music-entry-list-toggle:hover {
+        html:not(.is-touch-input) .music-entry-list-toggle:is(:hover, .is-ctx-target) {
             color: var(--me-title);
-            background: var(--me-border);
+            background: var(--card-control-bg);
         }
 
         /* 展开时是反色胶囊。注意这两条必须压在 hover 上面，并且选择器要更具体：
            否则一悬停 color 会被上一段改成深色，黑底黑字 —— 文字就像消失了。 */
         .music-entry.is-list-open .music-entry-list-toggle,
-        html:not(.is-touch-input) .music-entry.is-list-open .music-entry-list-toggle:hover {
+        html:not(.is-touch-input) .music-entry.is-list-open .music-entry-list-toggle:is(:hover, .is-ctx-target) {
             background: var(--me-fill);
             color: var(--me-fill-ink);
         }
@@ -4582,18 +4627,20 @@
             position: relative;
             display: flex;
             align-items: center;
-            gap: 12px;
+            gap: 13px;
         }
 
-        /* 封面 / 唱片：同一块位置，有 cover 就显示图，没有就画唱片 */
+        /* 封面 / 唱片：同一块位置，有 cover 就显示图，没有就画唱片。
+           尺寸比原来收了一点，投影也从「黑色硬阴影」换成很淡的一层，
+           免得这枚圆片在卡片里像一块凸起的贴纸。 */
         .music-entry-art {
             position: relative;
             flex: 0 0 auto;
-            width: 62px;
-            height: 62px;
+            width: 58px;
+            height: 58px;
             border-radius: 50%;
             overflow: hidden;
-            box-shadow: 0 8px 18px -9px rgba(0, 0, 0, 0.55);
+            box-shadow: 0 6px 16px -10px rgba(15, 23, 42, 0.45);
         }
 
         .music-entry-cover {
@@ -4669,22 +4716,24 @@
             cursor: pointer;
         }
 
+        /* 曲名是全卡唯一的主标题：字号、字重都和文章卡片的标题同一档 */
         .music-entry-title {
             margin: 0;
-            font-size: 1rem;
+            font-size: 0.98rem;
             font-weight: 600;
             letter-spacing: -0.01em;
-            line-height: 1.35;
+            line-height: 1.4;
             color: var(--me-title);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
 
+        /* 歌手名退到第二层：小一号、次要灰、留 4px 行距 */
         .music-entry-meta {
-            margin: 3px 0 0;
-            font-size: 0.76rem;
-            line-height: 1.4;
+            margin: 4px 0 0;
+            font-size: 0.78rem;
+            line-height: 1.45;
             color: var(--me-muted);
             white-space: nowrap;
             overflow: hidden;
@@ -4733,16 +4782,15 @@
             fill: currentColor;
         }
 
-        .music-entry:hover .music-entry-skip,
-        .music-entry.is-ctx-target .music-entry-skip,
+        .music-entry:is(:hover, .is-ctx-target) .music-entry-skip,
         .music-entry:focus-within .music-entry-skip {
             opacity: 1;
             transform: none;
             pointer-events: auto;
         }
 
-        html:not(.is-touch-input) .music-entry-skip:hover {
-            background: var(--me-chip);
+        html:not(.is-touch-input) .music-entry-skip:is(:hover, .is-ctx-target) {
+            background: var(--card-control-bg);
             color: var(--me-title);
         }
 
@@ -4762,6 +4810,8 @@
             outline-offset: 2px;
         }
 
+        /* 主按钮：全站唯一的实心圆。底色仍是近黑 / 深色下的白，
+           只把投影收薄 —— 原来的 10px/22px 让它在白卡上像贴了一枚硬币 */
         .music-entry-play {
             position: relative;
             flex: 0 0 auto;
@@ -4775,8 +4825,8 @@
             background: var(--me-fill);
             color: var(--me-fill-ink);
             cursor: pointer;
-            box-shadow: 0 10px 22px -10px rgba(0, 0, 0, 0.55);
-            transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+            box-shadow: 0 6px 16px -8px rgba(15, 23, 42, 0.35);
+            transition: transform var(--transition-fast), box-shadow var(--transition-fast), background var(--transition-fast);
         }
 
         .music-entry-play svg {
@@ -4816,9 +4866,9 @@
         }
 
         @media (hover: hover) {
-            html:not(.is-touch-input) .music-entry-play:hover {
-                transform: scale(1.05);
-                box-shadow: 0 12px 26px -10px rgba(0, 0, 0, 0.6);
+            html:not(.is-touch-input) .music-entry-play:is(:hover, .is-ctx-target) {
+                transform: scale(1.04);
+                box-shadow: 0 8px 20px -9px rgba(15, 23, 42, 0.42);
             }
         }
 
@@ -4831,14 +4881,16 @@
             outline-offset: 3px;
         }
 
+        /* 进度 / 音量：和曲名之间隔一条极淡的分隔线（用全站的 divider，
+           比原来的半透明黑描边更轻），上下各多留一点空气 */
         .music-entry-progress {
             position: relative;
             display: flex;
             flex-direction: column;
-            gap: 9px;
-            margin-top: 11px;
-            padding-top: 10px;
-            border-top: 1px solid var(--me-border);
+            gap: 10px;
+            margin-top: 14px;
+            padding-top: 12px;
+            border-top: 1px solid var(--me-hairline);
         }
 
         /* 每一行：图标 + 进度条 + 数值，行高压到 18px，两行也不显得空 */
@@ -4896,7 +4948,7 @@
             height: 15px;
         }
 
-        html:not(.is-touch-input) .music-entry-vol-btn:hover {
+        html:not(.is-touch-input) .music-entry-vol-btn:is(:hover, .is-ctx-target) {
             color: var(--me-title);
         }
 
@@ -4911,11 +4963,12 @@
             touch-action: none;
         }
 
-        /* 轨道：5px 实色，浅色下一眼能看出这是一条进度条，不再是若隐若现的细线 */
+        /* 轨道：4px 实色（原来是 5px）。再细就分不出「已播 / 未播」，
+           再粗又会变成卡片里最抢眼的一条横线 */
         .music-entry-bar::before {
             content: '';
             width: 100%;
-            height: 5px;
+            height: 4px;
             border-radius: 999px;
             background: var(--me-track);
         }
@@ -4925,8 +4978,8 @@
             left: 0;
             top: 50%;
             width: 0;
-            height: 5px;
-            margin-top: -2.5px;
+            height: 4px;
+            margin-top: -2px;
             border-radius: 999px;
             background: var(--me-fill);
             pointer-events: none;
@@ -4941,14 +4994,14 @@
         .music-entry-bar::after {
             content: '';
             position: absolute;
-            left: clamp(5px, var(--progress, 0%), calc(100% - 5px));
+            left: clamp(4.5px, var(--progress, 0%), calc(100% - 4.5px));
             top: 50%;
-            width: 10px;
-            height: 10px;
-            margin: -5px 0 0 -5px;
+            width: 9px;
+            height: 9px;
+            margin: -4.5px 0 0 -4.5px;
             border-radius: 50%;
             background: var(--me-fill);
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.22);
             transition: transform 0.12s ease;
         }
 
@@ -5030,7 +5083,7 @@
             padding: 0 10px;
             overflow: hidden;
             border: 1px solid transparent;
-            border-radius: 16px;
+            border-radius: var(--radius-lg);
             background: var(--me-surface);
             opacity: 0;
             visibility: hidden;
@@ -5058,8 +5111,8 @@
             padding: 8px 10px 8px;
             border-color: var(--me-border);
             box-shadow:
-                0 1px 2px rgba(15, 23, 42, 0.05),
-                0 20px 44px -20px rgba(15, 23, 42, 0.35);
+                0 1px 2px rgba(15, 23, 42, 0.04),
+                0 18px 36px -22px rgba(15, 23, 42, 0.28);
             opacity: 1;
             visibility: visible;
             transform: none;
@@ -5105,15 +5158,15 @@
             right: auto;
             width: 320px;
             /* 圆角跟着卡片走，两张卡才像一套 */
-            border-radius: 18px;
+            border-radius: var(--radius-lg);
             /* 从卡片里"拉开"：位移改成水平，竖着的旧位移要清掉 */
             --me-exit-x: -8px;
             --me-exit-y: 0px;
             transform: translate(var(--me-exit-x, -8px), var(--me-exit-y, 0px));
             /* 旁边没有卡片托着，投影得比下拉浮层再厚一点才站得住 */
             box-shadow:
-                0 1px 2px rgba(15, 23, 42, 0.06),
-                0 26px 54px -26px rgba(15, 23, 42, 0.4);
+                0 1px 2px rgba(15, 23, 42, 0.05),
+                0 22px 46px -26px rgba(15, 23, 42, 0.3);
         }
 
         .music-entry.is-list-side.is-list-open .music-entry-list {
@@ -5151,15 +5204,15 @@
             align-items: center;
             justify-content: space-between;
             gap: 8px;
-            margin-top: 6px;
-            padding: 9px 12px;
-            border-radius: 10px;
+            margin-top: 8px;
+            padding: 10px 12px;
+            border-radius: var(--radius-md);
             background: var(--me-chip);
             color: var(--me-title);
             font-size: 0.78rem;
             font-weight: 500;
             text-decoration: none;
-            transition: background 0.18s ease;
+            transition: background var(--transition-fast);
         }
 
         .music-entry-more span {
@@ -5173,8 +5226,8 @@
             color: var(--me-muted);
         }
 
-        html:not(.is-touch-input) .music-entry-more:hover {
-            background: var(--me-border);
+        html:not(.is-touch-input) .music-entry-more:is(:hover, .is-ctx-target) {
+            background: var(--card-control-bg);
         }
 
         .music-entry-more:focus-visible {
@@ -5446,7 +5499,7 @@
             font-size: 1rem;
         }
 
-        html:not(.is-touch-input) .music-view-back:hover {
+        html:not(.is-touch-input) .music-view-back:is(:hover, .is-ctx-target) {
             color: var(--color-text-primary);
         }
 
@@ -5470,7 +5523,7 @@
             font-size: 0.95rem;
         }
 
-        html:not(.is-touch-input) .music-view-submit:hover {
+        html:not(.is-touch-input) .music-view-submit:is(:hover, .is-ctx-target) {
             color: var(--color-text-primary);
             border-color: var(--color-text-tertiary);
             background: var(--color-surface);
@@ -5518,7 +5571,7 @@
         }
 
         @media (hover: hover) {
-            html:not(.is-touch-input) .music-view-open:hover {
+            html:not(.is-touch-input) .music-view-open:is(:hover, .is-ctx-target) {
                 transform: translateY(-1px);
                 box-shadow: 0 16px 30px -14px rgba(0, 0, 0, 0.6);
             }
@@ -5556,7 +5609,7 @@
             display: block;
         }
 
-        html:not(.is-touch-input) .music-view-mode:hover {
+        html:not(.is-touch-input) .music-view-mode:is(:hover, .is-ctx-target) {
             color: var(--color-text-primary);
             border-color: var(--color-text-tertiary);
             background: var(--color-surface);
@@ -5622,33 +5675,24 @@
             }
         }
 
-        /* ---------------- 音乐卡片 · 深色 ---------------- */
+        /* ---------------- 音乐卡片 · 深色 ----------------
+           底色 / 描边 / 文字 / 进度条全部由全站变量自动翻转，这里只留
+           必须单独给值的几项：卡片面（和文章卡片一样是 3.5% 白）、歌单浮层
+           的实色底（它要盖住正文）、分隔线、黑胶。 */
         [data-theme="dark"] .music-entry {
+            --me-face: rgba(255, 255, 255, 0.035);
+            --me-border: rgba(255, 255, 255, 0.09);
+            --me-shadow: none;
             --me-surface: #17181c;
-            --me-border: rgba(255, 255, 255, 0.08);
-            --me-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), 0 20px 44px -24px rgba(0, 0, 0, 0.8);
-            --me-title: #e9ebf0;
-            --me-muted: #9aa1ad;
-            --me-faint: #7d838f;
-            --me-chip: rgba(255, 255, 255, 0.06);
-            --me-track: #2a2d34;
-            --me-fill: #e9ebf0;
-            --me-fill-ink: #14161a;
-            --me-label: #c5748a;
+            --me-hairline: rgba(255, 255, 255, 0.07);
             --me-disc-1: #3a3b41;
             --me-disc-2: #24252a;
         }
 
-        /* 深色下暖光要收着一点，不然像一块脏印子 */
-        [data-theme="dark"] .music-entry::before {
-            background: radial-gradient(circle, rgba(197, 116, 138, 0.12), rgba(197, 116, 138, 0) 68%);
-        }
-
         @media (hover: hover) {
-            html:not(.is-touch-input)[data-theme="dark"] .music-entry:hover,
-            html:not(.is-touch-input)[data-theme="dark"] .music-entry.is-ctx-target {
-                border-color: rgba(255, 255, 255, 0.14);
-                box-shadow: 0 1px 2px rgba(0, 0, 0, 0.36), 0 24px 50px -24px rgba(0, 0, 0, 0.85);
+            html:not(.is-touch-input)[data-theme="dark"] .music-entry:is(:hover, .is-ctx-target) {
+                border-color: rgba(255, 255, 255, 0.16);
+                box-shadow: 0 12px 26px -18px rgba(0, 0, 0, 0.5);
             }
         }
 
@@ -6138,7 +6182,7 @@
             color: var(--color-text-secondary);
             text-decoration: none;
         }
-        .site-footer a:hover {
+        .site-footer a:is(:hover, .is-ctx-target) {
             text-decoration: underline;
         }
 
@@ -6261,7 +6305,7 @@
             transition: all var(--transition-fast);
         }
         @media (hover: hover) {
-            html:not(.is-touch-input) .theme-toggle:hover {
+            html:not(.is-touch-input) .theme-toggle:is(:hover, .is-ctx-target) {
                 background: var(--color-text-primary);
                 color: #ffffff;
                 border-color: var(--color-text-primary);
@@ -6374,10 +6418,10 @@
                 0 2px 8px rgba(0, 0, 0, 0.4);
         }
         @media (hover: hover) {
-            html[data-theme="dark"]:not(.is-touch-input) .site-branding:hover {
+            html[data-theme="dark"]:not(.is-touch-input) .site-branding:is(:hover, .is-ctx-target) {
                 background: rgba(255, 255, 255, 0.07);
             }
-            html[data-theme="dark"]:not(.is-touch-input) .site-branding:hover .avatar {
+            html[data-theme="dark"]:not(.is-touch-input) .site-branding:is(:hover, .is-ctx-target) .avatar {
                 box-shadow:
                     0 0 0 1px rgba(255, 255, 255, 0.18),
                     0 4px 14px rgba(0, 0, 0, 0.5);
@@ -6394,13 +6438,13 @@
             background: #f3f4f6;
             box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
         }
-        html[data-theme="dark"]:not(.is-touch-input) .nav-links a:not(.active):hover {
+        html[data-theme="dark"]:not(.is-touch-input) .nav-links a:not(.active):is(:hover, .is-ctx-target) {
             color: var(--color-text-primary);
         }
         /* 注意写法：data-theme 就在 <html> 上，所以必须写成 html[data-theme="dark"]。
            写成「html … [data-theme="dark"] …」会被当成「html 的后代里带这个属性」，
            永远匹配不到，整条规则静默失效。 */
-        html[data-theme="dark"]:not(.is-touch-input) .nav-links a:not(.active):hover::before {
+        html[data-theme="dark"]:not(.is-touch-input) .nav-links a:not(.active):is(:hover, .is-ctx-target)::before {
             background: rgba(255, 255, 255, 0.09);
         }
         [data-theme="dark"] .nav-links a.active {
@@ -6422,7 +6466,7 @@
                (#e7e9ee)，拿它当圆底，六个小圆里就冒出一个发光的大白点，
                视线全被它拽走。改成「比常态亮一档的平涂 + 图标提白」，
                和卡片上三点按钮的悬停是同一套语言。 */
-            html:not(.is-touch-input)[data-theme="dark"] .social-links :is(a, button):hover {
+            html:not(.is-touch-input)[data-theme="dark"] .social-links :is(a, button):is(:hover, .is-ctx-target) {
                 /* 底色只提一档，主要反馈交给图标由灰转白；
                    再加一圈极淡的白边，让圆的边界浮起来，不至于像一个没变化的洞 */
                 background: var(--card-control-bg-hover);
@@ -6446,7 +6490,7 @@
         [data-theme="dark"] .tag-pill {
             background: var(--color-surface);
         }
-        html:not(.is-touch-input)[data-theme="dark"] .tag-pill:not(.active):hover {
+        html:not(.is-touch-input)[data-theme="dark"] .tag-pill:not(.active):is(:hover, .is-ctx-target) {
             border-color: var(--color-border);
         }
         [data-theme="dark"] .tag-pill.active {
@@ -6472,7 +6516,7 @@
             background: rgba(255, 255, 255, 0.06);
             border-color: rgba(255, 255, 255, 0.12);
         }
-        html:not(.is-touch-input)[data-theme="dark"] .search-trigger:hover {
+        html:not(.is-touch-input)[data-theme="dark"] .search-trigger:is(:hover, .is-ctx-target) {
             background: rgba(255, 255, 255, 0.08);
             border-color: rgba(255, 255, 255, 0.1);
             color: #e7e9ee;
@@ -6651,7 +6695,7 @@
             box-shadow: none;
         }
         @media (hover: hover) and (pointer: fine) {
-            [data-theme="dark"] .task:hover {
+            [data-theme="dark"] .task:is(:hover, .is-ctx-target) {
                 box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
                 border-color: rgba(255, 255, 255, 0.16);
             }
@@ -6693,7 +6737,7 @@
         /* 主题切换按钮在深色模式下：和同一行的社交图标走同一套悬停语言
            （提亮一档 + 图标变白 + 极淡描边），不再是反色的白圆 */
         @media (hover: hover) {
-            html:not(.is-touch-input)[data-theme="dark"] .theme-toggle:hover {
+            html:not(.is-touch-input)[data-theme="dark"] .theme-toggle:is(:hover, .is-ctx-target) {
                 background: var(--card-control-bg-hover);
                 color: var(--color-text-primary);
                 border-color: rgba(255, 255, 255, 0.18);
@@ -6879,7 +6923,7 @@
             text-decoration: none;
             transition: color var(--transition-fast);
         }
-        .tweak-all:hover,
+        .tweak-all:is(:hover, .is-ctx-target),
         .tweak-all:focus-visible {
             color: var(--color-text-primary);
             text-decoration: none;
@@ -6889,7 +6933,7 @@
             transition: transform var(--transition-fast);
         }
         /* 箭头往右挪一点点，暗示「去下一页」 */
-        .tweak-all:hover i {
+        .tweak-all:is(:hover, .is-ctx-target) i {
             transform: translateX(2px);
         }
 
@@ -6922,7 +6966,7 @@
            也不动边框，否则会被读成「能点进去」。底色走 --tweak-hover-bg，
            和折腾列表 .tweak-entry、时间线的悬停是同一个值。 */
         @media (hover: hover) and (pointer: fine) {
-            .tweak-card:hover {
+            .tweak-card:is(:hover, .is-ctx-target) {
                 background: var(--tweak-hover-bg);
             }
         }
@@ -7047,7 +7091,7 @@
             transition: background-color 0.2s ease, border-color 0.2s ease;
         }
         @media (hover: hover) and (pointer: fine) {
-            .tweak-entry:hover {
+            .tweak-entry:is(:hover, .is-ctx-target) {
                 background: var(--tweak-hover-bg);
                 border-color: var(--tweak-border-hover);
             }
@@ -7167,8 +7211,8 @@
         .tl-year-head {
             padding: 7px 4px 7px 14px;
         }
-        .tl-year-head:hover,
-        .tl-month-head:hover {
+        .tl-year-head:is(:hover, .is-ctx-target),
+        .tl-month-head:is(:hover, .is-ctx-target) {
             background: var(--tweak-hover-bg);
         }
         .tl-year-label {
@@ -7236,7 +7280,7 @@
         }
         /* 只有悬停时才亮这根刻度线：平时整列是透明的，
            不要在「当前月份」上常驻一根深色竖线（看着像选中状态，是干扰） */
-        .tl-month-head:hover::before,
+        .tl-month-head:is(:hover, .is-ctx-target)::before,
         .tl-month-head:focus-visible::before {
             background: var(--tl-bar-hover);
         }
@@ -7283,7 +7327,7 @@
             border-radius: 7px;
             transition: background-color 0.18s ease;
         }
-        .tl-post:hover {
+        .tl-post:is(:hover, .is-ctx-target) {
             background: var(--tweak-hover-bg);
         }
         /* 列表末尾的留白（open 时算进自然高度，收起时不影响） */
@@ -7307,11 +7351,11 @@
         }
         /* 鼠标移到标题上，颜色略加深一档（不直接跳到主文字色，
            不然整行会「抢」出层级） */
-        .tl-post-title:hover,
+        .tl-post-title:is(:hover, .is-ctx-target),
         .tl-post-title:focus-visible {
             color: #3d3d3d;
         }
-        [data-theme="dark"] .tl-post-title:hover,
+        [data-theme="dark"] .tl-post-title:is(:hover, .is-ctx-target),
         [data-theme="dark"] .tl-post-title:focus-visible {
             color: #c8ced8;
         }
@@ -7457,11 +7501,11 @@
             transition: color var(--transition-fast);
         }
         /* 鼠标移到标题上只略微加深，不跳到纯黑 */
-        .archive-link:hover,
+        .archive-link:is(:hover, .is-ctx-target),
         .archive-link:focus-visible {
             color: #3d3d3d;
         }
-        [data-theme="dark"] .archive-link:hover,
+        [data-theme="dark"] .archive-link:is(:hover, .is-ctx-target),
         [data-theme="dark"] .archive-link:focus-visible {
             color: #c8ced8;
         }
@@ -7700,7 +7744,7 @@
             background: transparent;
             font-weight: 600;
         }
-        html:not(.is-touch-input) .article-toc-link:hover {
+        html:not(.is-touch-input) .article-toc-link:is(:hover, .is-ctx-target) {
             color: var(--color-text-primary);
         }
         /* 手机端默认收起：目录摆在正文前面，展开着会把第一屏挤掉。
@@ -7857,7 +7901,7 @@
             background: var(--color-tag-bg);
             color: var(--color-text-primary);
         }
-        html:not(.is-touch-input) .fontsize-btn:hover {
+        html:not(.is-touch-input) .fontsize-btn:is(:hover, .is-ctx-target) {
             color: var(--color-text-primary);
         }
         .fontsize-btn:focus-visible,
@@ -7920,7 +7964,7 @@
             text-decoration: none;
             transition: var(--transition-fast);
         }
-        html:not(.is-touch-input) .article-related-link:hover {
+        html:not(.is-touch-input) .article-related-link:is(:hover, .is-ctx-target) {
             border-color: var(--color-text-tertiary);
             background: var(--color-surface);
         }
@@ -7993,10 +8037,10 @@
             font-weight: 500;
             line-height: 1.5;
         }
-        html:not(.is-touch-input) .tag-post-item:hover {
+        html:not(.is-touch-input) .tag-post-item:is(:hover, .is-ctx-target) {
             background: var(--color-surface);
         }
-        html:not(.is-touch-input) .tag-post-item:hover .tag-post-title {
+        html:not(.is-touch-input) .tag-post-item:is(:hover, .is-ctx-target) .tag-post-title {
             color: var(--color-text-secondary);
         }
         .tag-hub-back {
@@ -8082,11 +8126,11 @@
             color: var(--color-text-tertiary);
             transition: transform var(--transition-fast);
         }
-        html:not(.is-touch-input) .tag-landing-item:hover {
+        html:not(.is-touch-input) .tag-landing-item:is(:hover, .is-ctx-target) {
             border-color: var(--color-text-tertiary);
             background: var(--color-surface);
         }
-        html:not(.is-touch-input) .tag-landing-item:hover i {
+        html:not(.is-touch-input) .tag-landing-item:is(:hover, .is-ctx-target) i {
             transform: translateX(2px);
         }
         .tag-landing-empty {
@@ -8147,11 +8191,11 @@
             color: var(--color-text-tertiary);
             transition: transform var(--transition-fast);
         }
-        html:not(.is-touch-input) .tag-landing-item:hover {
+        html:not(.is-touch-input) .tag-landing-item:is(:hover, .is-ctx-target) {
             border-color: var(--color-text-tertiary);
             background: var(--color-surface);
         }
-        html:not(.is-touch-input) .tag-landing-item:hover i {
+        html:not(.is-touch-input) .tag-landing-item:is(:hover, .is-ctx-target) i {
             transform: translateX(2px);
         }
         .tag-landing-empty {
@@ -8389,26 +8433,31 @@
             color: var(--color-text-tertiary);
         }
 
-        html:not(.is-touch-input) .music-entry-list.is-sheet .music-entry-more:hover {
+        html:not(.is-touch-input) .music-entry-list.is-sheet .music-entry-more:is(:hover, .is-ctx-target) {
             background: var(--color-border-light);
         }
 
         /* 浮层期间卡片上那颗「播放列表」保持按下态 */
         .music-entry.is-sheet-open .music-entry-list-toggle,
-        html:not(.is-touch-input) .music-entry.is-sheet-open .music-entry-list-toggle:hover {
+        html:not(.is-touch-input) .music-entry.is-sheet-open .music-entry-list-toggle:is(:hover, .is-ctx-target) {
             background: var(--me-fill);
             color: var(--me-fill-ink);
         }
 
-        /* 浮层打开时锁住背后滚动（ui.js 写 --mm-gap 补滚动条宽度） */
-        html.music-sheet-open,
-        html.music-sheet-open body {
-            overflow: hidden;
+        /* 浮层打开时锁住背后滚动（ui.js 写 --mm-gap 补滚动条宽度）。
+           桌面只拦滚动事件、条留着不动，触屏才真锁 —— 理由见搜索面板那一段。 */
+        html.music-sheet-open {
             overscroll-behavior: none;
         }
-
-        html.music-sheet-open body {
-            padding-right: calc(var(--body-pad-x, 24px) + var(--mm-gap, 0px));
+        @media (hover: none), (pointer: coarse) {
+            html.music-sheet-open,
+            html.music-sheet-open body {
+                overflow: hidden;
+                overscroll-behavior: none;
+            }
+            html.music-sheet-open body {
+                padding-right: calc(var(--body-pad-x, 24px) + var(--mm-gap, 0px));
+            }
         }
 
         @media (prefers-reduced-motion: reduce) {

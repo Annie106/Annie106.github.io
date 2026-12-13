@@ -156,7 +156,7 @@
     pointer-events: none;
 }
 
-html:not(.is-touch-input) .music-dock-fab:hover {
+html:not(.is-touch-input) .music-dock-fab:is(:hover, .is-ctx-target) {
     filter: brightness(1.1);
 }
 
@@ -311,11 +311,11 @@ html:not(.is-touch-input) .music-dock-fab:hover {
    ⚠️ 通用 hover 必须排除 .is-primary：那个按钮是黑底白图标，
    一旦被通用规则把 color 改成 --md-title（深色），就会变成黑底黑三角、图标「消失」。 */
 @media (hover: hover) {
-    html:not(.is-touch-input) .music-dock-btn:not(.is-primary):hover {
+    html:not(.is-touch-input) .music-dock-btn:not(.is-primary):is(:hover, .is-ctx-target) {
         background: var(--md-btn-hover-bg);
         color: var(--md-title);
     }
-    html:not(.is-touch-input) .music-dock-btn.is-primary:hover {
+    html:not(.is-touch-input) .music-dock-btn.is-primary:is(:hover, .is-ctx-target) {
         background: var(--md-primary-bg);
         color: var(--md-primary-ink);
         filter: brightness(1.18);
