@@ -584,6 +584,7 @@ ${items}
             });
         })();
     </script>
+    <script src="js/page-loader.js"></script>
     <script src="js/theme.js"></script>
     <script src="js/touch-hover.js"></script>
 </body>

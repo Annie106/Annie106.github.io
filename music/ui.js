@@ -2190,6 +2190,27 @@
         });
     }
 
+    /* 播放页唱片 morph 的起点：当前曲目在页面上可见的那个圆封面。
+       首页是音乐卡片（.music-entry-art），曲库页是当前行或第一行的 .mt-art。
+       隐藏视图里的元素没有渲染框（rect 为 0），不能拿来当旧快照来源。 */
+    function findMorphSource() {
+        var candidates = [];
+        if (card) {
+            var cardArt = card.querySelector('.music-entry-art');
+            if (cardArt) candidates.push(cardArt);
+        }
+        if (view) {
+            var rowArt = view.querySelector('.mt-row.is-current .mt-art')
+                || view.querySelector('.mt-row .mt-art');
+            if (rowArt) candidates.push(rowArt);
+        }
+        for (var i = 0; i < candidates.length; i += 1) {
+            var rect = candidates[i].getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) return candidates[i];
+        }
+        return null;
+    }
+
     function openPlayer() {
         if (!TRACKS.length) return;
         if (playerOpen) {
@@ -2206,59 +2227,108 @@
 
         ready.then(function () {
             if (!playerOpen) return;
-            buildPlayer();
-            renderPlayer();
 
-            /* 上一轮收起的定时器还在：撤掉，否则它会把刚打开的浮窗 hidden 掉 */
-            if (closeTimer) {
-                window.clearTimeout(closeTimer);
-                closeTimer = null;
-            }
-            modal.classList.remove('is-closing');
-            modal.hidden = false;
-            modal.inert = false;
-            /* 浮层真要显示了才压历史，别让「样式加载失败」留一条空记录 */
-            pushPlayerHistory();
-            lockPageScroll();
+            /* 真正把浮层显示出来。抽成函数是为了让下面两种打开方式
+               （普通浮起动画 / View Transition 唱片过渡）走同一份逻辑。 */
+            function reveal() {
+                buildPlayer();
+                renderPlayer();
 
-            /* 焦点给面板本身，不给关闭按钮：程序化聚焦同样会命中 :focus-visible，
-               每次打开都在那颗叉外面顶一圈框，看着像被选中了 */
-            if (player.panel) {
-                try { player.panel.focus({ preventScroll: true }); } catch (error) {}
-            }
-            syncBodyFade();
-            syncDock();
-            /* 面板刚从 display:none 变为可见：renderLyric 那一刻量不到高度，
-               正在唱的那句还停在顶部。等一帧把它摆到焦点线上。
-               上次离开时停在浏览态的话，这里顺便把中心那句的高亮补上。 */
-            window.requestAnimationFrame(function () {
-                if (!playerOpen) return;
-                /* 面板可见了才量得到歌词区高度：末尾留白先补上，再居中 */
-                syncLyricTail();
-                if (lyric.detached) {
-                    paintLyricRef(nearestLyricIndex());
-                } else if (lyric.active >= 0) {
-                    centerLyric(lyric.active);
+                /* 上一轮收起的定时器还在：撤掉，否则它会把刚打开的浮窗 hidden 掉 */
+                if (closeTimer) {
+                    window.clearTimeout(closeTimer);
+                    closeTimer = null;
+                }
+                modal.classList.remove('is-closing');
+                modal.hidden = false;
+                modal.inert = false;
+                /* 浮层真要显示了才压历史，别让「样式加载失败」留一条空记录 */
+                pushPlayerHistory();
+                lockPageScroll();
+
+                /* 焦点给面板本身，不给关闭按钮：程序化聚焦同样会命中 :focus-visible，
+                   每次打开都在那颗叉外面顶一圈框，看着像被选中了 */
+                if (player.panel) {
+                    try { player.panel.focus({ preventScroll: true }); } catch (error) {}
                 }
                 syncBodyFade();
-            });
-            /* 入场动画（窄屏 0.46s）跑完前量到的位置带着 transform，居中会算偏；
-               等动画结束再摆一次（用户这期间动了歌词就不打扰） */
-            window.setTimeout(function () {
-                if (!playerOpen) return;
-                /* 歌单封面同样是延后挂的（buildRows 的 deferCover）：
-                   等入场动画演完再取图，动画里就不夹着十几张图的解码 */
-                loadDeferredCovers(player.rows);
-                syncLyricTail();
-                if (lyric.detached) {
-                    paintLyricRef(nearestLyricIndex());
-                    return;
-                }
-                if (lyric.active >= 0) centerLyric(lyric.active);
-            }, 520);
-            /* 上次离开时歌词停在用户翻到的位置：回来重新开始数 5 秒，
-               不马上抢回去（「离开播放器不触发回中」的另一半） */
-            scheduleLyricReturn();
+                syncDock();
+                /* 面板刚从 display:none 变为可见：renderLyric 那一刻量不到高度，
+                   正在唱的那句还停在顶部。等一帧把它摆到焦点线上。
+                   上次离开时停在浏览态的话，这里顺便把中心那句的高亮补上。 */
+                window.requestAnimationFrame(function () {
+                    if (!playerOpen) return;
+                    /* 面板可见了才量得到歌词区高度：末尾留白先补上，再居中 */
+                    syncLyricTail();
+                    if (lyric.detached) {
+                        paintLyricRef(nearestLyricIndex());
+                    } else if (lyric.active >= 0) {
+                        centerLyric(lyric.active);
+                    }
+                    syncBodyFade();
+                });
+                /* 入场动画（窄屏 0.46s）跑完前量到的位置带着 transform，居中会算偏；
+                   等动画结束再摆一次（用户这期间动了歌词就不打扰） */
+                window.setTimeout(function () {
+                    if (!playerOpen) return;
+                    /* 歌单封面同样是延后挂的（buildRows 的 deferCover）：
+                       等入场动画演完再取图，动画里就不夹着十几张图的解码 */
+                    loadDeferredCovers(player.rows);
+                    syncLyricTail();
+                    if (lyric.detached) {
+                        paintLyricRef(nearestLyricIndex());
+                        return;
+                    }
+                    if (lyric.active >= 0) centerLyric(lyric.active);
+                }, 520);
+                /* 上次离开时歌词停在用户翻到的位置：回来重新开始数 5 秒，
+                   不马上抢回去（「离开播放器不触发回中」的另一半） */
+                scheduleLyricReturn();
+            }
+
+            /* 桌面端 + 支持 View Transitions + 未要求减弱动效：
+               把当前曲目可见的圆封面和面板里的 .mp-art 挂同一个名字，
+               让唱片从卡片 / 曲库行「飞」到面板里的位置（尺寸和位置由浏览器
+               在旧、新快照间插值）。窄屏是贴底整块面板，布局差太多，不演；
+               找不到可见封面也直接走原动画。这一步任何异常都退回 reveal()。 */
+            var morphSource = null;
+            if (document.startViewTransition && !prefersReducedMotion()
+                && window.innerWidth > 640) {
+                morphSource = findMorphSource();
+            }
+            if (!morphSource) {
+                reveal();
+                return;
+            }
+
+            var applied = false;
+            function clearMorphNames() {
+                try { morphSource.style.viewTransitionName = ''; } catch (error) {}
+                try {
+                    if (player && player.art) player.art.style.viewTransitionName = '';
+                } catch (error) {}
+            }
+            try {
+                morphSource.style.viewTransitionName = 'mp-morph-art';
+                var transition = document.startViewTransition(function () {
+                    applied = true;
+                    try {
+                        // 名字先交给面板里的新唱片（同一名字不能同时出现在两个元素上）
+                        morphSource.style.viewTransitionName = '';
+                        reveal();
+                        /* modal 首次打开是在 reveal() 里 buildPlayer() 才创建的，
+                           所以 .is-morph 必须等它建好再加（同一任务里，拍新快照前） */
+                        if (modal) modal.classList.add('is-morph');
+                        if (player && player.art) player.art.style.viewTransitionName = 'mp-morph-art';
+                    } catch (error) {
+                        try { if (modal) modal.hidden = false; } catch (innerError) {}
+                    }
+                });
+                transition.finished.catch(function () {}).then(clearMorphNames);
+            } catch (error) {
+                clearMorphNames();
+                if (!applied) reveal();
+            }
         });
     }
 
@@ -2281,6 +2351,10 @@
 
         modal.inert = true;
         unlockPageScroll();
+        /* 唱片过渡那次打开给面板挂的 .is-morph 必须在加 .is-closing 之前摘掉：
+           它只是压住入场浮起动画，留在元素上的话下次普通打开会没有入场动画 */
+        modal.classList.remove('is-morph');
+        if (player && player.art) player.art.style.viewTransitionName = '';
 
         function finish() {
             modal.hidden = true;

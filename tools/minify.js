@@ -73,6 +73,8 @@ const ASSERTIONS = {
     'music/ui.js': ['AnnieMusicUI'],
     'music/tracks.js': ['window.ANNIE_MUSIC_TRACKS'],
     'js/script.js': ['function openArticle', 'function switchView'],
+    /* 顶部加载条：全局名被改名 / 压没不会报错，只会在切页时静默不显示 */
+    'js/page-loader.js': ['window.AnniePageLoader'],
     /* 反馈视图是动态注入的：这个全局名被改名，ensureFeedbackView 会静默挂不上 */
     'js/feedback-view.js': ['window.AnnieFeedbackView'],
     'css/style.css': ['.article-content', '@import'],

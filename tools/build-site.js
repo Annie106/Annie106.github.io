@@ -84,6 +84,9 @@ const MUST_HAVE = [
     'favicon.svg',
     'css/style.css',
     'js/script.js',
+    /* 顶部加载条：index/文章页手动引，独立页由下面的 injectPageLoader() 注入；
+       少了它页面照常能开，只是整页跳转和懒加载视图又回到「点了没反应」 */
+    'js/page-loader.js',
     'js/posts-data.js',
     /* 反馈视图是按需加载的独立资源（见 js/script.js 的 ensureFeedbackView），
        少了任何一个，反馈页 / 提交成功页都会打不开 —— 但首页仍然一切正常，
@@ -293,6 +296,34 @@ function injectContextMenu() {
     return injected;
 }
 
+/* 独立页的顶部页面加载条脚本：和右键菜单同一套「不改源码 HTML、构建时注入」。
+   首屏加载 / 整页跳转（比如从指南点去另一个独立页）原本没有任何反馈。
+   条件：引了 css/style.css（进度条样式在里头）、还没引过 page-loader.js；
+   posts/ 下的文章页由 build-posts.js 从 index.html 继承（index 里已经引了），
+   tags/ 下的标签页由 build-posts.js 的模板自己引，这里都不碰。 */
+const LOADER_SCRIPT = 'page-loader.js';
+function injectPageLoader() {
+    const injected = [];
+    const files = walk(OUT, '', []);
+    for (const file of files) {
+        if (!/\.html?$/i.test(file.rel)) continue;
+        if (file.rel.startsWith('posts/')) continue;
+        const abs = path.join(OUT, file.rel);
+        const html = fs.readFileSync(abs, 'utf8');
+        if (!/<link[^>]+href="[^"]*style\.css"/i.test(html)) continue;
+        if (hasScriptTag(html, LOADER_SCRIPT)) continue;
+        const at = html.lastIndexOf('</body>');
+        if (at === -1) continue;
+        const depth = file.rel.split('/').length - 1;
+        const prefix = depth ? '../'.repeat(depth) : '';
+        const block = '\n<!-- 构建时注入：顶部页面加载条（首屏 / 整页跳转），见 tools/build-site.js -->\n'
+            + '<script src="' + prefix + 'js/' + LOADER_SCRIPT + '"></script>\n';
+        fs.writeFileSync(abs, html.slice(0, at) + block + html.slice(at), 'utf8');
+        injected.push(file.rel);
+    }
+    return injected;
+}
+
 function main() {
     /* 构建前置：图标子集必须是「按当前源码生成过的」。
        加了新图标却没重跑生成时，字形不在字体里、页面只会显示空白，肉眼很难发现，
@@ -351,6 +382,11 @@ function main() {
     const injectedPages = injectContextMenu();
     if (injectedPages.length) {
         console.log('  已给独立页注入右键菜单：' + injectedPages.join('  '));
+    }
+
+    const loaderPages = injectPageLoader();
+    if (loaderPages.length) {
+        console.log('  已给独立页注入页面加载条：' + loaderPages.join('  '));
     }
 
     for (const rel of MUST_HAVE) {

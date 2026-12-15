@@ -1136,6 +1136,31 @@
                 }
             }
 
+            /* 电影视图每次换 src 重装 movie.html 时，顶部进度条跟到 iframe 的
+               load 为止（movie.html 自己里面还有中央「加载中…」，那条管的是
+               视频，这条只管 iframe 文档本身）。切走时立刻收掉，不留给下一个视图。 */
+            let movieBarOn = false;
+            let movieBarToken = 0;
+            function finishMovieFrameLoad() {
+                if (!movieBarOn) return;
+                movieBarOn = false;
+                movieBarToken += 1;
+                if (window.AnniePageLoader && window.AnniePageLoader.done) window.AnniePageLoader.done();
+            }
+            function beginMovieFrameLoad() {
+                if (!window.AnniePageLoader || !window.AnniePageLoader.start) return;
+                if (movieBarOn) finishMovieFrameLoad();
+                movieBarOn = true;
+                const token = ++movieBarToken;
+                window.AnniePageLoader.start();
+                movieFrame.addEventListener('load', function () {
+                    if (token === movieBarToken) finishMovieFrameLoad();
+                }, { once: true });
+                window.setTimeout(function () {
+                    if (token === movieBarToken) finishMovieFrameLoad();
+                }, 8000);
+            }
+
             window.addEventListener('resize', function() {
                 if (currentView !== 'movie') return;
                 sizeMovieFrame();
@@ -3681,8 +3706,62 @@
             const ARTICLE_SCALES = { sm: 0.94, md: 1, lg: 1.13 };
             let articleScale = 'md';
 
+            /* 字号切换的阅读锚点。字一变全文重排，正在读的那一段会从视口里
+               跑掉（字变大把它顶上去、变小往下坠），用户还得自己找刚才读到哪。
+               切换前记下视口里第一个还露着的正文块和它的屏幕位置，改完字号后
+               立刻把滚动差值补齐（behavior: instant，不能吃 html 的 smooth）。
+               内嵌文章的正文在 iframe 里：iframe 高度等于全文、本身不滚，
+               拿它在父页里的 rect 换算成屏幕坐标，同样做锚定。 */
+            function captureReadAnchor() {
+                if (currentView !== 'article' || !viewArticle || viewArticle.style.display === 'none') {
+                    return null;
+                }
+                if (embeddedArticleWrap && !embeddedArticleWrap.hidden && embeddedPageFrame) {
+                    try {
+                        var doc = embeddedPageFrame.contentDocument;
+                        if (!doc || !doc.body) return null;
+                        var frameTop = embeddedPageFrame.getBoundingClientRect().top;
+                        var host = doc.querySelector('.guide-content, .manor-article, .baidu-article') || doc.body;
+                        var blocks = host.children;
+                        var docTop = 8 - frameTop;
+                        for (var i = 0; i < blocks.length; i += 1) {
+                            var r = blocks[i].getBoundingClientRect();
+                            if (r.bottom > docTop) {
+                                return { frame: true, el: blocks[i], top: r.top + frameTop };
+                            }
+                        }
+                    } catch (error) {
+                        /* 跨域拿不到子文档就放弃锚定，不影响字号本身 */
+                    }
+                    return null;
+                }
+                var content = document.getElementById('articleContent');
+                if (!content) return null;
+                var nodes = content.children;
+                for (var j = 0; j < nodes.length; j += 1) {
+                    var rect = nodes[j].getBoundingClientRect();
+                    if (rect.bottom > 8) {
+                        return { frame: false, el: nodes[j], top: rect.top };
+                    }
+                }
+                return null;
+            }
+
+            function restoreReadAnchor(anchor) {
+                if (!anchor || !anchor.el || !anchor.el.isConnected) return;
+                var rect = anchor.el.getBoundingClientRect();
+                var nowTop = anchor.frame
+                    ? rect.top + embeddedPageFrame.getBoundingClientRect().top
+                    : rect.top;
+                var delta = nowTop - anchor.top;
+                if (Math.abs(delta) > 0.5) {
+                    window.scrollBy({ top: delta, left: 0, behavior: 'instant' });
+                }
+            }
+
             function applyArticleScale(level, persist) {
                 const key = ARTICLE_SCALES[level] ? level : 'md';
+                const anchor = persist ? captureReadAnchor() : null;
                 articleScale = key;
                 // 倍率挂在文章视图上，正文和 h2 各自的 font-size 都乘它
                 if (viewArticle) {
@@ -3705,6 +3784,8 @@
                 }
                 // 内嵌文章的正文在 iframe 里，得单独同步一次
                 applyEmbeddedScale();
+                // 重排已经发生，立刻把刚才那个正文块拉回原来的屏幕位置
+                if (anchor) restoreReadAnchor(anchor);
             }
 
             function readArticleScale() {
@@ -4260,15 +4341,16 @@
                 const active = items[index];
                 if (active) {
                     if (searchInput) searchInput.setAttribute('aria-activedescendant', active.id);
-                    // 只滚动容器内部，不牵动整个页面
+                    // 只滚动容器内部，不牵动整个页面；减少动效时直接跳到位
+                    const scrollBehavior = prefersReducedMotion() ? 'instant' : 'smooth';
                     const itemTop = active.offsetTop;
                     const itemBottom = itemTop + active.offsetHeight;
                     const viewTop = searchBody.scrollTop;
                     const viewBottom = viewTop + searchBody.clientHeight;
                     if (itemTop < viewTop) {
-                        searchBody.scrollTo({ top: itemTop - 6, behavior: 'smooth' });
+                        searchBody.scrollTo({ top: itemTop - 6, behavior: scrollBehavior });
                     } else if (itemBottom > viewBottom) {
-                        searchBody.scrollTo({ top: itemBottom - searchBody.clientHeight + 6, behavior: 'smooth' });
+                        searchBody.scrollTo({ top: itemBottom - searchBody.clientHeight + 6, behavior: scrollBehavior });
                     }
                 }
             }
@@ -4945,6 +5027,9 @@
                 if (isArticlePublic(post) && post.externalPage && !post.embeddedPage) {
                     // 记住当前界面，返回时才能回到原处
                     saveViewState();
+                    /* 自己改 location 的跳转绕过了 page-loader 的链接点击判断，
+                       显式点亮顶部进度条（外部页面加载通常比较慢） */
+                    if (window.AnniePageLoader && window.AnniePageLoader.navigate) window.AnniePageLoader.navigate();
                     window.location.href = post.externalPage;
                     return;
                 }
@@ -5478,23 +5563,122 @@
                 navigateToView(target);
             });
 
+            /* ---------- 懒加载视图的加载提示 ----------
+               反馈 / 感谢视图要等 js/feedback-view.js 与 css/feedback-view.css 到位。
+               等待期间旧画面一动不动，像点了没反应：这里同时亮顶部进度条
+               （AnniePageLoader，延迟 120ms 才显形）并在 100ms 后盖上内容区
+               占位（转圈 + 文案）。快加载不会闪；慢加载有明确反馈。
+               令牌与 feedbackSwitchToken 同步：中途切别的视图/加载失败时
+               收掉占位和进度条，不留下永远转圈的遮罩。 */
+            let viewLoadingEl = null;
+            let viewLoadingToken = 0;
+            let viewLoadingTimer = 0;
+            let viewLoadingActive = false;
+            let viewLoadingBarOn = false;
+
+            function ensureViewLoading() {
+                if (viewLoadingEl) return viewLoadingEl;
+                viewLoadingEl = document.createElement('div');
+                viewLoadingEl.className = 'view-loading';
+                viewLoadingEl.id = 'viewLoading';
+                viewLoadingEl.setAttribute('role', 'status');
+                viewLoadingEl.setAttribute('aria-live', 'polite');
+                viewLoadingEl.innerHTML = '<span class="view-loading-spinner" aria-hidden="true"></span>'
+                    + '<span class="view-loading-text"></span>';
+                document.body.appendChild(viewLoadingEl);
+                return viewLoadingEl;
+            }
+
+            function setAppBusy(on) {
+                const app = document.getElementById('app');
+                if (!app) return;
+                if (on) app.setAttribute('aria-busy', 'true');
+                else app.removeAttribute('aria-busy');
+            }
+
+            function beginViewLoad(label) {
+                /* 上一轮还没收（连点反馈 / 并发入口）：先还掉进度条计数，避免泄漏 */
+                if (viewLoadingBarOn) {
+                    viewLoadingBarOn = false;
+                    if (window.AnniePageLoader && window.AnniePageLoader.done) window.AnniePageLoader.done();
+                }
+                if (viewLoadingTimer) {
+                    window.clearTimeout(viewLoadingTimer);
+                    viewLoadingTimer = 0;
+                }
+                const token = ++viewLoadingToken;
+                viewLoadingActive = true;
+                if (window.AnniePageLoader && window.AnniePageLoader.start) {
+                    window.AnniePageLoader.start();
+                    viewLoadingBarOn = true;
+                }
+                viewLoadingTimer = window.setTimeout(function () {
+                    viewLoadingTimer = 0;
+                    if (!viewLoadingActive || token !== viewLoadingToken) return;
+                    const el = ensureViewLoading();
+                    const text = el.querySelector('.view-loading-text');
+                    if (text) text.textContent = label || '正在加载页面…';
+                    el.classList.add('is-visible');
+                    setAppBusy(true);
+                }, 100);
+                return token;
+            }
+
+            function finishViewLoad(token) {
+                if (token !== undefined && token !== viewLoadingToken) return;
+                if (!viewLoadingActive) return;
+                viewLoadingActive = false;
+                if (viewLoadingTimer) {
+                    window.clearTimeout(viewLoadingTimer);
+                    viewLoadingTimer = 0;
+                }
+                if (viewLoadingBarOn) {
+                    viewLoadingBarOn = false;
+                    if (window.AnniePageLoader && window.AnniePageLoader.done) window.AnniePageLoader.done();
+                }
+                if (viewLoadingEl) viewLoadingEl.classList.remove('is-visible');
+                setAppBusy(false);
+            }
+
+            function cancelViewLoad() {
+                if (!viewLoadingActive && !viewLoadingTimer && !viewLoadingBarOn) return;
+                viewLoadingToken += 1;
+                viewLoadingActive = false;
+                if (viewLoadingTimer) {
+                    window.clearTimeout(viewLoadingTimer);
+                    viewLoadingTimer = 0;
+                }
+                if (viewLoadingBarOn) {
+                    viewLoadingBarOn = false;
+                    if (window.AnniePageLoader && window.AnniePageLoader.done) window.AnniePageLoader.done();
+                }
+                if (viewLoadingEl) viewLoadingEl.classList.remove('is-visible');
+                setAppBusy(false);
+            }
+
             function switchView(viewName) {
                 /* 反馈 / 感谢是懒加载的视图：还没挂上时先拉资源，挂好了再切。
                    这里必须记一个令牌 —— 加载那几百毫秒里用户可能又点了首页 / 文章，
                    那次切换会立刻执行；等脚本回来时不能再把画面抢回反馈页。 */
                 if ((viewName === 'feedback' || viewName === 'thanks') && !feedbackViewMounted()) {
                     const token = ++feedbackSwitchToken;
+                    const loadToken = beginViewLoad(viewName === 'thanks' ? '正在加载提交成功页…' : '正在加载问题反馈…');
                     ensureFeedbackView().then(function () {
                         if (token !== feedbackSwitchToken) return;
                         switchView(viewName);
                     }, function () {
                         if (token !== feedbackSwitchToken) return;
+                        finishViewLoad(loadToken);
                         showToast('反馈页加载失败，请检查网络后重试', true);
                     });
                     return;
                 }
                 feedbackSwitchToken += 1;
                 const previousView = currentView;
+                // 若「返回列表」的退场动画正在播（返回被另一种方式接管了），先收掉
+                cancelArticleLeave();
+                // 任何一次真正的视图切换都收掉懒加载占位（加载成功后的那次递归切换也走这里）
+                cancelViewLoad();
                 // 上一次切视图排下的滚动恢复任务立刻作废，
                 // 免得它在新视图里把滚动条拽回旧位置
                 cancelScrollRestore();
@@ -5530,6 +5714,7 @@
 
                 if (previousView === 'movie' && viewName !== 'movie') {
                     setFrameSource(movieFrame, null);
+                    finishMovieFrameLoad();
                 }
 
                 if (viewName === 'home') {
@@ -5570,7 +5755,9 @@
                 } else if (viewName === 'movie') {
                     viewMovie.style.display = 'block';
                     viewMovie.classList.add('active-view');
-                    if (previousView !== 'movie') setFrameSource(movieFrame, 'movie.html');
+                    if (previousView !== 'movie' && setFrameSource(movieFrame, 'movie.html')) {
+                        beginMovieFrameLoad();
+                    }
                     sizeMovieFrame();
                     if (window.innerWidth <= 700) {
                         window.requestAnimationFrame(() => {
@@ -6202,16 +6389,83 @@
                 }
             });
 
+            /* ---------- 返回列表：文章的短促退场 ----------
+               打开文章有 350ms 的淡入上移（fadeSlideIn），返回原来却是瞬间切回，
+               一进一出不对称。这里在真正切回列表前先让文章上移 8px、淡出 140ms。
+               只包「返回 / 浏览器后退」两个入口，不碰历史与状态机的逻辑。
+               · 减少动效 / 不在文章视图 / 元素不可见 → 直接放行；
+               · 连点返回或中途改走别的导航 → 令牌作废，动画取消，不会切两次；
+               · fill: both 的动画结束后必须 cancel 掉，否则残留的 opacity 0
+                 会在下次打开同一篇文章时盖住正文（切换前已经 cancel 再 proceed）。
+               · 收起的那 140ms 里 currentView 仍是 article，若用户点了顶部导航，
+                 switchView 开头的 cancelArticleLeave() 会收掉动画和令牌。 */
+            let articleLeaveToken = 0;
+            let articleLeaveAnim = null;
+
+            function cancelArticleLeave() {
+                articleLeaveToken += 1;
+                if (articleLeaveAnim) {
+                    try { articleLeaveAnim.cancel(); } catch (error) {}
+                    articleLeaveAnim = null;
+                }
+            }
+
+            function leaveArticleWithFade(proceed) {
+                if (currentView !== 'article' || prefersReducedMotion()
+                    || !viewArticle || viewArticle.style.display === 'none'
+                    || typeof viewArticle.animate !== 'function') {
+                    proceed();
+                    return;
+                }
+                if (articleLeaveAnim) {
+                    try { articleLeaveAnim.cancel(); } catch (error) {}
+                    articleLeaveAnim = null;
+                }
+                const token = ++articleLeaveToken;
+                let finished = false;
+                const done = function () {
+                    if (finished || token !== articleLeaveToken) return;
+                    finished = true;
+                    const anim = articleLeaveAnim;
+                    articleLeaveAnim = null;
+                    if (anim) {
+                        try { anim.cancel(); } catch (error) {}
+                    }
+                    proceed();
+                };
+                // 元素自带的 CSS 动画优先于 WAAPI，先撤掉
+                viewArticle.getAnimations().forEach(function (item) {
+                    if (item.animationName) item.cancel();
+                });
+                try {
+                    articleLeaveAnim = viewArticle.animate(
+                        [
+                            { opacity: 1, transform: 'translateY(0)' },
+                            { opacity: 0, transform: 'translateY(-8px)' }
+                        ],
+                        { duration: 140, easing: 'ease-in', fill: 'both' }
+                    );
+                    articleLeaveAnim.addEventListener('finish', done, { once: true });
+                } catch (error) {
+                    done();
+                    return;
+                }
+                // 兜底：切后台 / 浏览器省掉动画时 finish 不一定来
+                window.setTimeout(done, 200);
+            }
+
             function returnToArticlePosition() {
                 if (history.state && history.state.annieArticleId === currentArticleId) {
                     returningFromArticleButton = true;
                     history.back();
                     return;
                 }
-                articleHistoryEntryActive = false;
-                switchView(articleReturnView);
-                window.requestAnimationFrame(() => {
-                    window.scrollTo({ top: articleReturnScroll, behavior: 'instant' });
+                leaveArticleWithFade(function () {
+                    articleHistoryEntryActive = false;
+                    switchView(articleReturnView);
+                    window.requestAnimationFrame(() => {
+                        window.scrollTo({ top: articleReturnScroll, behavior: 'instant' });
+                    });
                 });
             }
 
@@ -6325,11 +6579,13 @@
                 returningFromArticleButton = false;
                 articleHistoryEntryActive = false;
 
-                switchView(returnView);
-                const applyReturnScroll = () => window.scrollTo({ top: returnScroll, behavior: 'instant' });
-                window.requestAnimationFrame(() => {
-                    applyReturnScroll();
-                    window.requestAnimationFrame(applyReturnScroll);
+                leaveArticleWithFade(function () {
+                    switchView(returnView);
+                    const applyReturnScroll = () => window.scrollTo({ top: returnScroll, behavior: 'instant' });
+                    window.requestAnimationFrame(() => {
+                        applyReturnScroll();
+                        window.requestAnimationFrame(applyReturnScroll);
+                    });
                 });
             });
 
@@ -6487,12 +6743,14 @@
                     /* 和 switchView 里那层守卫用同一个令牌：加载期间用户点了首页 / 文章，
                        那边会立刻切走并让令牌 +1，这里就不能再把画面抢回来。 */
                     const token = ++feedbackSwitchToken;
+                    const loadToken = beginViewLoad(urlView === 'thanks' ? '正在加载提交成功页…' : '正在加载问题反馈…');
                     ensureFeedbackView().then(function () {
                         if (token !== feedbackSwitchToken) return;
                         switchView(urlView);
                         playReturnEnterAnimation();
                     }, function () {
                         if (token !== feedbackSwitchToken) return;
+                        finishViewLoad(loadToken);
                         showToast('反馈页加载失败，请检查网络后重试', true);
                         switchView('home');
                     });

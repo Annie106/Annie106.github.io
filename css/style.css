@@ -21,7 +21,9 @@
 
             --color-text-primary: #1a1a1a;
             --color-text-secondary: #6b6b6b;
-            --color-text-tertiary: #999999;
+            /* 辅助小字用。原来的 #999 在白底上只有 2.85:1，不达 WCAG AA（4.5:1）；
+               #767676 是 4.54:1，仍是明显的「次要」层级 */
+            --color-text-tertiary: #767676;
             --color-accent: #0d0d0d;
             --color-accent-hover: #333333;
             --color-tag-bg: #f5f5f5;
@@ -56,6 +58,9 @@
             --radius-sm: 6px;
             --radius-md: 10px;
             --radius-lg: 16px;
+            /* 高频重复的两个值（卡片面 / 菜单项与搜索骨架块）以前直接写 px */
+            --radius-card: 14px;
+            --radius-item: 9px;
 
             --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.03);
             --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.04);
@@ -74,13 +79,31 @@
                 0 10px 24px -8px rgba(15, 23, 42, 0.16),
                 0 24px 56px -24px rgba(15, 23, 42, 0.22);
 
-            --transition-fast: 0.18s cubic-bezier(0.4, 0, 0.2, 1);
-            --transition-smooth: 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            /* 全站动效共用的缓动 / 时长令牌。以前同一条曲线在文件里散着写了
+               近二十遍、写法还不一致（0.32 / .32 各一份）；新加动画从这里取，
+               不要在规则里再写裸 cubic-bezier。
+               · --ease-out      展开 / 入场 / 位移：起手快、收尾长
+               · --ease-standard 常规颜色 / 背景 / 开关状态
+               · --ease-exit     退场（加速离开，不拖泥带水）
+               · --ease-drawer   贴底抽屉 / 全屏面板上滑（与 --ease-exit 配对）
+               · --ease-card     卡片抬起与底线生长那套「同族曲线」 */
+            --ease-out: cubic-bezier(0.22,1,0.36,1);
+            --ease-standard: cubic-bezier(0.4,0,0.2,1);
+            --ease-exit: cubic-bezier(0.4,0,1,1);
+            --ease-drawer: cubic-bezier(0.32,0.72,0,1);
+            --ease-card: cubic-bezier(0.22,0.61,0.36,1);
+            /* 常用时长三档：交互反馈 / 浮层进出 / 更大的面板 */
+            --dur-1: 0.16s;
+            --dur-2: 0.24s;
+            --dur-3: 0.32s;
+
+            --transition-fast: 0.18s var(--ease-standard);
+            --transition-smooth: 0.3s var(--ease-standard);
             /* 卡片悬停专用的时长。比 --transition-smooth 长一截、曲线起手快、
                收尾长：抬起和阴影要「看得见地飘上去」，0.2s + ease 太干脆，
                鼠标划过只像闪了一下。底下那条横线是同族曲线（0.42s），
                两者对得上才不会一个先到、一个后到。 */
-            --transition-card: 0.42s cubic-bezier(0.22, 0.61, 0.36, 1);
+            --transition-card: 0.42s var(--ease-card);
 
             /* 顶部导航的尺寸令牌。放在 :root 而不是 .site-header 里，
                是因为吸顶后「顶部被占掉多少高度」是全站共享的信息——
@@ -273,7 +296,9 @@
         }
         .site-title {
             font-size: 1rem;
-            font-weight: 650;
+            /* 不用 650：系统字体大多没有这一档（Windows 雅黑只有 400/700，
+               macOS 苹方会落到 600），跨平台标题粗细不一致；600 是两边都有的一档 */
+            font-weight: 600;
             letter-spacing: -0.015em;
             color: var(--color-text-primary);
             white-space: nowrap;
@@ -557,7 +582,7 @@
             font-weight: 600;
             text-decoration: none;
             transform: translateY(-200%);
-            transition: transform 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: transform 0.18s var(--ease-standard);
         }
         .skip-link:focus {
             transform: translateY(0);
@@ -855,7 +880,7 @@
             background: currentColor;
             transform: scaleX(0);
             transform-origin: 50% 50%;
-            transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: transform 0.22s var(--ease-standard);
         }
         .home-tag-filter .tag-pill.active::after {
             transform: scaleX(1);
@@ -898,13 +923,13 @@
                 color var(--transition-fast),
                 background var(--transition-fast),
                 border-color var(--transition-fast),
-                transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+                transform 0.18s var(--ease-out);
         }
         .search-trigger i {
             font-size: 0.86rem;
             line-height: 1;
             pointer-events: none;
-            transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+            transition: transform 0.28s var(--ease-out);
         }
         .search-trigger-kbd {
             display: inline-flex;
@@ -960,7 +985,7 @@
             inset: 0;
             background: rgba(15, 17, 21, 0.34);
             opacity: 0;
-            transition: opacity 0.24s ease;
+            transition: opacity var(--dur-2) ease;
             -webkit-tap-highlight-color: transparent;
         }
         .search-overlay.is-open .search-backdrop {
@@ -1010,7 +1035,7 @@
             transform: translateY(-8px) scale(0.985);
             transition:
                 opacity 0.2s ease,
-                transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+                transform 0.28s var(--ease-out);
         }
         .search-overlay.is-open .search-panel {
             opacity: 1;
@@ -1119,7 +1144,7 @@
             height: 46px;
             padding: 0 10px 0 14px;
             border: 1px solid var(--color-border);
-            border-radius: 14px;
+            border-radius: var(--radius-card);
             background: var(--color-surface);
             transition:
                 border-color 0.2s ease,
@@ -1137,7 +1162,7 @@
             font-size: 1.05rem;
             line-height: 1;
             pointer-events: none;
-            transition: color 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+            transition: color 0.2s ease, transform 0.24s var(--ease-out);
         }
         .search-bar:focus-within .search-bar-icon {
             color: var(--color-text-primary);
@@ -1232,9 +1257,9 @@
             line-height: 1.5;
             overflow: hidden;
             transition:
-                min-height 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-                padding 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-                opacity 0.16s ease;
+                min-height 0.22s var(--ease-out),
+                padding 0.22s var(--ease-out),
+                opacity var(--dur-1) ease;
         }
         .search-meta.is-empty {
             min-height: 0;
@@ -1316,7 +1341,7 @@
             display: flex;
             flex-direction: column;
             gap: 9px;
-            animation: searchFadeUp 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+            animation: searchFadeUp 0.3s var(--ease-out) both;
         }
         /* 依次错开浮入。用 nth-child 而不是 nth-of-type：
            「最近搜索」隐藏时它仍占着序号，但 display:none 不参与布局，
@@ -1395,7 +1420,7 @@
                 color var(--transition-fast),
                 background var(--transition-fast),
                 border-color var(--transition-fast),
-                transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+                transform 0.16s var(--ease-out);
         }
         .search-chip i {
             color: var(--color-text-tertiary);
@@ -1445,7 +1470,7 @@
                 color var(--transition-fast),
                 background var(--transition-fast),
                 border-color var(--transition-fast),
-                transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+                transform 0.16s var(--ease-out);
         }
         .search-quick-item i {
             font-size: 0.95rem;
@@ -1491,7 +1516,7 @@
             text-decoration: none;
             cursor: pointer;
             /* 每条结果错开 24ms 依次浮入，列表看起来是"长"出来的 */
-            animation: searchResultIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+            animation: searchResultIn 0.3s var(--ease-out) both;
             animation-delay: var(--result-delay, 0ms);
             transition: background var(--transition-fast);
         }
@@ -1534,7 +1559,7 @@
             width: 30px;
             height: 30px;
             margin-top: 1px;
-            border-radius: 9px;
+            border-radius: var(--radius-item);
             background: rgba(17, 17, 17, 0.05);
             color: var(--color-text-secondary);
             font-size: 0.95rem;
@@ -1626,7 +1651,7 @@
             flex: 0 0 auto;
             width: 30px;
             height: 30px;
-            border-radius: 9px;
+            border-radius: var(--radius-item);
         }
         .search-skeleton .sk-lines {
             flex: 1 1 auto;
@@ -1661,7 +1686,7 @@
             width: 44%;
         }
         .sk-avatar {
-            border-radius: 9px;
+            border-radius: var(--radius-item);
         }
         @keyframes searchShimmer {
             from { background-position: 100% 50%; }
@@ -1676,7 +1701,7 @@
             gap: 8px;
             padding: 34px 16px 30px;
             text-align: center;
-            animation: searchFadeUp 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+            animation: searchFadeUp 0.3s var(--ease-out) both;
         }
         .search-empty-icon {
             display: inline-flex;
@@ -1724,7 +1749,7 @@
             width: 100%;
             padding: 8px 8px;
             border: 0;
-            border-radius: 9px;
+            border-radius: var(--radius-item);
             background: transparent;
             color: inherit;
             font-family: inherit;
@@ -1816,7 +1841,7 @@
             width: 100%;
             padding: 7px 9px;
             border: 1px solid var(--color-border-light);
-            border-radius: 9px;
+            border-radius: var(--radius-item);
             background: var(--color-surface);
             color: var(--color-text-secondary);
             font-family: inherit;
@@ -1828,7 +1853,7 @@
                 color var(--transition-fast),
                 background var(--transition-fast),
                 border-color var(--transition-fast),
-                transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+                transform 0.16s var(--ease-out);
         }
         .search-cloud-tag-name {
             flex: 1 1 auto;
@@ -2151,8 +2176,8 @@
                原来面板只往上挪 14px，像「淡入一个小方块」，
                在全屏面板上几乎看不出方向感。这里改成真正的整块上滑：
                  · 进场：translateY(100%) → 0，0.38s，iOS 那种「先快后慢」的
-                   曲线（cubic-bezier(.32,.72,0,1)），末尾自然收住不弹跳；
-                 · 退场：0.26s，换成加速曲线（cubic-bezier(.4,0,1,1)），
+                   曲线（var(--ease-drawer)），末尾自然收住不弹跳；
+                 · 退场：0.26s，换成加速曲线（var(--ease-exit)），
                    手指离开后画面迅速让位，不拖泥带水。
                全屏面板本身不再淡入（位移已经把「出现」说清楚了），
                淡入只留给背后的遮罩，避免两层透明度叠在一起发灰。 */
@@ -2165,7 +2190,7 @@
                 box-shadow: none;
                 opacity: 1;
                 transform: translateY(100%);
-                transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+                transition: transform 0.38s var(--ease-drawer);
                 will-change: transform;
             }
             .search-overlay.is-open .search-panel {
@@ -2173,7 +2198,7 @@
             }
             /* 关闭时走更快、更干脆的曲线 */
             .search-overlay:not(.is-open) .search-panel {
-                transition: transform 0.26s cubic-bezier(0.4, 0, 1, 1);
+                transition: transform 0.26s var(--ease-exit);
             }
 
             /* 面板内部逐层入场：标题行 → 搜索框 → 内容 → 落款，
@@ -2188,7 +2213,7 @@
                 transform: translateY(10px);
                 transition:
                     opacity 0.26s ease,
-                    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+                    transform var(--dur-3) var(--ease-out);
             }
             /* 输入框自己还带着「聚焦时边框 / 阴影 / 底色渐变」，
                上面的 shorthand 会把它覆盖掉，这里补回来，
@@ -2196,7 +2221,7 @@
             .search-bar {
                 transition:
                     opacity 0.26s ease,
-                    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+                    transform var(--dur-3) var(--ease-out),
                     border-color 0.2s ease,
                     box-shadow 0.2s ease,
                     background 0.2s ease;
@@ -2385,7 +2410,7 @@
             }
             .search-panel {
                 height: 100%;
-                border-radius: 14px;
+                border-radius: var(--radius-card);
             }
             .search-panel-inner {
                 padding: 8px 12px;
@@ -2597,7 +2622,7 @@
             gap: 12px;
             padding: 20px 22px 18px;
             border: 1px solid var(--sk-card-border);
-            border-radius: 14px;
+            border-radius: var(--radius-card);
             background: var(--sk-card-bg);
         }
         .home-skeleton-row {
@@ -2664,7 +2689,7 @@
             gap: 10px;
             padding: 16px 18px 18px;
             border: 1px solid var(--sk-card-border);
-            border-radius: 14px;
+            border-radius: var(--radius-card);
             background: var(--sk-card-bg);
         }
         .sk-tweak-head {
@@ -2793,18 +2818,34 @@
                视觉主体交给标题和摘要，容器本身尽量「消失」。 */
             background: var(--color-bg);
             border: 1px solid rgba(17, 17, 17, 0.07);
-            border-radius: 14px;
+            border-radius: var(--radius-card);
             padding: 20px 22px 18px;
             box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 10px 24px -16px rgba(15, 23, 42, 0.10);
-            /* 抬起 / 阴影 / 描边共用一条 --transition-card（0.42s），
-               和底边那条 0.42s 的横线同时起步、同时收尾。 */
-            transition: transform var(--transition-card), box-shadow var(--transition-card), border-color var(--transition-card);
+            /* 抬起 / 描边共用一条 --transition-card（0.42s），
+               和底边那条 0.42s 的横线同时起步、同时收尾。
+               悬停时加深的阴影不在这里过渡：box-shadow 走 paint，
+               长列表多卡悬停或低端机会掉帧；它画在 ::before 上，只过渡 opacity。 */
+            transition: transform var(--transition-card), border-color var(--transition-card);
+        }
+        /* 悬停阴影层：和卡片同尺寸、继承圆角，平时透明；悬停只切 opacity
+           （纯合成层），视觉上仍是原来那层扩散阴影 */
+        .task::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            box-shadow: 0 10px 24px rgba(15, 23, 42, 0.07);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity var(--transition-card);
         }
         @media (hover: hover) and (pointer: fine) {
             .task:is(:hover, .is-ctx-target) {
                 transform: translateY(-2px);
-                box-shadow: 0 10px 24px rgba(15, 23, 42, 0.07);
                 border-color: rgba(17, 17, 17, 0.13);
+            }
+            .task:is(:hover, .is-ctx-target)::before {
+                opacity: 1;
             }
         }
         /* 悬停时卡片底边的横线：压在下边框的位置上，从中线同时向左右两端
@@ -2822,7 +2863,7 @@
             background: rgba(17, 17, 17, 0.16);
             transform: scaleX(0);
             transform-origin: 50% 50%;
-            transition: transform 0.42s cubic-bezier(0.22, 0.61, 0.36, 1);
+            transition: transform 0.42s var(--ease-card);
             pointer-events: none;
         }
         @media (hover: hover) and (pointer: fine) {
@@ -2991,7 +3032,7 @@
                否则面板会先闪出一条 12px 高的白边再往上长 */
             padding: 0 5px;
             border: 1px solid var(--menu-border);
-            border-radius: 14px;
+            border-radius: var(--radius-card);
             background: var(--menu-bg);
             box-shadow: var(--menu-shadow);
             opacity: 0;
@@ -3004,7 +3045,7 @@
             transform: translate(var(--menu-exit-x, 0px), var(--menu-exit-y, -6px));
             transition:
                 opacity var(--menu-exit-fade, 0.2s) ease-out,
-                transform var(--menu-exit-dur, 0.26s) var(--menu-exit-ease, cubic-bezier(0.4, 0, 0.2, 1)),
+                transform var(--menu-exit-dur, 0.26s) var(--menu-exit-ease, var(--ease-standard)),
                 visibility var(--menu-exit-dur, 0.26s),
                 padding 0s var(--menu-exit-dur, 0.26s);
         }
@@ -3044,7 +3085,7 @@
             /* 展开：淡入 0.18s 起步，位移 / 高度 0.3s 落定（和歌单同一组数） */
             transition:
                 opacity 0.18s ease-out,
-                transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1),
+                transform 0.3s var(--ease-card),
                 visibility 0.3s,
                 padding 0.24s ease;
         }
@@ -3053,7 +3094,7 @@
                量不到才退回这个够大的默认值。写精确值才不会有「长度超过内容、
                最后半段空转」的手感。 */
             max-height: var(--menu-max, 320px);
-            transition: max-height 0.3s cubic-bezier(0.22, 0.61, 0.36, 1);
+            transition: max-height 0.3s var(--ease-card);
         }
         /* 菜单的显示状态由上面的透明度控制，hidden 只用于无障碍语义 */
         .post-menu[hidden] {
@@ -3066,7 +3107,7 @@
             width: 100%;
             padding: 9px 10px;
             border: 0;
-            border-radius: 9px;
+            border-radius: var(--radius-item);
             background: transparent;
             color: var(--color-text-primary);
             font: inherit;
@@ -3137,7 +3178,7 @@
             max-width: min(300px, calc(100vw - 16px));
             padding: 5px;
             border: 1px solid var(--menu-border);
-            border-radius: 14px;
+            border-radius: var(--radius-card);
             background: var(--menu-bg);
             box-shadow: var(--menu-shadow);
             /* 收起态：淡出 + 朝光标那一角缩 3%。位移方向由 JS 判断「往上翻还是
@@ -3148,7 +3189,7 @@
             transform: translateY(var(--ctx-shift, -4px)) scale(0.97);
             transition:
                 opacity 0.14s ease-out,
-                transform 0.18s cubic-bezier(0.4, 0, 0.2, 1),
+                transform 0.18s var(--ease-standard),
                 visibility 0.18s;
         }
         .ctx-menu.is-open {
@@ -3162,7 +3203,7 @@
                播放页里按 Esc 就会被播放页的键盘处理接走。 */
             transition:
                 opacity 0.18s ease-out,
-                transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1),
+                transform 0.3s var(--ease-card),
                 visibility 0s;
         }
         /* 鼠标右键打开时焦点落在面板本身（这样 Esc 和方向键能直接接管），
@@ -3281,7 +3322,7 @@
             background: rgba(20, 20, 24, 0.55);
             color: #fff;
             cursor: pointer;
-            transition: background 0.16s ease, border-color 0.16s ease;
+            transition: background var(--dur-1) ease, border-color 0.16s ease;
         }
         .ctx-viewer-close svg {
             width: 15px;
@@ -3634,6 +3675,9 @@
             .post-card {
                 transition: none;
             }
+            .task::before {
+                transition: none;
+            }
             /* 减弱动效时不淡出（JS 那边也会跳过等待，直接换内容） */
             .posts-list.is-filtering {
                 animation: none;
@@ -3981,7 +4025,7 @@
             border-radius: var(--radius-lg);
             box-shadow: var(--shadow-lg);
             text-align: center;
-            animation: leaveConfirmPop 0.22s cubic-bezier(0.4, 0, 0.2, 1) both;
+            animation: leaveConfirmPop 0.22s var(--ease-standard) both;
         }
 
         .leave-confirm-title {
@@ -4098,7 +4142,7 @@
         }
 
         .leave-confirm.is-closing .leave-confirm-card {
-            animation: leaveConfirmOut var(--leave-confirm-fade) cubic-bezier(0.4, 0, 0.2, 1) both;
+            animation: leaveConfirmOut var(--leave-confirm-fade) var(--ease-standard) both;
         }
 
         @keyframes leaveConfirmFadeOut {
@@ -4151,7 +4195,8 @@
         .article-content h2 {
             font-family: var(--font-sans);
             font-size: 1.4rem;
-            font-weight: 650;
+            /* 与 .site-title 同理：650 不是标准字重档，跨平台会一个落 700、一个落 600 */
+            font-weight: 600;
             margin: 0.8em 0;
             letter-spacing: -0.01em;
         }
@@ -4296,7 +4341,7 @@
             transform: translateY(8px);
         }
         #articleComments iframe.giscus-frame.is-ready {
-            animation: commentFrameIn 420ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+            animation: commentFrameIn 420ms var(--ease-card) forwards;
         }
         @keyframes commentFrameIn {
             to {
@@ -5097,7 +5142,7 @@
                注意 visibility 必须吃满整段时长，早一步 hidden 会把位移截断。 */
             transition:
                 opacity var(--me-exit-fade, 0.22s) ease-out,
-                transform var(--me-exit-dur, 0.28s) var(--me-exit-ease, cubic-bezier(0.4, 0, 0.2, 1)),
+                transform var(--me-exit-dur, 0.28s) var(--me-exit-ease, var(--ease-standard)),
                 visibility var(--me-exit-dur, 0.28s),
                 max-height 0s var(--me-exit-dur, 0.28s),
                 padding 0s var(--me-exit-dur, 0.28s),
@@ -5121,9 +5166,9 @@
                所以收起时会自动回到上面那套 —— 不用加类去切。 */
             transition:
                 opacity 0.18s ease-out,
-                transform 0.3s cubic-bezier(0.22, 0.61, 0.36, 1),
+                transform 0.3s var(--ease-card),
                 visibility 0.3s,
-                max-height 0.3s cubic-bezier(0.22, 0.61, 0.36, 1),
+                max-height 0.3s var(--ease-card),
                 padding 0.24s ease,
                 border-color 0.24s ease;
         }
@@ -5255,13 +5300,13 @@
             width: 100%;
             padding: 6px 8px;
             border: 0;
-            border-radius: 9px;
+            border-radius: var(--radius-item);
             background: transparent;
             color: inherit;
             font: inherit;
             text-align: left;
             cursor: pointer;
-            transition: background 0.16s ease;
+            transition: background var(--dur-1) ease;
         }
 
         /* 右键菜单开着时（.is-ctx-target，由 js/context-menu.js 挂），
@@ -5756,8 +5801,8 @@
             line-height: 1.5;
             opacity: 0;
             transform: translate(-50%, -14px) scale(0.96);
-            transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-                        transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+            transition: opacity 0.24s var(--ease-out),
+                        transform 0.34s var(--ease-out);
             pointer-events: none;
         }
         /* 深色下底色和页面同色就看不见了，改用比页面亮一档的 surface；
@@ -5925,7 +5970,7 @@
            所以隐藏之前必须把这个类摘掉，否则 opacity 会被钉在 1、收不起来 */
         .feedback-success-toast.is-replaying,
         .site-toast.is-replaying {
-            animation: toastPop 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+            animation: toastPop 0.34s var(--ease-out) both;
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -5983,7 +6028,7 @@
                导航栏的白色描边显得更扎眼） */
             background: rgba(0, 0, 0, 0.62);
             opacity: 0;
-            transition: opacity 0.24s ease;
+            transition: opacity var(--dur-2) ease;
             -webkit-tap-highlight-color: transparent;
             overscroll-behavior: contain;
         }
@@ -6074,7 +6119,7 @@
             box-shadow: var(--shadow-lg);
             text-align: center;
             transform: translateY(100%);
-            transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+            transition: transform 0.28s var(--ease-standard);
         }
 
         .wechat-share-guide.visible .wechat-share-guide-body {
@@ -6262,6 +6307,23 @@
                 font-size: 0.75rem;
                 letter-spacing: 0;
             }
+            /* 触摸热区补到 44px：胶囊只有 36px 高、链接约 40px 宽
+               （360 宽还要并排放品牌和四项导航，版面不能放大）。用透明伪元素
+               向四周外扩命中区，视觉一个像素都不动；桌面鼠标端不需要。
+               绝对定位的基准是 padding box（无边框 30px 高），所以上下各 7px
+               = 30 + 14 = 44；左右各 2px 补到 44，和相邻项仍留 2px 缝 */
+            .nav-links a::after {
+                content: '';
+                position: absolute;
+                inset: -7px -2px;
+            }
+            /* 主题按钮 .social-links .theme-toggle 是 32px（手机媒体查询里的
+               34px 被更高优先级压住），padding box 30px，同样 -7px → 44px */
+            .theme-toggle::after {
+                content: '';
+                position: absolute;
+                inset: -7px;
+            }
             .hero-name {
                 font-size: 1.75rem;
             }
@@ -6290,6 +6352,7 @@
 
         /* ==================== 主题切换按钮 ==================== */
         .theme-toggle {
+            position: relative;
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -6302,7 +6365,10 @@
             color: var(--color-text-secondary);
             cursor: pointer;
             font-size: 1.15rem;
-            transition: all var(--transition-fast);
+            transition:
+                background-color var(--transition-fast),
+                color var(--transition-fast),
+                border-color var(--transition-fast);
         }
         @media (hover: hover) {
             html:not(.is-touch-input) .theme-toggle:is(:hover, .is-ctx-target) {
@@ -6345,7 +6411,9 @@
             --color-border-light: #23262d;
             --color-text-primary: #e7e9ee;
             --color-text-secondary: #9aa1ad;
-            --color-text-tertiary: #6d7480;
+            /* 原来的 #6d7480 在 #0f1115 上 4.01:1、在卡片底 #1c2029 上只有 3.46:1；
+               #848c99 分别为 5.57:1 / 4.8:1，两处都过 AA */
+            --color-text-tertiary: #848c99;
             --color-accent: #ffffff;
             --color-accent-hover: #d6d9e0;
             --color-tag-bg: #23262d;
@@ -6694,9 +6762,11 @@
             border-color: rgba(255, 255, 255, 0.09);
             box-shadow: none;
         }
+        [data-theme="dark"] .task::before {
+            box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+        }
         @media (hover: hover) and (pointer: fine) {
             [data-theme="dark"] .task:is(:hover, .is-ctx-target) {
-                box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
                 border-color: rgba(255, 255, 255, 0.16);
             }
         }
@@ -6776,7 +6846,7 @@
             -webkit-backdrop-filter: blur(6px);
             backdrop-filter: blur(6px);
             opacity: 0;
-            transition: opacity 0.24s ease;
+            transition: opacity var(--dur-2) ease;
         }
         .movie-error-overlay.is-open .movie-error-backdrop { opacity: 1; }
         .movie-error-panel {
@@ -6797,14 +6867,14 @@
             transform: translateY(-8px) scale(0.985);
             transition:
                 opacity 0.2s ease,
-                transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+                transform 0.28s var(--ease-out);
         }
         .movie-error-overlay.is-open .movie-error-panel {
             opacity: 1;
             transform: translateY(0) scale(1);
         }
         .movie-error-icon { font-size: 26px; line-height: 1; margin-bottom: 8px; }
-        .movie-error-title { font-size: 16px; font-weight: 650; margin: 0 0 8px; }
+        .movie-error-title { font-size: 16px; font-weight: 600; margin: 0 0 8px; }
         .movie-error-reason {
             font-size: 13.5px;
             line-height: 1.65;
@@ -6954,7 +7024,7 @@
             gap: 10px;
             padding: 16px 18px 18px;
             border: 1px solid var(--tweak-border);
-            border-radius: 14px;
+            border-radius: var(--radius-card);
             background: var(--color-bg);
             box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
             /* 只是「看一眼」的内容卡：不可点，所以没有手型、没有悬停抬起。
@@ -7407,7 +7477,7 @@
         /* 归档页原来用的是 --card-accent（#b45f74 玫瑰紫），但那个变量是
            留给「文章卡片里主标签」那一处彩色强调的（见 :root 的注释），
            归档页跟着用就等于破了全站黑白基调。这里统一走灰阶：
-           eyebrow 和圆环都用 tertiary，浅色 #999 / 深色 #6d7480，两套主题都成立。 */
+           eyebrow 和圆环都用 tertiary（浅色 #767676 / 深色 #848c99，都过 AA），两套主题都成立。 */
         .archive-eyebrow {
             margin-bottom: 18px;
             color: var(--color-text-tertiary);
@@ -7708,7 +7778,7 @@
         /* 第一次定位那一下不能演，否则滑块会从列表顶部滑到目标位置 */
         .article-toc-indicator.is-ready {
             transition: transform 0.18s ease-out, height 0.18s ease-out,
-                opacity 0.16s ease;
+                opacity var(--dur-1) ease;
         }
         .article-toc-link {
             /* 行高用变量，截断那边按同一个值算最大高度，两边不会差半行 */
@@ -7768,10 +7838,10 @@
                 opacity: 0;
                 transform: translateY(-4px);
                 transition:
-                    height 0.28s cubic-bezier(0.4, 0, 0.2, 1),
-                    opacity 0.16s ease,
+                    height 0.28s var(--ease-standard),
+                    opacity var(--dur-1) ease,
                     transform 0.24s ease,
-                    padding-bottom 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+                    padding-bottom 0.28s var(--ease-standard),
                     visibility 0s linear 0.28s;
             }
             .article-toc.is-open .article-toc-list {
@@ -7781,10 +7851,10 @@
                 opacity: 1;
                 transform: none;
                 transition:
-                    height 0.28s cubic-bezier(0.4, 0, 0.2, 1),
-                    opacity 0.24s ease 0.04s,
-                    transform 0.28s cubic-bezier(0.4, 0, 0.2, 1),
-                    padding-bottom 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+                    height 0.28s var(--ease-standard),
+                    opacity var(--dur-2) ease 0.04s,
+                    transform 0.28s var(--ease-standard),
+                    padding-bottom 0.28s var(--ease-standard),
                     visibility 0s;
             }
             /* 切文章、点目录项这些「布局必须立刻到位」的场合别演过渡，
@@ -8217,7 +8287,7 @@
         /* ==================== 音乐卡片 · 歌单浮层（窄屏） ====================
            ≤640px 时点「播放列表」不再在卡片下方挂一个小浮层，而是把整块
            搬成贴底升起的浮层 —— 版式和动效照 404.html 的「获取联系」：
-           背板 0.24s 淡入，面板 0.46s 从下沿升起来（cubic-bezier(.32,.72,0,1)），
+           背板 0.24s 淡入，面板 0.46s 从下沿升起来（var(--ease-drawer)），
            收起 0.22s 落回去，上圆角、投影朝上。
            开关逻辑在 music/ui.js 的 openCardSheet / closeCardSheet：
            浮层期间这块元素会被搬到 body（卡片在 .hero-player 里带 z-index，
@@ -8298,14 +8368,14 @@
             visibility: visible;
             /* 常规 0.46s 从屏幕底升上来；收起途中再打开时 ui.js 会把
                --me-enter-dur 压到 0.24s，别让它整块重新爬一遍 */
-            animation: musicSheetIn var(--me-enter-dur, 0.46s) cubic-bezier(0.32, 0.72, 0, 1) both;
+            animation: musicSheetIn var(--me-enter-dur, 0.46s) var(--ease-drawer) both;
         }
 
         /* 收起：整块滑出屏幕。时长按触发场景给（--me-exit-dur，见 ui.js），
            缓动固定用「加速离开」—— 贴底抽屉沉下去比淡掉更像它该有的动作；
            ui.js 按同一个时长再把面板搬回卡片里，别在这里写死数字。 */
         .music-entry-list.is-sheet.is-closing {
-            animation: musicSheetOut var(--me-exit-dur, 0.28s) cubic-bezier(0.4, 0, 1, 1) both;
+            animation: musicSheetOut var(--me-exit-dur, 0.28s) var(--ease-exit) both;
         }
 
         @keyframes musicSheetIn {
@@ -8468,4 +8538,147 @@
             .music-entry-list.is-sheet.is-closing {
                 animation: none;
             }
+        }
+
+        /* ==================== 页面加载反馈 ====================
+           ① .page-loader 顶部 2px 进度条：整页跳转 / 懒加载视图 / 首屏解析，
+              由 js/page-loader.js 启停（延迟 120ms 才显形、至少亮 280ms）。
+           ② .view-loading 懒加载视图（反馈 / 感谢）的内容区占位：资源没到之前
+              盖在导航下方并居中显示转圈，避免点击后旧页面一动不动像没反应。
+              顶栏留出来（起点在导航下沿），等待期间还能点去别的视图。 */
+        .page-loader {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 2px;
+            z-index: 1800;
+            pointer-events: none;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+        }
+        .page-loader.is-active {
+            opacity: 1;
+            visibility: visible;
+            transition: opacity 0.16s ease, visibility 0s;
+        }
+        .page-loader::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: var(--color-border);
+            opacity: 0.55;
+        }
+        .page-loader-bar {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            width: 34%;
+            min-width: 120px;
+            border-radius: 999px;
+            background: var(--color-text-primary);
+            transform: translateX(-110%);
+            animation: pageLoaderMove 1.05s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+        }
+        @keyframes pageLoaderMove {
+            0% { transform: translateX(-110%) scaleX(0.7); opacity: 0.55; }
+            55% { opacity: 1; }
+            100% { transform: translateX(410%) scaleX(1); opacity: 0.55; }
+        }
+        .view-loading {
+            position: fixed;
+            top: calc(var(--header-h) + env(safe-area-inset-top, 0px));
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 90;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            padding: 24px;
+            background: var(--color-bg);
+            color: var(--color-text-secondary);
+            font-size: 0.9rem;
+            letter-spacing: 0.02em;
+            text-align: center;
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.22s ease, visibility 0s linear 0.22s;
+        }
+        .view-loading.is-visible {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
+            transition: opacity 0.18s ease, visibility 0s;
+        }
+        .view-loading-spinner {
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            border: 2.5px solid var(--color-border);
+            border-top-color: var(--color-text-primary);
+            animation: viewLoadingSpin 0.8s linear infinite;
+        }
+        @keyframes viewLoadingSpin {
+            to { transform: rotate(360deg); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            /* 减弱动效：进度条不滑动，改成一条静态细亮线；转圈停住 */
+            .page-loader-bar {
+                animation: none;
+                transform: none;
+                width: 100%;
+            }
+            .view-loading-spinner {
+                animation: none;
+            }
+        }
+
+        /* ==================== 减少动态效果：全站兜底 ====================
+           各处对关键动画已有单独处理（上面那些 @media 块），这里再兜一层，
+           以后新加动画漏写降级时不会还在动。
+           · 时长不写 0 而写 0.01ms：animationend / transitionend 仍会触发，
+             靠它们收尾的脚本不会挂在半路；同时把 animation-delay 和循环次数
+             归零（避免带错开延迟的入场动画还要等完延迟）。
+           · 不碰 transition-delay：有些收起逻辑靠它「先淡出、等一会儿再塌陷」。
+           · scroll-behavior 退回 auto：JS 里大多滚动已判断 prefersReducedMotion()，
+             但 <html> 上的 smooth 管不到没走 JS 判断的原生锚点跳转。 */
+        @media (prefers-reduced-motion: reduce) {
+            html {
+                scroll-behavior: auto;
+            }
+            *,
+            *::before,
+            *::after {
+                animation-duration: 0.01ms !important;
+                animation-delay: 0s !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+            }
+        }
+
+        /* 主题切换（View Transitions）。
+           js/theme.js 支持且未要求减弱动效时用 startViewTransition 切换主题：
+           截一张旧画面、切出 data-theme 再截一张新画面；新主题那层
+           （::view-transition-new(root)）从切换按钮的位置以圆形展开盖住旧画面。
+           这里关掉浏览器默认的交叉淡化（默认会两层同时半透明、发灰），
+           旧层压在下、新层在上，clip-path 动画由 theme.js 用 WAAPI 驱动。
+           ⚠️ 选择器必须带 html.theme-vt（theme.js 在动画期间挂上）：
+           不限定的话，播放页唱片 morph 的整页交叉淡化也会被一并关掉。
+           不支持 View Transitions 的浏览器不走这套，直接切主题。 */
+        html.theme-vt::view-transition-old(root),
+        html.theme-vt::view-transition-new(root) {
+            animation: none;
+            mix-blend-mode: normal;
+        }
+        html.theme-vt::view-transition-old(root) {
+            z-index: 1;
+        }
+        html.theme-vt::view-transition-new(root) {
+            z-index: 2;
         }

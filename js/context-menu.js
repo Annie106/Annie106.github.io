@@ -126,9 +126,10 @@
             e.preventDefault();
             e.stopPropagation();
             /* 带着 'select' 收起：这一下是「选了某一项」，焦点该跟着动作走，
-               别再还回打开菜单之前的位置 */
+               别再还回打开菜单之前的位置。事件也传下去 —— 主题那一项
+               要拿点击位置当圆形揭示的圆心 */
             close('select');
-            run();
+            run(e);
         });
         return button;
     }
@@ -314,9 +315,48 @@
         return null;
     }
 
-    function toggleTheme() {
+    /* 切换主题。优先走 theme.js 暴露的 window.AnnieTheme.toggle：
+       右键菜单点这一项时能把自己被点的位置传进去，圆形揭示从菜单处展开，
+       而不是从页面另一头的主题按钮长过来。
+       ⚠️ 菜单要先收起来再切：View Transition 的旧/新画面都在开切那一刻拍快照，
+       紧跟着 close('select') 的菜单当时还在淡出（opacity 0.14s、visibility 0.18s），
+       不等它走完就切，圆扫过去之后那张菜单还会被冻在画面上 420ms 才消失。
+       所以有 VT 时等 190ms（菜单彻底隐藏）再切；减弱动效 / 不支持时立即切。
+       内嵌页里的坐标属于 iframe 视口，和宿主页面对不上：不传 origin，
+       theme.js 退回用宿主页面里的主题按钮当圆心。 */
+    function toggleTheme(origin) {
         const button = themeToggleButton();
-        if (button) button.click();
+        if (!button) return;
+        const win = hostWindow() || window;
+        const api = win.AnnieTheme && typeof win.AnnieTheme.toggle === 'function' ? win.AnnieTheme : null;
+        const run = function () {
+            if (!api) {
+                button.click();
+                return;
+            }
+            let o = origin;
+            if (hostDocument()) {
+                /* 内嵌页里的右键发生在 iframe 视口里：换算成宿主视口坐标
+                   （iframe 高度=全文、自己不滚，frame.getBoundingClientRect 就是
+                   它在宿主视口里的位置）；拿不到就传 null，退回按钮 / 视口中心 */
+                try {
+                    const frameRect = window.frameElement && window.frameElement.getBoundingClientRect
+                        ? window.frameElement.getBoundingClientRect()
+                        : null;
+                    o = (o && frameRect) ? { x: frameRect.left + o.x, y: frameRect.top + o.y } : null;
+                } catch (error) {
+                    o = null;
+                }
+            }
+            api.toggle(o);
+        };
+        const animate = !!(win.document && typeof win.document.startViewTransition === 'function'
+            && win.matchMedia && !win.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        if (animate && menu) {
+            window.setTimeout(run, 190);
+        } else {
+            run();
+        }
     }
 
     /* 主题那一项在两个分支里都要用，文案和图标跟着当前主题走，
@@ -327,7 +367,17 @@
         return makeItem(
             isDark ? '切换到浅色模式' : '切换到深色模式',
             isDark ? 'ri-sun-line' : 'ri-moon-line',
-            toggleTheme
+            function (event) {
+                let origin = null;
+                if (event && (event.clientX || event.clientY)) {
+                    origin = { x: event.clientX, y: event.clientY };
+                } else if (event && event.currentTarget && event.currentTarget.getBoundingClientRect) {
+                    /* 键盘回车选中：没有鼠标坐标，圆心落在这一项的中心 */
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    origin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+                }
+                toggleTheme(origin);
+            }
         );
     }
 

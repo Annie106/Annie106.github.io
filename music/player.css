@@ -86,6 +86,14 @@
     animation: mpBackdropIn 0.24s ease both;
 }
 
+/* 深色下底板本身接近黑，原来那层暖灰 + 44% 几乎压不暗背景
+   （后面的歌曲列表仍然很清楚，视线容易散），加深到 62% 并略加模糊 */
+[data-theme="dark"] .mp-backdrop {
+    background: rgba(6, 7, 9, 0.62);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+}
+
 .mp-panel {
     --mp-fg: var(--color-text-primary);
     --mp-muted: var(--color-text-secondary);
@@ -1165,4 +1173,29 @@ html.mp-modal-open {
     .mp-play[data-loading="true"]::after {
         animation: none;
     }
+}
+
+/* ==================== 打开播放页：唱片共享元素过渡 ====================
+   music/ui.js 的 openPlayer() 在桌面端、支持 View Transitions 且未要求
+   减弱动效时启用（其余情况仍走上面的面板浮起动画）：
+   旧快照里是当前曲目在卡片 / 曲库行的圆封面，新快照里是面板的 .mp-art，
+   两者挂同一个 view-transition-name（mp-morph-art），位置和尺寸由浏览器
+   在两个快照之间插值 —— 唱片「飞」进面板。 */
+::view-transition-group(mp-morph-art) {
+    z-index: 2;
+    animation-duration: 0.46s;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* 旧、新唱片只做很快的交叉淡化，形体交给上面的 group 插值 */
+::view-transition-old(mp-morph-art),
+::view-transition-new(mp-morph-art) {
+    animation-duration: 0.2s;
+    animation-timing-function: ease-out;
+}
+
+/* 过渡期间面板和背板不播自己的浮起 / 淡入（快照已经接管入场）；
+   .is-morph 在关闭时摘掉，下次普通打开照常演浮起动画 */
+.mp-modal.is-morph .mp-backdrop,
+.mp-modal.is-morph .mp-panel {
+    animation: none;
 }
