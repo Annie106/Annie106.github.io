@@ -2813,6 +2813,14 @@
             color: inherit;
             position: relative;
         }
+        /* 触屏长按卡片会展开二级菜单（js/script.js）：长按期间别让浏览器开始
+           选字、弹链接预览或系统菜单。类只在触摸输入时挂（touch-hover.js），
+           桌面端照常可以划选卡片文字。 */
+        html.is-touch-input .post-card {
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
         .task {
             /* 卡片只做一层极淡的描边 + 几乎看不见的投影：
                视觉主体交给标题和摘要，容器本身尽量「消失」。 */
@@ -8662,23 +8670,65 @@
             }
         }
 
-        /* 主题切换（View Transitions）。
-           js/theme.js 支持且未要求减弱动效时用 startViewTransition 切换主题：
-           截一张旧画面、切出 data-theme 再截一张新画面；新主题那层
-           （::view-transition-new(root)）从切换按钮的位置以圆形展开盖住旧画面。
-           这里关掉浏览器默认的交叉淡化（默认会两层同时半透明、发灰），
-           旧层压在下、新层在上，clip-path 动画由 theme.js 用 WAAPI 驱动。
-           ⚠️ 选择器必须带 html.theme-vt（theme.js 在动画期间挂上）：
-           不限定的话，播放页唱片 morph 的整页交叉淡化也会被一并关掉。
-           不支持 View Transitions 的浏览器不走这套，直接切主题。 */
-        html.theme-vt::view-transition-old(root),
-        html.theme-vt::view-transition-new(root) {
-            animation: none;
-            mix-blend-mode: normal;
+        /* 主题切换：View Transitions 圆形揭示（js/theme.js 驱动）。
+           性能版实现：不再动 clip-path（每帧重光栅整屏、长动画必掉帧），
+           而是把旧 / 新快照拆成两个独立命名层（html 的 view-transition-name
+           在换色时从 annie-theme-out 切到 annie-theme-in，得到 old(out) 和
+           new(in) 两张互不相干的快照），全程只做 transform 合成：
+             · old 层原位 1:1 不动垫在底下；
+             · new 组（group）裁成 2R×2R 的圆（overflow:hidden + 50% 圆角），
+               圆里放 1:1 的整屏新快照（image-pair 用负偏移摆回视口原点）；
+             · JS 给 group 做 scale(s)、给 image-pair 做 scale(1/s)（s 从
+               ~6px 小圆长到 1），两者合成恒为 1，内容不小缩放、位置不动，
+               只有圆形裁剪框从圆心向外长大。全是合成器 transform，不重绘。
+           ⚠️ 选择器必须带 html.theme-reveal（theme.js 在过渡期间挂上），
+           避免影响播放页唱片 morph 等其它 View Transition。
+           html.theme-switching 是换色那一刻到过渡结束挂上的：关掉各组件自身的
+           background / color 过渡，免得快照底下还在跑颜色过渡白费重绘；
+           只覆盖 transition-duration，不碰 delay。 */
+        html.theme-reveal::view-transition-group(annie-theme-out),
+        html.theme-reveal::view-transition-group(annie-theme-in),
+        html.theme-reveal::view-transition-image-pair(annie-theme-in),
+        html.theme-reveal::view-transition-old(annie-theme-out),
+        html.theme-reveal::view-transition-new(annie-theme-in) {
+            animation: none !important;
         }
-        html.theme-vt::view-transition-old(root) {
+        html.theme-reveal::view-transition-group(annie-theme-out) {
             z-index: 1;
+            transform: none !important;
         }
-        html.theme-vt::view-transition-new(root) {
+        html.theme-reveal::view-transition-old(annie-theme-out) {
+            z-index: 1;
+            opacity: 1 !important;
+            mix-blend-mode: normal !important;
+        }
+        html.theme-reveal::view-transition-group(annie-theme-in) {
             z-index: 2;
+            left: calc(var(--theme-cx) - var(--theme-r));
+            top: calc(var(--theme-cy) - var(--theme-r));
+            width: calc(var(--theme-r) * 2);
+            height: calc(var(--theme-r) * 2);
+            transform-origin: 50% 50%;
+            transform: scale(0);
+            overflow: hidden;
+            border-radius: 50%;
+        }
+        html.theme-reveal::view-transition-image-pair(annie-theme-in) {
+            position: absolute !important;
+            left: calc(var(--theme-r) - var(--theme-cx)) !important;
+            top: calc(var(--theme-r) - var(--theme-cy)) !important;
+            width: var(--theme-vw) !important;
+            height: var(--theme-vh) !important;
+            transform-origin: var(--theme-cx) var(--theme-cy) !important;
+            overflow: visible !important;
+            isolation: isolate;
+        }
+        html.theme-reveal::view-transition-new(annie-theme-in) {
+            opacity: 1 !important;
+            mix-blend-mode: normal !important;
+        }
+        html.theme-switching *,
+        html.theme-switching *::before,
+        html.theme-switching *::after {
+            transition-duration: 0s !important;
         }

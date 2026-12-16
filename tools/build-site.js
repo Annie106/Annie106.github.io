@@ -245,7 +245,7 @@ const CTX_STUB = `<script>
             if (window.__annieCtxReady || Date.now() > giveUpAt) return;
             var target = e.target;
             if (!target || !target.closest) return;
-            if (target.closest('input, textarea, select, video, audio, [contenteditable]:not([contenteditable="false"])')) return;
+            if (target.closest('select, video, audio')) return;
             e.preventDefault();
             window.__annieCtxPending = { x: e.clientX, y: e.clientY, target: target, at: Date.now() };
         }, true);

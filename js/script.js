@@ -821,6 +821,9 @@
                     toastCleanupTimer = setTimeout(() => { toast.hidden = true; }, TOAST_EXIT_MS);
                 }, TOAST_DURATION);
             }
+            /* 音乐模块（music/ui.js）切播放模式时也弹这条轻提示。
+               它比 script.js 先加载、拿不到 IIFE 里的 showToast，所以挂到 window 上。 */
+            window.AnnieToast = showToast;
 
             // 把链接写入剪贴板。优先 Clipboard API，失败则退回 execCommand。
             // 两者都不行时返回 false，由调用方用页面提示告诉用户手动复制，
@@ -6638,6 +6641,132 @@
                     window.scrollTo({ top: 0, behavior: 'instant' });
                 }
             });
+
+            /* ---------------- 触屏长按卡片 → 展开这张卡片的二级菜单 ----------------
+               手机上三点按钮很小，长按整张卡片更顺手（和长按图标弹菜单的习惯一致）。
+               只在触摸输入上生效：桌面右键走 js/context-menu.js。
+               判定：按住 500ms 且手指没挪动（超过 12px 视为在滚动，立刻作废），
+               不接管 .options / .post-menu（按钮和菜单自己的地盘），也不拦
+               touchmove —— 从卡片上起手滚动必须照常能滚。
+               触发后要压住两件浏览器补的动作：
+                 · 随后补发的 click —— 不拦会顺手打开文章（iOS 长按可能不发 click，
+                   所以标记同时在下一次 pointerdown 清掉，不能一直挂着误吞菜单点击）；
+                 · contextmenu —— Android 长按会弹系统菜单，这里用 window 捕获阶段
+                   赶在 context-menu.js 前面接走（那边在 document 捕获阶段）。
+               长按期间浏览器还可能开始选字 / 链接预览，靠 css 的
+               html.is-touch-input .post-card 关掉 callout 和 user-select。 */
+            const CARD_LONG_PRESS_MS = 500;
+            const CARD_LONG_PRESS_SLOP = 12;
+            let cardPressTimer = null;
+            let cardPressCard = null;
+            let cardPressX = 0;
+            let cardPressY = 0;
+            let cardPressPointerId = null;
+            let suppressCardClickCard = null;
+            let suppressCardClickTimer = null;
+
+            function cancelCardLongPress() {
+                if (cardPressTimer) {
+                    window.clearTimeout(cardPressTimer);
+                    cardPressTimer = null;
+                }
+                cardPressCard = null;
+                cardPressPointerId = null;
+            }
+
+            function clearSuppressCardClick() {
+                if (suppressCardClickTimer) {
+                    window.clearTimeout(suppressCardClickTimer);
+                    suppressCardClickTimer = null;
+                }
+                suppressCardClickCard = null;
+            }
+
+            function armSuppressCardClick(card) {
+                clearSuppressCardClick();
+                suppressCardClickCard = card;
+                suppressCardClickTimer = window.setTimeout(function () {
+                    suppressCardClickCard = null;
+                    suppressCardClickTimer = null;
+                }, 800);
+            }
+
+            function triggerCardLongPress(card) {
+                if (!card || !card.isConnected) return;
+                if (!card.querySelector('.post-menu')) return;
+                cancelCardLongPress();
+                card.classList.remove('is-pressed');
+                openPostMenu(card);
+                armSuppressCardClick(card);
+            }
+
+            document.addEventListener('pointerdown', function(e) {
+                /* 新的按下动作一律先作废上一次长按留下的「吞一次 click」标记 */
+                clearSuppressCardClick();
+                if (e.pointerType !== 'touch' || e.isPrimary === false) return;
+                cancelCardLongPress();
+                const target = e.target instanceof Element ? e.target : null;
+                const card = target && target.closest('.post-card');
+                if (!card || !card.querySelector('.post-menu')) return;
+                if (target.closest('.options, .post-menu')) return;
+                cardPressCard = card;
+                cardPressPointerId = e.pointerId;
+                cardPressX = e.clientX;
+                cardPressY = e.clientY;
+                cardPressTimer = window.setTimeout(function () {
+                    cardPressTimer = null;
+                    const pressed = cardPressCard;
+                    cardPressCard = null;
+                    cardPressPointerId = null;
+                    triggerCardLongPress(pressed);
+                }, CARD_LONG_PRESS_MS);
+            }, { capture: true, passive: true });
+
+            document.addEventListener('pointermove', function(e) {
+                if (!cardPressTimer || e.pointerId !== cardPressPointerId) return;
+                const dx = e.clientX - cardPressX;
+                const dy = e.clientY - cardPressY;
+                if (dx * dx + dy * dy > CARD_LONG_PRESS_SLOP * CARD_LONG_PRESS_SLOP) cancelCardLongPress();
+            }, { capture: true, passive: true });
+
+            ['pointerup', 'pointercancel'].forEach(function(type) {
+                document.addEventListener(type, function(e) {
+                    if (e.pointerId !== cardPressPointerId) return;
+                    cancelCardLongPress();
+                }, { capture: true, passive: true });
+            });
+
+            window.addEventListener('scroll', function() {
+                if (cardPressTimer) cancelCardLongPress();
+            }, { passive: true });
+
+            document.addEventListener('click', function(e) {
+                const card = suppressCardClickCard;
+                if (!card) return;
+                clearSuppressCardClick();
+                const target = e.target instanceof Element ? e.target : null;
+                if (target && target.closest('.post-card') === card) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                }
+            }, true);
+
+            /* 触屏长按卡片触发的 contextmenu：压在 window 捕获阶段，抢在
+               context-menu.js（document 捕获）前面，避免平板这类「报告有精确指针」
+               的触屏设备同时弹出站内右键菜单。鼠标右键不经过这里
+               （touch-hover.js 在鼠标按下时已摘掉 is-touch-input）。 */
+            window.addEventListener('contextmenu', function(e) {
+                if (!document.documentElement.classList.contains('is-touch-input')) return;
+                const target = e.target instanceof Element ? e.target : null;
+                const card = target && target.closest('.post-card');
+                if (!card) return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (target.closest('.post-menu')) return;
+                if (card.querySelector('.post-menu') && !card.classList.contains('menu-open')) {
+                    triggerCardLongPress(card);
+                }
+            }, true);
 
             /* 点、滚都收菜单 —— 和播放列表的 dismissOpenPanels 一个思路：
                点用 pointerdown（捕获阶段），手指 / 鼠标一按下就收，不等抬手；

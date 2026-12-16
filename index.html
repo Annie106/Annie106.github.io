@@ -23,9 +23,10 @@
             document.addEventListener('contextmenu', function (e) {
                 if (window.__annieCtxReady || Date.now() > giveUpAt) return;
                 var target = e.target;
-                /* 表单 / 可编辑区照样交给浏览器（和 SKIP_SELECTOR 同一批） */
+                /* 下拉框 / 媒体控件照样交给浏览器（和 SKIP_SELECTOR 同一批）；
+                   输入框、文本域可编辑区也接管，等脚本到了补开编辑菜单 */
                 if (!target || !target.closest) return;
-                if (target.closest('input, textarea, select, video, audio, [contenteditable]:not([contenteditable="false"])')) return;
+                if (target.closest('select, video, audio')) return;
                 e.preventDefault();
                 window.__annieCtxPending = { x: e.clientX, y: e.clientY, target: target, at: Date.now() };
             }, true);
@@ -812,7 +813,7 @@
             </section>
 
             <!-- 版本号：从页脚挪到这里，收在关于页右下角 -->
-            <p class="about-version">版本 0.4.29.035</p>
+            <p class="about-version">版本 0.4.30.005</p>
         </div>
 
         <!-- ==================== 文章详情视图 ==================== -->

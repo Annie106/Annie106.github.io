@@ -9,12 +9,18 @@
    弹出一块纯亮（或纯黑）的面板，和整站的灰阶对不上。
 
    什么时候放行给浏览器 —— 别让「接管右键」变成「什么都右键不了」：
-     · 输入框 / 可编辑区域   —— 剪切、粘贴、拼写检查都在原生菜单里
-     · 按住 Shift            —— 紧急逃生口（和不少站点、IDE 的习惯一致）
+     · 下拉框 / 媒体控件   —— 选项列表、播放控制是浏览器原生的
+     · 按住 Shift            —— 紧急逃生口（和不少站点、IDE 的习惯一致），
+                               输入框里要拼写检查 / 系统菜单也走这里
      · 触屏设备              —— 长按菜单里还有「选择文字 / 分享」，换掉更差
      · 播放器 / 搜索面板 / 提示条这类浮层内部 —— 层级和焦点都是它们自己的
 
+   可输入区域（input / textarea / contenteditable）也接管：给「剪切 / 复制 /
+   粘贴 / 全选」这一组和原生对等的编辑动作（见 buildEditableMenu）。
+   以前这里整体放行给浏览器，反馈页的输入框右键会弹出和整站两套的原生面板。
+
    内容按右键点到的位置变：
+     · 可输入区域 → 剪切 / 复制 / 粘贴 / 全选
      · 选中了文字 → 复制选中文字 / 复制本页链接
      · 文章卡片   → 打开文章 / 在新标签页打开 / 复制文章链接
      · 歌单一行   → 播放这首 / 复制歌名
@@ -36,14 +42,14 @@
     const MARGIN = 8;   // 菜单离视口边缘的最小距离
     const GAP = 2;      // 光标到菜单左上角的距离（贴太紧会像粘在指针上）
 
-    /* 这些地方右键交给浏览器。表单和可编辑区域原样放行；
-       搜索面板也放行 —— 它本来就是模态的，而且「站内搜索」这一项
-       点下去只会把它自己关掉，摆在这里等于自相矛盾。
+    /* 这些地方右键交给浏览器。下拉框和媒体控件原样放行；
+       输入框 / 文本域 / contenteditable **不**在这里 —— 它们有自己的编辑菜单，
+       见下面的 buildEditableMenu。搜索面板也放行 —— 它本来就是模态的，
+       而且「站内搜索」这一项点下去只会把它自己关掉，摆在这里等于自相矛盾。
        播放页（#mpModal）和歌单**不**在这里：它们有自己的一套菜单，
        见 buildMenu 里的 player / .mt-row 分支。 */
     const SKIP_SELECTOR = [
-        'input', 'textarea', 'select', 'video', 'audio',
-        '[contenteditable]:not([contenteditable="false"])',
+        'select', 'video', 'audio',
         '.search-overlay', '#siteToast', '.leave-confirm', '.ctx-viewer',
     ].join(', ');
 
@@ -110,6 +116,285 @@
     function hasSelection() {
         const selection = window.getSelection();
         return !!(selection && !selection.isCollapsed && String(selection).trim());
+    }
+
+    /* ---------------- 可输入区域：接管编辑动作 ----------------
+       输入框 / 文本域 / contenteditable 不再整体放行给浏览器原生菜单：
+       原生面板的字体、圆角、配色跟站点无关，深色下还会弹出一块纯亮。
+       这里给一组对等的编辑动作（剪切 / 复制 / 粘贴 / 全选）。
+       ⚠️ open() 会把焦点挪到菜单上（Esc / 方向键要能接管），所以打开那一刻
+       先把字段和选区记成快照，动作执行前再还原 —— 不然「粘贴」会落错位置、
+       「全选」也针对不到输入框。 */
+    const EDITABLE_SELECTOR = [
+        'textarea',
+        /* 单行文本类 input；勾选框 / 单选 / 滑块 / 按钮这些不算可输入 */
+        'input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])' +
+            ':not([type="submit"]):not([type="button"]):not([type="reset"])' +
+            ':not([type="image"]):not([type="file"]):not([type="range"]):not([type="color"])',
+        '[contenteditable]:not([contenteditable="false"])',
+    ].join(', ');
+
+    function snapshotEditable(field) {
+        const canEdit = field.readOnly !== true;
+        if (field.isContentEditable) {
+            const selection = window.getSelection();
+            let range = null;
+            if (selection && selection.rangeCount && !selection.isCollapsed
+                && field.contains(selection.getRangeAt(0).commonAncestorContainer)) {
+                range = selection.getRangeAt(0).cloneRange();
+            }
+            const text = field.textContent || '';
+            return {
+                field: field,
+                canEdit: canEdit,
+                known: true,
+                range: range,
+                hasSelection: !!range,
+                selectedText: range ? String(range) : '',
+                hasContent: text.length > 0,
+            };
+        }
+        const value = field.value == null ? '' : String(field.value);
+        let start = null;
+        let end = null;
+        try {
+            start = field.selectionStart;
+            end = field.selectionEnd;
+        } catch (e) {}
+        if (typeof start === 'number' && typeof end === 'number') {
+            return {
+                field: field,
+                canEdit: canEdit,
+                known: true,
+                start: start,
+                end: end,
+                hasSelection: end > start,
+                selectedText: value.slice(start, end),
+                hasContent: value.length > 0,
+            };
+        }
+        /* email / number 这类 input 不开放 selectionStart（取到 null），
+           读不出选了什么：按「框里有内容」决定给不给项，动作交给 execCommand */
+        return {
+            field: field,
+            canEdit: canEdit,
+            known: false,
+            hasSelection: value.length > 0,
+            selectedText: '',
+            hasContent: value.length > 0,
+        };
+    }
+
+    function notify(message, isError) {
+        if (typeof window.AnnieToast === 'function') {
+            window.AnnieToast(message, !!isError);
+        }
+    }
+
+    /* 把焦点和选区还给字段（菜单点完就收起了，焦点不能留在已经 inert 的菜单里） */
+    function focusEditable(snap) {
+        const field = snap.field;
+        if (!field || !field.isConnected) return false;
+        try {
+            field.focus({ preventScroll: true });
+        } catch (e) {
+            field.focus();
+        }
+        if (field.isContentEditable) {
+            if (snap.range) {
+                const selection = window.getSelection();
+                if (selection) {
+                    selection.removeAllRanges();
+                    selection.addRange(snap.range);
+                }
+            }
+            return true;
+        }
+        if (snap.known) {
+            try {
+                field.setSelectionRange(snap.start, snap.end);
+            } catch (e) {}
+        }
+        return true;
+    }
+
+    function copyEditable(snap) {
+        if (snap.known) {
+            if (!snap.hasSelection) return;
+            const text = snap.selectedText;
+            focusEditable(snap);
+            copyText(text, '已复制选中文字');
+            return;
+        }
+        if (!focusEditable(snap)) return;
+        let ok = false;
+        try {
+            ok = document.execCommand('copy');
+        } catch (e) {}
+        if (ok) {
+            notify('已复制选中文字');
+        } else if (snap.field.value) {
+            /* 选没选中、选了什么读不出来（email 输入框）：干脆复制整个字段 */
+            copyText(snap.field.value, '已复制输入框内容');
+        }
+    }
+
+    function removeEditableSelection(snap) {
+        const field = snap.field;
+        if (field.isContentEditable) {
+            try {
+                document.execCommand('delete');
+            } catch (e) {}
+            const selection = window.getSelection();
+            snap.range = selection && selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+            return;
+        }
+        let ok = false;
+        try {
+            ok = document.execCommand('insertText', false, '');
+        } catch (e) {}
+        if (!ok) {
+            try {
+                field.setRangeText('', snap.start, snap.end, 'end');
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+            } catch (e) {}
+        }
+        snap.end = snap.start;
+    }
+
+    function cutEditable(snap) {
+        if (!snap.known) {
+            if (!focusEditable(snap)) return;
+            let ok = false;
+            try {
+                ok = document.execCommand('cut');
+            } catch (e) {}
+            if (ok) notify('已剪切选中文字');
+            return;
+        }
+        if (!snap.hasSelection) return;
+        const text = snap.selectedText;
+        const remove = function () {
+            focusEditable(snap);
+            removeEditableSelection(snap);
+        };
+        /* 先确认剪贴板写进去了再删，写失败时不能把用户输入的文字弄丢 */
+        if (navigator.clipboard && window.isSecureContext
+            && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(text).then(function () {
+                notify('已剪切选中文字');
+                remove();
+            }, function () {
+                notify('剪贴板写入失败，未剪切', true);
+            });
+            return;
+        }
+        if (typeof window.copyToClipboard === 'function') {
+            window.copyToClipboard(text, '已剪切选中文字');
+        }
+        remove();
+    }
+
+    function insertEditableText(snap, text) {
+        const field = snap.field;
+        if (!field || !field.isConnected) return;
+        if (!focusEditable(snap)) return;
+        let inserted = false;
+        try {
+            inserted = document.execCommand('insertText', false, text);
+        } catch (e) {}
+        if (inserted) {
+            if (field.isContentEditable) {
+                const selection = window.getSelection();
+                if (selection && selection.rangeCount) snap.range = selection.getRangeAt(0).cloneRange();
+            } else if (snap.known) {
+                try {
+                    snap.start = field.selectionStart;
+                    snap.end = field.selectionEnd;
+                } catch (e) {}
+            }
+            return;
+        }
+        /* 个别环境 execCommand 被拦：支持 setRangeText 的输入框手动兜一层 */
+        if (!field.isContentEditable && snap.known) {
+            try {
+                field.setRangeText(text, snap.start, snap.end, 'end');
+                snap.start = field.selectionStart;
+                snap.end = field.selectionEnd;
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+            } catch (e) {}
+        }
+    }
+
+    function pasteEditable(snap) {
+        const clipboard = navigator.clipboard;
+        if (!clipboard || typeof clipboard.readText !== 'function') {
+            notify('当前环境无法读取剪贴板', true);
+            return;
+        }
+        /* readText 必须在这一次点击的用户手势里同步发起 */
+        clipboard.readText().then(function (text) {
+            if (!text) return;
+            insertEditableText(snap, text);
+        }, function () {
+            notify('无法读取剪贴板', true);
+        });
+    }
+
+    function selectAllEditable(snap) {
+        const field = snap.field;
+        if (!field || !field.isConnected) return;
+        try {
+            field.focus({ preventScroll: true });
+        } catch (e) {
+            field.focus();
+        }
+        if (field.isContentEditable) {
+            try {
+                const range = document.createRange();
+                range.selectNodeContents(field);
+                const selection = window.getSelection();
+                if (selection) {
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                    snap.range = range.cloneRange();
+                }
+            } catch (e) {}
+            return;
+        }
+        if (snap.known) {
+            try {
+                field.select();
+                return;
+            } catch (e) {}
+        }
+        try {
+            document.execCommand('selectAll');
+        } catch (e) {}
+    }
+
+    function buildEditableMenu(frag, snap) {
+        if (snap.hasSelection && snap.canEdit) {
+            frag.appendChild(makeItem('剪切', 'ri-scissors-cut-line', function () {
+                cutEditable(snap);
+            }));
+        }
+        if (snap.hasSelection) {
+            frag.appendChild(makeItem('复制', 'ri-file-copy-line', function () {
+                copyEditable(snap);
+            }));
+        }
+        if (snap.canEdit) {
+            frag.appendChild(makeItem('粘贴', 'ri-clipboard-line', function () {
+                pasteEditable(snap);
+            }));
+        }
+        if (snap.hasContent) {
+            frag.appendChild(makeItem('全选', 'ri-text', function () {
+                selectAllEditable(snap);
+            }));
+        }
+        return frag;
     }
 
     /* ---------------- 菜单项 ---------------- */
@@ -318,45 +603,35 @@
     /* 切换主题。优先走 theme.js 暴露的 window.AnnieTheme.toggle：
        右键菜单点这一项时能把自己被点的位置传进去，圆形揭示从菜单处展开，
        而不是从页面另一头的主题按钮长过来。
-       ⚠️ 菜单要先收起来再切：View Transition 的旧/新画面都在开切那一刻拍快照，
-       紧跟着 close('select') 的菜单当时还在淡出（opacity 0.14s、visibility 0.18s），
-       不等它走完就切，圆扫过去之后那张菜单还会被冻在画面上 420ms 才消失。
-       所以有 VT 时等 190ms（菜单彻底隐藏）再切；减弱动效 / 不支持时立即切。
-       内嵌页里的坐标属于 iframe 视口，和宿主页面对不上：不传 origin，
-       theme.js 退回用宿主页面里的主题按钮当圆心。 */
+       这里立即切，不用再等菜单淡出：主题切换现在是 View Transitions 快照
+       圆形揭示（js/theme.js），不是纯色遮罩盖屏；菜单淡出和主题过渡互不干扰
+       （旧快照里菜单照常收，新快照里已消失）。
+       内嵌页里的坐标属于 iframe 视口，和宿主页面对不上：会换算成宿主坐标，
+       拿不到就不传 origin，theme.js 退回用宿主页面里的主题按钮当圆心。 */
     function toggleTheme(origin) {
         const button = themeToggleButton();
         if (!button) return;
         const win = hostWindow() || window;
         const api = win.AnnieTheme && typeof win.AnnieTheme.toggle === 'function' ? win.AnnieTheme : null;
-        const run = function () {
-            if (!api) {
-                button.click();
-                return;
-            }
-            let o = origin;
-            if (hostDocument()) {
-                /* 内嵌页里的右键发生在 iframe 视口里：换算成宿主视口坐标
-                   （iframe 高度=全文、自己不滚，frame.getBoundingClientRect 就是
-                   它在宿主视口里的位置）；拿不到就传 null，退回按钮 / 视口中心 */
-                try {
-                    const frameRect = window.frameElement && window.frameElement.getBoundingClientRect
-                        ? window.frameElement.getBoundingClientRect()
-                        : null;
-                    o = (o && frameRect) ? { x: frameRect.left + o.x, y: frameRect.top + o.y } : null;
-                } catch (error) {
-                    o = null;
-                }
-            }
-            api.toggle(o);
-        };
-        const animate = !!(win.document && typeof win.document.startViewTransition === 'function'
-            && win.matchMedia && !win.matchMedia('(prefers-reduced-motion: reduce)').matches);
-        if (animate && menu) {
-            window.setTimeout(run, 190);
-        } else {
-            run();
+        if (!api) {
+            button.click();
+            return;
         }
+        let o = origin;
+        if (hostDocument()) {
+            /* 内嵌页里的右键发生在 iframe 视口里：换算成宿主视口坐标
+               （iframe 高度=全文、自己不滚，frame.getBoundingClientRect 就是
+               它在宿主视口里的位置）；拿不到就传 null，退回按钮 / 视口中心 */
+            try {
+                const frameRect = window.frameElement && window.frameElement.getBoundingClientRect
+                    ? window.frameElement.getBoundingClientRect()
+                    : null;
+                o = (o && frameRect) ? { x: frameRect.left + o.x, y: frameRect.top + o.y } : null;
+            } catch (error) {
+                o = null;
+            }
+        }
+        api.toggle(o);
     }
 
     /* 主题那一项在两个分支里都要用，文案和图标跟着当前主题走，
@@ -504,10 +779,19 @@
     function buildMenu(target) {
         const frag = document.createDocumentFragment();
 
+        /* 可输入区域（反馈页的反馈内容 / 联系方式 / 补充说明…）：
+           先给编辑菜单，不走下面的页面 / 选中文字分支。
+           禁用状态的输入框点不了也选不了，交给通用菜单。 */
+        const editable = target.closest(EDITABLE_SELECTOR);
+        if (editable && !editable.disabled) {
+            buildEditableMenu(frag, snapshotEditable(editable));
+            if (frag.childNodes.length) return frag;
+        }
+
         /* 选中了文字：最常见的是想把这段话复制走。这里给一项「复制选中文字」，
            而不是把右键让给浏览器 —— 交接做成「选字就弹原生菜单」的话，
-           用户会以为右键坏了（同一块页面两种菜单）。输入框里的选择另说，
-           那边原样放行。 */
+           用户会以为右键坏了（同一块页面两种菜单）。输入框里的选择走上面
+           的可输入区域分支，不会落到这里。 */
         if (hasSelection()) {
             /* 选中的内容在打开这一刻就抄下来：焦点一会儿会被挪到菜单上，
                有的浏览器会顺手把选区收掉，等点菜单项时再读就成空字符串了 */

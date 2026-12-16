@@ -336,7 +336,17 @@
     function cycleMode() {
         ensureEngine().then(function (instance) {
             instance.cycleMode();
+            /* emit('mode') 是同步的：这里读到的已经是切换后的模式 */
+            notifyMode(instance.getState().mode);
         }).catch(function () {});
+    }
+
+    /* 切换播放模式后的轻提示：复用全站顶部轻提示（.site-toast，定义在 script.js，
+       以 window.AnnieToast 暴露），文案和按钮 aria-label 用同一份 MODE_TEXT。 */
+    function notifyMode(mode) {
+        var text = MODE_TEXT[mode];
+        if (!text || typeof window.AnnieToast !== 'function') return;
+        window.AnnieToast('已切换为' + text);
     }
 
     function seekRatio(ratio) {
@@ -1741,9 +1751,11 @@
        应该先收起浮层，而不是把人直接带出站点（和搜索面板同一套约定）。 */
     var playerHistoryActive = false;
     var playerQueueOpen = false;
-    var queueScrollRaf = 0;         // 歌单展开/收起时跟着高度走的滚动，见 followQueueScroll
-    var queueAnim = null;           // 正在跑的高度动画（连点时要掐掉）
-    var queueToken = 0;             // 每次开关自增，作废上一轮动画的收尾回调
+    var queueAnims = [];            // 播放列表抽屉开关的 WAAPI 动画（连点时要掐掉）
+    var queueCloseTimer = 0;        // 收起动画结束后落 hidden 的定时器
+    var queueBlurTimer = 0;         // 抽屉动画结束后恢复背板模糊的定时器
+    var fsAnims = [];               // 网页全屏展开 / 收拢的 WAAPI 动画（连点时要掐掉）
+    var fsSettleTimer = 0;          // 退出全屏动画收尾后恢复背板模糊的定时器
     var playerStyleReady = false;
     var playerStylePending = null;
     var playerCoverUrl = '';
@@ -1813,35 +1825,6 @@
         return playerStylePending;
     }
 
-    /* 一段高度过渡（播放列表展开用）。先把终值写进行内样式，动画只负责「演一遍」：
-       动画被取消 / 标签页在后台 / 减弱动效，任何一种情况下版面都要落到终态。 */
-    function tweenHeight(node, from, to, duration, done, easing) {
-        var settled = false;
-        var timer = 0;
-        function finish() {
-            if (settled) return;
-            settled = true;
-            if (timer) window.clearTimeout(timer);
-            node.classList.remove('is-animating');
-            if (done) done();
-        }
-
-        node.style.height = to + 'px';
-        if (!node.animate || prefersReducedMotion()) {
-            finish();
-            return null;
-        }
-
-        node.classList.add('is-animating');
-        var anim = node.animate(
-            [{ height: from + 'px' }, { height: to + 'px' }],
-            { duration: duration, easing: easing || 'cubic-bezier(0.22, 0.61, 0.36, 1)' }
-        );
-        anim.onfinish = finish;
-        timer = window.setTimeout(finish, duration + 150);
-        return anim;
-    }
-
     function buildPlayer() {
         if (modal || !TRACKS.length) return;
 
@@ -1874,7 +1857,19 @@
             '        <div class="mp-lyric" role="region" aria-label="歌词"></div>',
             '      </div>',
             '    </div>',
-            '    <div class="mp-queue" id="mpQueue" hidden>',
+            '  </div>',
+            /* 播放列表：独立一层覆盖在面板之上（不进滚动流，不挤唱片 / 歌词）。
+               桌面是贴右侧边的抽屉，窄屏是面板内底部抽起来的抽屉，版面全在 player.css。 */
+            '  <div class="mp-queue" id="mpQueue" hidden>',
+            '    <div class="mp-queue-scrim" data-mp="queue" aria-hidden="true"></div>',
+            '    <div class="mp-queue-sheet" role="dialog" aria-modal="true" aria-labelledby="mpQueueTitle" tabindex="-1">',
+            '      <div class="mp-queue-head">',
+            '        <div class="mp-queue-heading">',
+            '          <h3 class="mp-queue-title" id="mpQueueTitle">播放列表</h3>',
+            '          <span class="mp-queue-count">共 ' + TRACKS.length + ' 首</span>',
+            '        </div>',
+            '        <button class="mp-panel-close mp-queue-close" type="button" data-mp="queue" aria-label="收起播放列表" title="收起播放列表">' + ICONS.close + '</button>',
+            '      </div>',
             '      <ul class="music-tracklist mp-queue-list"></ul>',
             '    </div>',
             '  </div>',
@@ -1917,7 +1912,9 @@
 
         player = {
             panel: layer.querySelector('.mp-panel'),
+            head: layer.querySelector('.mp-panel-head'),
             body: layer.querySelector('.mp-panel-body'),
+            barwrap: layer.querySelector('.mp-barwrap'),
             close: layer.querySelector('.mp-panel-close'),
             art: layer.querySelector('.mp-art'),
             artImg: layer.querySelector('.mp-art-img'),
@@ -1932,8 +1929,10 @@
             toggle: layer.querySelector('.mp-play'),
             mode: layer.querySelector('.mp-mode'),
             fullscreenBtn: layer.querySelector('[data-mp="fullscreen"]'),
-            queueBtn: layer.querySelector('[data-mp="queue"]'),
+            queueBtn: layer.querySelector('.mp-queue-btn'),
             queue: layer.querySelector('.mp-queue'),
+            queueSheet: layer.querySelector('.mp-queue-sheet'),
+            queueScrim: layer.querySelector('.mp-queue-scrim'),
             rows: layer.querySelector('.mp-queue-list'),
             volBtn: layer.querySelector('.mp-vol-btn'),
             volBar: layer.querySelector('.mp-vol'),
@@ -2005,11 +2004,10 @@
         /* 内容区能不能继续往下滚：控件条上沿那层淡出靠它开关 */
         player.body.addEventListener('scroll', syncBodyFade, { passive: true });
 
-        /* 转屏 / 改窗口大小之后钉住的像素高度会过时，重算一次 */
+        /* 转屏 / 改窗口大小之后：歌词区高度变了，焦点高度上的那句可能换了，
+           重新认一次（播放列表抽屉是覆盖层，不参与内容区高度计算） */
         window.addEventListener('resize', function () {
             if (!playerOpen) return;
-            if (playerQueueOpen) pinBodyHeight(true);
-            /* 歌词区高度变了，焦点高度上的那句可能换了：重新认一次 */
             if (lyric.detached) {
                 window.requestAnimationFrame(function () {
                     if (playerOpen && lyric.detached) paintLyricRef(nearestLyricIndex());
@@ -2022,8 +2020,9 @@
     /* ---------------- 播放页 · 网页全屏 ----------------
        注意「网页全屏」不是 requestFullscreen：不要真去请求浏览器整屏全屏
        （那会把地址栏 / 标签栏一起赶走），只是让播放页铺满**当前网页视口**。
-       所以这里只做一件事 —— 在 .mp-modal 上挂 / 摘 .is-fullscreen，
-       版面全在 player.css 里按这条 class 写。 */
+       版面只认 .is-fullscreen 这条 class（见 player.css），由 toggleFullscreen
+       挂 / 摘；切换瞬间在这里用 FLIP（WAAPI）演一段面板从卡片矩形展开成整屏
+       （收拢时反向）的动画，背板同时淡出 / 淡入。减弱动效或没有 WAAPI 就直接切。 */
     function syncFullscreenButton() {
         if (!player || !player.fullscreenBtn) return;
         var on = !!(modal && modal.classList.contains('is-fullscreen'));
@@ -2033,25 +2032,133 @@
         player.fullscreenBtn.setAttribute('title', on ? '退出网页全屏' : '网页全屏');
     }
 
-    /* 面板尺寸变了：重算「内容区能不能继续滚」和歌单的钉高 */
+    /* 面板尺寸变了：重算「内容区能不能继续滚」（播放列表是覆盖层，不用管） */
     function relayoutAfterFullscreen() {
         if (!playerOpen) return;
         syncBodyFade();
-        if (playerQueueOpen) pinBodyHeight(true);
         /* 歌词区高了矮了，末尾留白和「正在唱的那句」的位置都要跟着走 */
         syncLyricTail();
         if (!lyric.detached && lyric.active >= 0) centerLyric(lyric.active);
     }
 
-    function enterFullscreen() {
-        if (!modal || modal.classList.contains('is-fullscreen')) return;
-        modal.classList.add('is-fullscreen');
-        syncFullscreenButton();
-        relayoutAfterFullscreen();
+    function cancelFsAnim() {
+        if (fsSettleTimer) {
+            window.clearTimeout(fsSettleTimer);
+            fsSettleTimer = 0;
+        }
+        if (modal) modal.classList.remove('is-fs-switching');
+        fsAnims.forEach(function (anim) {
+            try { anim.cancel(); } catch (error) {}
+        });
+        fsAnims = [];
     }
 
-    function exitFullscreen() {
+    function readRadius(panel) {
+        var styles = window.getComputedStyle(panel);
+        return {
+            tl: styles.borderTopLeftRadius,
+            tr: styles.borderTopRightRadius,
+            bl: styles.borderBottomLeftRadius,
+            br: styles.borderBottomRightRadius
+        };
+    }
+
+    function applyFullscreen(on) {
+        if (!modal || modal.classList.contains('is-fullscreen') === on) return;
+        var panel = player && player.panel;
+        var animatable = !!panel && typeof panel.animate === 'function' && !prefersReducedMotion();
+
+        /* 位置要在掐旧动画之前量：连点两下时它带着上一段动画的 transform，
+           直接读 layout 位置会让第二段从错误的地方起跳 */
+        var before = animatable ? panel.getBoundingClientRect() : null;
+        var beforeRadius = animatable ? readRadius(panel) : null;
+        cancelFsAnim();
+        /* 进过全屏（或切过一次）就别再让入场动画复活：见 player.css 的 .has-opened */
+        modal.classList.add('has-opened');
+        /* 退出动画期间先别恢复背板模糊（模糊静态到位不卡，叠在动画上会掉帧） */
+        if (!on && animatable) modal.classList.add('is-fs-switching');
+
+        modal.classList.toggle('is-fullscreen', on);
+        syncFullscreenButton();
+        relayoutAfterFullscreen();
+
+        if (!animatable) return;
+
+        var after = panel.getBoundingClientRect();
+        var afterRadius = readRadius(panel);
+        var dx = before.left - after.left;
+        var dy = before.top - after.top;
+        var sx = before.width / after.width;
+        var sy = before.height / after.height;
+
+        /* FLIP：把终态版面先摆成「旧矩形」的样子，再放回原位。
+           只动 transform + 圆角，都是合成层的事，不改宽高就不会每帧重排。 */
+        fsAnims.push(panel.animate([
+            {
+                transformOrigin: '0 0',
+                transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(' + sx + ', ' + sy + ')',
+                borderTopLeftRadius: beforeRadius.tl,
+                borderTopRightRadius: beforeRadius.tr,
+                borderBottomLeftRadius: beforeRadius.bl,
+                borderBottomRightRadius: beforeRadius.br
+            },
+            {
+                transformOrigin: '0 0',
+                transform: 'none',
+                borderTopLeftRadius: afterRadius.tl,
+                borderTopRightRadius: afterRadius.tr,
+                borderBottomLeftRadius: afterRadius.bl,
+                borderBottomRightRadius: afterRadius.br
+            }
+        ], { duration: on ? 440 : 360, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }));
+
+        if (!on) {
+            /* 面板收拢的那段长度 + 一点余量，再把背板模糊静态补回来 */
+            fsSettleTimer = window.setTimeout(function () {
+                fsSettleTimer = 0;
+                if (modal && !modal.classList.contains('is-fullscreen')) {
+                    modal.classList.remove('is-fs-switching');
+                }
+            }, 400);
+        }
+
+        /* 全屏的新排版直接缩在旧卡片框里会挤：内容稍晚一点淡入，
+           等面板展开到七八成时正好清晰；收拢时同样从略淡回到清晰 */
+        [player.body, modal.querySelector('.mp-barwrap')].forEach(function (node) {
+            if (!node || typeof node.animate !== 'function') return;
+            fsAnims.push(node.animate(
+                on ? [{ opacity: 0.3 }, { opacity: 1 }] : [{ opacity: 0.72 }, { opacity: 1 }],
+                {
+                    duration: on ? 300 : 220,
+                    delay: on ? 70 : 0,
+                    easing: 'ease-out',
+                    fill: 'backwards'
+                }
+            ));
+        });
+
+        /* 背板淡出 / 淡入：不然背景会从「压暗模糊」一瞬间切成清晰页面 */
+        var backdrop = modal.querySelector('.mp-backdrop');
+        if (backdrop && typeof backdrop.animate === 'function') {
+            fsAnims.push(backdrop.animate(
+                on ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 1 }],
+                { duration: 300, easing: 'ease-out' }
+            ));
+        }
+    }
+
+    function enterFullscreen() {
+        applyFullscreen(true);
+    }
+
+    /* immediate = 关播放页时只把状态复位，不演收回卡片的动画（closePlayer 传 true） */
+    function exitFullscreen(immediate) {
         if (!modal || !modal.classList.contains('is-fullscreen')) return;
+        if (!immediate) {
+            applyFullscreen(false);
+            return;
+        }
+        cancelFsAnim();
         modal.classList.remove('is-fullscreen');
         syncFullscreenButton();
         relayoutAfterFullscreen();
@@ -2076,7 +2183,9 @@
     function onPlayerKeydown(event) {
         if (event.key === 'Escape') {
             event.preventDefault();
+            /* 全屏时 Esc 先退全屏，再按才关播放页（和浏览器全屏的直觉一致） */
             if (playerQueueOpen) toggleQueue(false);
+            else if (modal && modal.classList.contains('is-fullscreen')) exitFullscreen();
             else requestClosePlayer();
             return;
         }
@@ -2084,20 +2193,22 @@
 
         var nodes = modal.querySelectorAll('button, [href], [tabindex]:not([tabindex="-1"])');
         var items = Array.prototype.filter.call(nodes, function (node) {
-            return !node.disabled && node.offsetParent !== null;
+            /* 播放列表抽屉开着时，抽屉背后的面板三块是 inert 的：
+               Tab 只能在抽屉里循环，别把焦点送进看不见的地方 */
+            return !node.disabled && node.offsetParent !== null && !node.closest('[inert]');
         });
         if (!items.length) return;
         var first = items[0];
         var last = items[items.length - 1];
         var active = document.activeElement;
 
-        /* 焦点在面板自己身上（刚打开）或已经跑到浮层外面时，先把它扳回来 */
+        /* 焦点在面板 / 抽屉自己身上（刚打开）或已经跑到浮层外面时，先把它扳回来 */
         if (!modal.contains(active)) {
             event.preventDefault();
             first.focus();
             return;
         }
-        if (active === player.panel) {
+        if (active === player.panel || (playerQueueOpen && active === player.queueSheet)) {
             event.preventDefault();
             if (event.shiftKey) last.focus();
             else first.focus();
@@ -2240,6 +2351,9 @@
                     closeTimer = null;
                 }
                 modal.classList.remove('is-closing');
+                /* 入场动画每轮打开只演第一次：挂过 .has-opened 的话先摘掉，
+                   等这一轮入场演完（下面的 520ms 定时器）再挂回去 */
+                modal.classList.remove('has-opened');
                 modal.hidden = false;
                 modal.inert = false;
                 /* 浮层真要显示了才压历史，别让「样式加载失败」留一条空记录 */
@@ -2271,6 +2385,9 @@
                    等动画结束再摆一次（用户这期间动了歌词就不打扰） */
                 window.setTimeout(function () {
                     if (!playerOpen) return;
+                    /* 入场（含窄屏 0.46s 的升起）已经演完：摘掉入场动画，
+                       之后全屏 / 卡片之间切换不会再触发它重播 */
+                    modal.classList.add('has-opened');
                     /* 歌单封面同样是延后挂的（buildRows 的 deferCover）：
                        等入场动画演完再取图，动画里就不夹着十几张图的解码 */
                     loadDeferredCovers(player.rows);
@@ -2336,13 +2453,22 @@
         if (!playerOpen) return;
         playerOpen = false;
         /* 网页全屏跟着播放页一起收：留着的话下次打开直接铺满，
-           跟第一次打开的样子不一致 */
-        exitFullscreen();
+           跟第一次打开的样子不一致；这里不演动画，直接复位 */
+        cancelFsAnim();
+        exitFullscreen(true);
         /* 收起就作废回中计时：离开播放器不该把歌词滚回中间，
            下次打开再重新数 */
         cancelLyricReturn();
         stopLyricScroll();
+        /* 播放列表抽屉跟着播放页一起收：正在收（playerQueueOpen 已是 false）
+           也要把定时器 / 动画掐掉并隐藏，否则下次打开可能撞上上一轮的收尾 */
+        cancelQueueAnim();
         toggleQueue(false, true);
+        if (player && player.queue) {
+            player.queue.hidden = true;
+            player.queue.inert = true;
+        }
+        setQueueBackgroundInert(false);
 
         if (!modal) {
             syncDock();
@@ -2379,158 +2505,42 @@
         syncDock();
     }
 
-    /* 播放列表：在面板里就地展开（列表项样式学 movie.html 的选片条）。
-       immediate = true 时不做动画（关浮窗时顺带关掉）。 */
-    function toggleQueue(force, immediate) {
+    /* ---------------- 播放列表 · 抽屉 ----------------
+       独立覆盖在面板之上的一层（不挤正文、不参与滚动流）：
+         · 桌面（>640）：贴面板右边的侧栏，左边留一块压暗的背板（scrim），
+           点它 / 右上角 X / Esc 都能收起
+         · 窄屏（≤640）：从面板底边升起来的底部抽屉（上圆角、最高约七成高）
+       抽屉是模态的：打开时把面板头 / 内容区 / 走带栏标 inert，Tab 只在抽屉里循环；
+       焦点给抽屉本体（tabindex=-1），收起时还回那颗「播放列表」按钮。
+       进出动画走 WAAPI（滑入 340ms，收起 220ms），减弱动效 / 没 WAAPI 直接切；
+       连点 / 中途反向时从当前视觉位置接着演，不从头重播。 */
+    function queueAnimates() {
+        return typeof Element !== 'undefined'
+            && typeof Element.prototype.animate === 'function'
+            && !prefersReducedMotion();
+    }
+
+    function cancelQueueAnim() {
+        if (queueCloseTimer) {
+            window.clearTimeout(queueCloseTimer);
+            queueCloseTimer = 0;
+        }
+        if (queueBlurTimer) {
+            window.clearTimeout(queueBlurTimer);
+            queueBlurTimer = 0;
+        }
+        if (modal) modal.classList.remove('is-queue-animating');
+        queueAnims.forEach(function (anim) {
+            try { anim.cancel(); } catch (error) {}
+        });
+        queueAnims = [];
+    }
+
+    function setQueueBackgroundInert(on) {
         if (!player) return;
-        var open = typeof force === 'boolean' ? force : !playerQueueOpen;
-        if (open === playerQueueOpen) return;
-        playerQueueOpen = open;
-        stopQueueScroll();
-        /* 连点两下时上一轮的高度动画还在跑：先掐掉，再作废它的收尾回调。
-           不作废的话，上一轮的 done 会把刚展开的 hidden 又设回去 ——
-           按钮显示「已展开」而列表是空的，之后连 aria-expanded 都纠正不回来。 */
-        if (queueAnim) {
-            queueAnim.cancel();
-            queueAnim = null;
-        }
-        var token = ++queueToken;
-
-        player.queueBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-        player.queue.inert = !open;
-
-        if (open) {
-            player.queue.classList.remove('is-closing');
-            pinBodyHeight(true);
-            player.queue.hidden = false;
-            player.queue.style.height = 'auto';
-            var full = player.queue.offsetHeight;
-            var body = player.body;
-            var zero = body ? body.scrollTop : 0;
-            var fit = body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0;
-            centerQueueRow();
-            queueAnim = tweenHeight(player.queue, 0, full, 300, function () {
-                if (token !== queueToken) return;
-                player.queue.style.height = '';
-                /* ⚠️ 滚动必须等展开动画走完再算：动画途中量到的高度只有一半，
-                   滚不到底，300ms 一过歌单就停在视野外，看着像点了没反应。 */
-                revealQueue();
-                syncBodyFade();
-            });
-            followQueueScroll(fit, zero, full, 300);
-            return;
-        }
-
-        if (immediate || prefersReducedMotion()) {
-            player.queue.hidden = true;
-            player.queue.style.height = '';
-            pinBodyHeight(false);
-            syncBodyFade();
-            return;
-        }
-
-        var height = player.queue.offsetHeight;
-        var body = player.body;
-        var fit = body ? body.scrollTop : 0;
-        /* 终点 = 歌单拿掉之后的滚动上限。临时 hidden 一下再放回来量，
-           同一个任务里完成，不会闪；按 scrollTop 硬减高度算会漏掉上边距。
-           ⚠️ 这一隐会让内容瞬间变短、scrollTop 被浏览器夹到 0，
-           量完必须还回去，否则收起的第一帧画面就跳了。 */
-        var zero = 0;
-        if (body) {
-            player.queue.hidden = true;
-            zero = Math.max(0, body.scrollHeight - body.clientHeight);
-            player.queue.hidden = false;
-            body.scrollTop = fit;
-        }
-        queueAnim = tweenHeight(player.queue, height, 0, 220, function () {
-            if (token !== queueToken) return;
-            player.queue.hidden = true;
-            player.queue.style.height = '';
-            pinBodyHeight(false);
-            syncBodyFade();
-        }, 'cubic-bezier(0.4, 0, 0.9, 1)');
-        followQueueScroll(fit, zero, height, 220);
-    }
-
-    function stopQueueScroll() {
-        if (!queueScrollRaf) return;
-        window.cancelAnimationFrame(queueScrollRaf);
-        queueScrollRaf = 0;
-    }
-
-    /* 让内容区的滚动跟着歌单的高度一起走。
-       ⚠️ 只做高度动画是不够的：歌单接在钉死了高度的 .mp-body 下面，
-       展开的那 300ms 它整块都在可视区之外（屏幕上什么都没动），动画一结束
-       revealQueue 才一次跳到位 —— 看着就是「没有过渡动画」。
-       进度取真实渲染高度而不是时间：WAAPI 的缓动和时间进度不是一回事，
-       按时间插值会让歌单下沿在动画中途漏到可视区外。
-       atFull / atZero 是歌单撑满 / 收到底时 scrollTop 该在的位置，
-       展开和收起只是这两个值换个方向，共用一套插值。 */
-    function followQueueScroll(atFull, atZero, total, duration) {
-        var body = player.body;
-        if (!body || !total || Math.abs(atFull - atZero) < 1) return;
-        var start = window.performance.now();
-        function step() {
-            var ratio = Math.max(0, Math.min(1, player.queue.getBoundingClientRect().height / total));
-            body.scrollTop = atZero + (atFull - atZero) * ratio;
-            queueScrollRaf = window.performance.now() - start < duration + 20
-                ? window.requestAnimationFrame(step)
-                : 0;
-        }
-        queueScrollRaf = window.requestAnimationFrame(step);
-    }
-
-    /* 歌单展开时把「唱片 + 歌词」这一块钉在「歌单没开时」的高度：
-       它原样不动，多出来的高度交给 .mp-panel-body 这一个滚动区去滚。
-       不钉的话 flex 会把两块一起压扁 —— 歌词有 min-height 撑着不缩，
-       .mp-info 就被顶穿，歌词和它自己的滚动条直接画在歌单上面。
-       只在窄屏做：宽屏 .mp-panel-body 不是 flex，本来就不会压扁。 */
-    function pinBodyHeight(on) {
-        var block = player && player.panel && player.panel.querySelector('.mp-body');
-        if (!block) return;
-        var narrow = window.matchMedia && window.matchMedia('(max-width: 720px)').matches;
-        if (!on || !narrow) {
-            block.style.height = '';
-            block.style.flex = '';
-            /* 歌词区弹回原高：末尾留白和「正在唱的那句」都跟着重算 */
-            syncLyricTail();
-            return;
-        }
-        var body = player.body;
-        var styles = window.getComputedStyle(body);
-        var avail = body.clientHeight
-            - (parseFloat(styles.paddingTop) || 0)
-            - (parseFloat(styles.paddingBottom) || 0);
-        if (avail <= 0) return;
-        /* 先松回原样再量：内容本身比可用高度还高时（很矮的屏幕 + 出错提示），
-           钉成可用高度照样会溢出去压歌单，所以取两者的大值 */
-        block.style.height = '';
-        block.style.flex = '';
-        var pinned = Math.max(avail, block.scrollHeight);
-        block.style.flex = '0 0 auto';
-        block.style.height = pinned + 'px';
-
-        /* 歌词区被压矮了：焦点高度上的那句可能换了，重新认一次
-           （下一帧，等这一轮布局落定） */
-        if (lyric.detached) {
-            window.requestAnimationFrame(function () {
-                if (playerOpen && lyric.detached) paintLyricRef(nearestLyricIndex());
-            });
-        }
-        syncLyricTail();
-    }
-
-    /* 歌单在面板底部展开，小屏上很可能落在可视区之外：
-       把面板内容滚到能看见它为止（只滚面板自己，别动文档）。 */
-    function revealQueue() {
-        var body = player.body;
-        if (!body || !player.queue) return;
-        var bodyRect = body.getBoundingClientRect();
-        var queueRect = player.queue.getBoundingClientRect();
-        if (queueRect.bottom > bodyRect.bottom) {
-            body.scrollTop += queueRect.bottom - bodyRect.bottom + 12;
-        }
+        [player.head, player.body, player.barwrap].forEach(function (node) {
+            if (node) node.inert = !!on;
+        });
     }
 
     /* 打开歌单时把当前这首挪进视野（5 首之后才看得出来）。
@@ -2544,6 +2554,99 @@
         var rowRect = row.getBoundingClientRect();
         if (rowRect.top < listRect.top || rowRect.bottom > listRect.bottom) {
             list.scrollTop += rowRect.top - listRect.top - (list.clientHeight - rowRect.height) / 2;
+        }
+    }
+
+    /* immediate = true 时不做动画、不动焦点（关播放页时顺带收起）。 */
+    function toggleQueue(force, immediate) {
+        if (!player || !player.queue || !player.queueSheet) return;
+        var open = typeof force === 'boolean' ? force : !playerQueueOpen;
+        if (open === playerQueueOpen) return;
+
+        var sheet = player.queueSheet;
+        var scrim = player.queueScrim;
+        var narrow = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
+        var outTransform = narrow ? 'translateY(100%)' : 'translateX(100%)';
+        var animate = !immediate && queueAnimates();
+
+        /* 中途反向：先记下正在演的那一帧的位置 / 透明度，接着它继续演，
+           别先跳回起点或终点再重播（连点两下最明显） */
+        var fromTransform = null;
+        var fromOpacity = null;
+        if (animate && !player.queue.hidden) {
+            var sheetStyle = window.getComputedStyle(sheet);
+            if (sheetStyle.transform && sheetStyle.transform !== 'none') fromTransform = sheetStyle.transform;
+            if (scrim) {
+                var opacity = parseFloat(window.getComputedStyle(scrim).opacity);
+                if (isFinite(opacity)) fromOpacity = opacity;
+            }
+        }
+
+        cancelQueueAnim();
+        playerQueueOpen = open;
+        player.queueBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        /* 动画期间摘掉背板模糊（见 player.css 的 .is-queue-animating），收尾再补回 */
+        if (animate && modal) modal.classList.add('is-queue-animating');
+
+        if (open) {
+            player.queue.hidden = false;
+            player.queue.inert = false;
+            setQueueBackgroundInert(true);
+            centerQueueRow();
+            if (animate) {
+                queueAnims.push(sheet.animate(
+                    [{ transform: fromTransform || outTransform }, { transform: 'none' }],
+                    { duration: 340, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+                ));
+                if (scrim) {
+                    queueAnims.push(scrim.animate(
+                        [{ opacity: fromOpacity == null ? 0 : fromOpacity }, { opacity: 1 }],
+                        { duration: fromOpacity == null ? 240 : 180, easing: 'ease-out' }
+                    ));
+                }
+                queueBlurTimer = window.setTimeout(function () {
+                    queueBlurTimer = 0;
+                    if (modal) modal.classList.remove('is-queue-animating');
+                }, 380);
+            }
+            /* 焦点给抽屉本体，不给第一颗按钮：鼠标点开时不会在关闭键外顶一圈 focus-visible */
+            try { sheet.focus({ preventScroll: true }); } catch (error) {}
+            return;
+        }
+
+        /* 收起：先不可交互，别让键盘 / 点击落进正在离场的抽屉 */
+        player.queue.inert = true;
+        setQueueBackgroundInert(false);
+        if (!animate) {
+            player.queue.hidden = true;
+            if (!immediate && player.queueBtn) {
+                try { player.queueBtn.focus({ preventScroll: true }); } catch (error) {}
+            }
+            return;
+        }
+        queueAnims.push(sheet.animate(
+            [{ transform: fromTransform || 'none' }, { transform: outTransform }],
+            { duration: 220, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' }
+        ));
+        if (scrim) {
+            queueAnims.push(scrim.animate(
+                [{ opacity: fromOpacity == null ? 1 : fromOpacity }, { opacity: 0 }],
+                { duration: 180, easing: 'ease-in' }
+            ));
+        }
+        queueCloseTimer = window.setTimeout(function () {
+            queueCloseTimer = 0;
+            if (playerQueueOpen) return;
+            player.queue.hidden = true;
+            if (modal) modal.classList.remove('is-queue-animating');
+            /* 收掉 fill:forwards 的动画，下次打开时元素回到干净基准态 */
+            queueAnims.forEach(function (anim) {
+                try { anim.cancel(); } catch (error) {}
+            });
+            queueAnims = [];
+        }, 240);
+        if (player.queueBtn) {
+            try { player.queueBtn.focus({ preventScroll: true }); } catch (error) {}
         }
     }
 
