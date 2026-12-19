@@ -154,6 +154,35 @@
     function homeActive() { return home.classList.contains('active-view'); }
     function saveData() { return !!(navigator.connection && navigator.connection.saveData); }
 
+    /* 移动端天气摘要卡：挂载前先放一个占位骨架，等真实卡片 mount 时再替换。
+       桌面侧栏是固定定位、不占文档流，不需要占位；这里只服务 ≤720px 的首页。
+       占位样式内联注入（首屏同步、零额外请求），不写进 index.html 也不进
+       desktop-cards.css（那两份资源要等 load 后才下载，占位就失去意义了）。 */
+    let weatherPlaceholder = null;
+    function ensureWeatherPlaceholder() {
+        if (weatherPlaceholder || ready || !mobileMedia.matches || !homeActive() || saveData()) return;
+        const host = home.querySelector('.section-header');
+        if (!host) return;
+        const ph = document.createElement('div');
+        ph.className = 'weather-placeholder';
+        ph.setAttribute('aria-hidden', 'true');
+        ph.innerHTML = ''
+            + '<span class="wp-icon"></span>'
+            + '<span class="wp-readings"><span class="wp-line wp-line--big"></span><span class="wp-line wp-line--small"></span></span>'
+            + '<span class="wp-arrow"></span>';
+        home.insertBefore(ph, host);
+        weatherPlaceholder = ph;
+    }
+    function releaseWeatherPlaceholder() {
+        /* 同步移除：真实卡片自带 dr-card-in 淡入动画，视觉过渡由它承接。
+           不做 opacity 淡出——占位淡出期间仍占文档流、和已插入的真实卡片
+           高度叠加，正文会被顶下去再弹回来，反而更跳。 */
+        if (!weatherPlaceholder) return;
+        const el = weatherPlaceholder;
+        weatherPlaceholder = null;
+        if (el.parentNode) el.parentNode.removeChild(el);
+    }
+
     function loadCards() {
         if (loading) return loading;
         loading = new Promise(function (resolve, reject) {
@@ -203,8 +232,9 @@
             if (ready || !api || typeof api.mount !== 'function') return;
             try { api.mount(); } catch (error) { loading = null; return; }
             ready = true;
+            releaseWeatherPlaceholder();
             if (watch) { watch.disconnect(); watch = null; }
-        }).catch(function () { /* 旁栏信息加载失败就安静不显示，不影响正文 */ });
+        }).catch(function () { /* 旁栏信息加载失败就安静不显示，不影响正文 */ releaseWeatherPlaceholder(); });
     }
 
     function scheduleWhenIdle() {
@@ -236,4 +266,45 @@
         window.addEventListener('load', release, { once: true });
         gateTimer = window.setTimeout(release, 1600);
     }
+
+    /* 占位骨架的样式：内联注入，首屏同步生效。色值跟站内 home-skeleton 扫光
+       同一套（浅底淡灰 + 白光，深底低亮度白），只做移动端（≤720px）一档。
+       高度贴近真实天气摘要卡（72px 内容 + 上下内边距 + 底边距），
+       替换时正文几乎不跳。 */
+    const phStyle = document.createElement('style');
+    phStyle.setAttribute('data-weather-placeholder-style', '');
+    phStyle.textContent = ''
+        + '.weather-placeholder{display:none;position:relative;overflow:hidden;'
+        + 'align-items:center;gap:12px;min-height:72px;margin:0 0 16px;'
+        + 'padding:9px 12px;border:1px solid rgba(17,17,17,.07);'
+        + 'border-radius:16px;background:var(--color-bg);'
+        + 'box-shadow:0 1px 2px rgba(15,23,42,.03),0 10px 24px -16px rgba(15,23,42,.10);'
+        + 'animation:wpIn .34s cubic-bezier(.22,1,.36,1) backwards}'
+        + '[data-theme="dark"] .weather-placeholder{border-color:rgba(255,255,255,.08);'
+        + 'box-shadow:0 1px 2px rgba(0,0,0,.35),0 12px 28px -18px rgba(0,0,0,.55)}'
+        + '@media (max-width:720px){.weather-placeholder{display:flex}}'
+        + '.weather-placeholder .wp-icon{flex:none;width:38px;height:38px;border-radius:50%;'
+        + 'background:rgba(17,17,17,.09)}'
+        + '[data-theme="dark"] .weather-placeholder .wp-icon{background:rgba(255,255,255,.075)}'
+        + '.weather-placeholder .wp-readings{display:flex;flex-direction:column;gap:8px;flex:1 1 auto}'
+        + '.weather-placeholder .wp-line{display:block;border-radius:5px;background:rgba(17,17,17,.09)}'
+        + '[data-theme="dark"] .weather-placeholder .wp-line{background:rgba(255,255,255,.075)}'
+        + '.weather-placeholder .wp-line--big{width:64px;height:24px}'
+        + '.weather-placeholder .wp-line--small{width:46px;height:11px}'
+        + '.weather-placeholder .wp-arrow{flex:none;width:28px;height:28px;border-radius:50%;'
+        + 'background:rgba(17,17,17,.07)}'
+        + '[data-theme="dark"] .weather-placeholder .wp-arrow{background:rgba(255,255,255,.05)}'
+        + '.weather-placeholder::after{content:"";position:absolute;top:0;bottom:0;left:0;width:100%;'
+        + 'background:linear-gradient(100deg,transparent 36%,rgba(255,255,255,.95) 50%,transparent 64%);'
+        + 'transform:translate3d(-100%,0,0);animation:wpSweep 2.1s cubic-bezier(.45,.05,.55,.95) infinite;'
+        + 'pointer-events:none;will-change:transform}'
+        + '[data-theme="dark"] .weather-placeholder::after{'
+        + 'background:linear-gradient(100deg,transparent 36%,rgba(255,255,255,.09) 50%,transparent 64%)}'
+        + '@keyframes wpSweep{0%{transform:translate3d(-100%,0,0)}60%,100%{transform:translate3d(100%,0,0)}}'
+        + '@keyframes wpIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}'
+        + '@media (prefers-reduced-motion:reduce){.weather-placeholder::after{animation:none}.weather-placeholder{animation:none}}';
+    document.head.appendChild(phStyle);
+
+    /* 脚本执行到这里 DOM 已就绪：移动端首页先占位，真实卡片挂载后再淡出替换 */
+    if (mobileMedia.matches && homeActive()) ensureWeatherPlaceholder();
 })();

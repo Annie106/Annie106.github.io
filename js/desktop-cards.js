@@ -947,11 +947,11 @@
             +       '<span class="dr-skeleton dr-sk-cond"></span>'
             +   '</div>'
             + '</div>'
-            + '<div class="dr-weather-facts" aria-hidden="true">' + fact + fact + fact + fact + '</div>'
-            + '<div class="dr-weather-foot" aria-hidden="true">'
+            + '<div class="dr-weather-facts-wrap"><div class="dr-weather-facts" aria-hidden="true">' + fact + fact + fact + fact + '</div></div>'
+            + '<div class="dr-weather-foot-wrap"><div class="dr-weather-foot" aria-hidden="true">'
             +   '<span class="dr-skeleton dr-sk-foot"></span>'
             +   '<span class="dr-skeleton dr-sk-src"></span>'
-            + '</div>';
+            + '</div></div>';
     }
 
     function successWeatherHtml(data, ts) {
@@ -968,15 +968,19 @@
             +       '<p class="dr-weather-cond">' + esc(meta.label) + '</p>'
             +   '</div>'
             + '</div>'
-            + '<div class="dr-weather-facts">'
-            +   '<div><span>体感</span><strong>' + tempText(data.feels) + '</strong></div>'
-            +   '<div><span>湿度</span><strong>' + Math.round(data.humidity) + '%</strong></div>'
-            +   '<div><span>风力</span><strong>' + esc(windText(data.wind, data.windDir)) + '</strong></div>'
-            +   '<div><span>今日</span><strong>' + tempText(data.low) + ' ~ ' + tempText(data.high) + '</strong></div>'
+            + '<div class="dr-weather-facts-wrap">'
+            +   '<div class="dr-weather-facts">'
+            +     '<div><span>体感</span><strong>' + tempText(data.feels) + '</strong></div>'
+            +     '<div><span>湿度</span><strong>' + Math.round(data.humidity) + '%</strong></div>'
+            +     '<div><span>风力</span><strong>' + esc(windText(data.wind, data.windDir)) + '</strong></div>'
+            +     '<div><span>今日</span><strong>' + tempText(data.low) + ' ~ ' + tempText(data.high) + '</strong></div>'
+            +   '</div>'
             + '</div>'
-            + '<div class="dr-weather-foot">'
-            +   '<span class="dr-weather-updated">' + esc(time) + ' 更新</span>'
-            +   '<span class="dr-weather-src">Open-Meteo</span>'
+            + '<div class="dr-weather-foot-wrap">'
+            +   '<div class="dr-weather-foot">'
+            +     '<span class="dr-weather-updated">' + esc(time) + ' 更新</span>'
+            +     '<span class="dr-weather-src">Open-Meteo</span>'
+            +   '</div>'
             + '</div>';
     }
 
