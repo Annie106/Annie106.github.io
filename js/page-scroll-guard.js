@@ -17,10 +17,11 @@
  * 由 index.html 引一行，文章页从 index.html 的产物里继承。
  * 类名和 CSS 那 4 处锁滚动的类一一对应，改了要一起改。
  *
- * 文件末尾还兼一个很小的「桌面端两侧信息卡」加载门卫：
- * 首屏 load（或最迟 1.6 秒兜底）+ 宽屏精确指针 + 首页 active-view + 空闲时，
- * 才插入 css/desktop-cards.css 与 js/desktop-cards.js。业务代码全在那两个独立资源里；
- * 不往 script.js / index.html 写任何东西。断点 1500×640 与桌面信息卡样式里的媒体查询保持一致。 */
+ * 文件末尾还兼一个很小的「首页信息卡」加载门卫：
+ * 首屏 load（或最迟 1.6 秒兜底）+ 首页 active-view + 空闲时，宽屏精确指针加载
+ * 桌面两侧卡，≤720px 加载手机天气摘要卡；其余窄屏不下载。业务代码全在
+ * css/desktop-cards.css 与 js/desktop-cards.js，不往 script.js / index.html 写。
+ * 桌面断点 1500×740 与桌面信息卡样式里的媒体查询保持一致。 */
 (function () {
     'use strict';
 
@@ -112,13 +113,14 @@
     });
 })();
 
-/* ==================== 桌面端两侧信息卡：加载门卫 ====================
+/* ==================== 首页信息卡：加载门卫 ====================
    不把卡片写进 index.html，也不往已经很长的 script.js 里塞代码：
-   这里只做一件事 —— 等首屏 load（慢图最多等 1.6 秒）、宽屏精确指针、首页可见，
-   并且浏览器空闲时，才插入 css/desktop-cards.css 和 js/desktop-cards.js（先样式后脚本，
+   这里只做一件事 —— 等首屏 load（慢图最多等 1.6 秒）、首页可见，并且浏览器空闲时，
+   才插入 css/desktop-cards.css 和 js/desktop-cards.js（先样式后脚本，
    样式失败就连脚本也不请求，免得出现无样式的裸卡片）。
 
-   · 移动端 / 窄屏：matchMedia 不通过，两个资源一个字节都不下载；
+   · 宽屏精确指针：挂载桌面两侧卡；≤720px：挂载手机天气摘要卡；
+   · 721–1499px 的中间窄屏：两个资源一个字节都不下载；
    · 直接打开文章页：首页没激活，先只挂 MutationObserver，等回到首页再排空闲；
    · 省流量模式（Save-Data）：整块跳过；
    · 资源地址按本脚本自己的 src 推站点根，文章页 / 子路径 / file:// 都能用。 */
@@ -133,11 +135,14 @@
         const style = document.querySelector('link[data-desktop-cards-style]');
         return style ? style.href.replace(/css\/desktop-cards\.css(?:\?.*)?$/, '') : new URL('./', location.href).href;
     })();
-    const media = window.matchMedia
+    const desktopMedia = window.matchMedia
         ? window.matchMedia('(min-width: 1500px) and (min-height: 740px) and (hover: hover) and (pointer: fine)')
         : null;
+    const mobileMedia = window.matchMedia ? window.matchMedia('(max-width: 720px)') : null;
     const home = document.getElementById('view-home');
-    if (!media || !home) return;
+    if (!desktopMedia || !mobileMedia || !home) return;
+
+    function wanted() { return desktopMedia.matches || mobileMedia.matches; }
 
     let ready = false;       // 卡片已挂载
     let loading = null;      // 样式 + 脚本的加载 Promise
@@ -203,15 +208,17 @@
     }
 
     function scheduleWhenIdle() {
-        if (!loadDone || ready || idle || loading || !media.matches || !homeActive() || saveData()) return;
-        const run = function () { idle = 0; if (media.matches && homeActive()) ensureCards(); };
+        if (!loadDone || ready || idle || loading || !wanted() || !homeActive() || saveData()) return;
+        const run = function () { idle = 0; if (wanted() && homeActive()) ensureCards(); };
         idle = 'requestIdleCallback' in window
             ? window.requestIdleCallback(run, { timeout: 1800 })
             : window.setTimeout(run, 900);
     }
 
-    if (media.addEventListener) media.addEventListener('change', scheduleWhenIdle);
-    else if (media.addListener) media.addListener(scheduleWhenIdle);
+    if (desktopMedia.addEventListener) desktopMedia.addEventListener('change', scheduleWhenIdle);
+    else if (desktopMedia.addListener) desktopMedia.addListener(scheduleWhenIdle);
+    if (mobileMedia.addEventListener) mobileMedia.addEventListener('change', scheduleWhenIdle);
+    else if (mobileMedia.addListener) mobileMedia.addListener(scheduleWhenIdle);
     if (typeof MutationObserver === 'function') {
         watch = new MutationObserver(scheduleWhenIdle);
         watch.observe(home, { attributes: true, attributeFilter: ['class'] });

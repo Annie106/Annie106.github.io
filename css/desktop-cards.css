@@ -1,10 +1,10 @@
 /* ==================== 桌面端两侧信息卡（懒加载，仅宽屏） ====================
    由 js/page-scroll-guard.js 末尾的加载门卫在首屏 load（最迟 1.6s）后按需插入
    css/desktop-cards.css 与 js/desktop-cards.js，不写进 index.html，也不动 script.js：
-   移动端和窄屏一个字节都不会下载，首屏也没有阻塞请求。
-
-   只服务宽屏 + 精确指针 + 窗口够高（1500×740）的首页：固定定位在 1080 正文两侧，
-   不进文档流；切到文章 / 归档 / 音乐等视图时 html 去掉 .dr-home-visible 整块隐藏。
+   移动端和中间窄屏都没有阻塞请求；≤720px 首页只在文档流里显示天气摘要卡，
+   721–1499px 不下载资源。宽屏模式仍只服务精确指针 + 窗口够高（1500×740）的首页：
+   固定定位在 1080 正文两侧，不进文档流；切到文章 / 归档 / 音乐等视图时
+   html 去掉 .dr-home-visible 整块隐藏。
 
    宽度：贴合留白但封顶 280px（最小 178px），卡片贴着正文一侧、与正文保持 18px；
    窗口再宽也不无限放大。字号 / 内边距按容器宽度分两档：<250 紧凑、≥250 标准。
@@ -714,6 +714,485 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
     outline-offset: 2px;
 }
 
+/* ==================== 手机天气摘要卡（≤720px，正常文档流） ====================
+   复用上面的天气 DOM / 数据：body 用 display:contents 参与卡片网格，
+   默认只显示「图标 + 温度 + 天气 / 地点 / 展开键」，详情与位置面板在卡片内展开。 */
+.mobile-weather {
+    --dr-border: rgba(17, 17, 17, 0.07);
+    --dr-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 10px 24px -16px rgba(15, 23, 42, 0.10);
+    --dr-skeleton: rgba(17, 17, 17, 0.07);
+    display: none;
+}
+[data-theme="dark"] .mobile-weather {
+    --dr-border: rgba(255, 255, 255, 0.08);
+    --dr-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 28px -18px rgba(0, 0, 0, 0.55);
+    --dr-skeleton: rgba(255, 255, 255, 0.09);
+}
+
+@media (max-width: 720px) {
+    .mobile-weather {
+        position: relative;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 9px;
+        min-height: 72px;
+        margin: 0 0 16px;
+        padding: 9px 10px 9px 12px;
+        border: 1px solid var(--dr-border);
+        border-radius: calc(var(--radius-card) + 2px);
+        background: var(--color-bg);
+        box-shadow: var(--dr-shadow);
+        color: var(--color-text-primary);
+        animation: dr-card-in calc(var(--dur-3) + 0.12s) var(--ease-out) backwards;
+    }
+    .mobile-weather .dr-card-head,
+    .mobile-weather .dr-weather-body {
+        display: contents;
+    }
+
+    /* 第一行：天气主读数 / 地点 / 操作键 */
+    .mobile-weather .dr-weather-main {
+        grid-column: 1;
+        grid-row: 1;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+        min-height: 44px;
+        cursor: pointer;
+    }
+    .mobile-weather .dr-weather-icon {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 38px;
+        height: 38px;
+        color: var(--color-text-secondary);
+    }
+    .mobile-weather .dr-weather-icon svg {
+        display: block;
+        width: 38px;
+        height: 38px;
+        overflow: visible;
+    }
+    .mobile-weather .dr-wi-ink { stroke: var(--color-text-secondary); }
+    .mobile-weather .dr-wi-sun { stroke: var(--card-accent); }
+    .mobile-weather .dr-wi-fill-sun { fill: var(--card-accent); }
+    .mobile-weather .dr-weather-reading {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        min-width: 0;
+    }
+    .mobile-weather .dr-weather-temp {
+        display: flex;
+        align-items: baseline;
+        color: var(--color-text-primary);
+        font-size: 1.65rem;
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: -0.03em;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+    .mobile-weather .dr-weather-temp-unit {
+        margin-left: 2px;
+        color: var(--color-text-tertiary);
+        font-size: 0.64rem;
+        font-weight: 500;
+        letter-spacing: 0;
+    }
+    .mobile-weather .dr-weather-cond {
+        color: var(--color-text-secondary);
+        font-size: 0.75rem;
+        font-weight: 500;
+        line-height: 1.4;
+        white-space: nowrap;
+    }
+    .mobile-weather .dr-locate {
+        grid-column: 2;
+        grid-row: 1;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        min-height: 44px;
+        padding: 4px 2px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--color-text-secondary);
+        font: inherit;
+        font-size: 0.75rem;
+        font-weight: 500;
+        line-height: 1.4;
+        text-align: left;
+        cursor: pointer;
+    }
+    .mobile-weather .dr-locate > i:first-child {
+        flex: none;
+        color: var(--color-text-tertiary);
+        font-size: 0.95rem;
+        line-height: 1;
+    }
+    .mobile-weather .dr-place-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .mobile-weather .dr-locate-caret { display: none; }
+    .mobile-weather .dr-locate[aria-expanded="true"] { color: var(--color-text-primary); }
+    .mobile-weather .dr-locate:focus-visible,
+    .mobile-weather .dr-refresh:focus-visible,
+    .mobile-weather .dr-weather-toggle:focus-visible,
+    .mobile-weather .dr-loc-close:focus-visible,
+    .mobile-weather .dr-loc-action:focus-visible,
+    .mobile-weather .dr-loc-submit:focus-visible,
+    .mobile-weather .dr-loc-result:focus-visible,
+    .mobile-weather .dr-weather-retry:focus-visible {
+        outline: 2px solid var(--card-accent);
+        outline-offset: 2px;
+    }
+    .mobile-weather .dr-card-tools {
+        grid-column: 3;
+        grid-row: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 0;
+    }
+    .mobile-weather .dr-refresh,
+    .mobile-weather .dr-weather-toggle {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        margin: 0 -7px 0 0;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--color-text-tertiary);
+        cursor: pointer;
+    }
+    .mobile-weather .dr-refresh { display: none; }
+    .mobile-weather.is-expanded .dr-refresh { display: inline-flex; }
+    .mobile-weather .dr-refresh i,
+    .mobile-weather .dr-weather-toggle i {
+        font-size: 1.05rem;
+        line-height: 1;
+    }
+    .mobile-weather.is-expanded .dr-weather-toggle i { transform: rotate(180deg); }
+    .mobile-weather.is-loading .dr-refresh i { animation: dr-spin 0.9s linear infinite; }
+
+    /* 展开详情：只增加卡片自身高度，不覆盖或推挤其它视图 */
+    .mobile-weather .dr-weather-facts {
+        grid-column: 1 / -1;
+        grid-row: 3;
+        display: none;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px 14px;
+        margin-top: 4px;
+        padding: 12px 2px 0;
+        border-top: 1px solid var(--color-divider);
+    }
+    .mobile-weather.is-expanded .dr-weather-facts { display: grid; }
+    .mobile-weather .dr-weather-facts > div {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-width: 0;
+    }
+    .mobile-weather .dr-weather-facts span {
+        color: var(--color-text-tertiary);
+        font-size: 0.72rem;
+        line-height: 1.5;
+    }
+    .mobile-weather .dr-weather-facts strong {
+        color: var(--color-text-primary);
+        font-size: 0.78rem;
+        font-weight: 600;
+        line-height: 1.5;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+    .mobile-weather .dr-weather-foot {
+        grid-column: 1 / -1;
+        grid-row: 4;
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 10px;
+        color: var(--color-text-tertiary);
+        font-size: 0.67rem;
+        line-height: 1.5;
+        white-space: nowrap;
+    }
+    .mobile-weather.is-expanded .dr-weather-foot { display: flex; }
+    .mobile-weather.is-expanded .dr-weather-facts,
+    .mobile-weather.is-expanded .dr-weather-foot {
+        animation: dr-mobile-details-in var(--dur-3) var(--ease-out) backwards;
+    }
+    .mobile-weather.is-stale .dr-weather-src { display: none; }
+    .mobile-weather.is-stale .dr-weather-updated::after { content: " · 未刷新"; }
+    .mobile-weather.is-loading .dr-weather-updated { color: var(--color-text-secondary); }
+
+    /* 位置设置也在文档流内展开；输入框 16px，避免 iOS 聚焦自动放大 */
+    .mobile-weather .dr-loc-panel {
+        grid-column: 1 / -1;
+        grid-row: 5;
+        min-width: 0;
+        margin-top: 5px;
+        padding: 11px 2px 3px;
+        border-top: 1px solid var(--color-divider);
+        color: var(--color-text-primary);
+    }
+    .mobile-weather .dr-loc-panel[hidden] { display: none; }
+    .mobile-weather .dr-loc-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 4px;
+    }
+    .mobile-weather .dr-loc-head > span {
+        font-size: 0.8rem;
+        font-weight: 600;
+        line-height: 1.5;
+    }
+    .mobile-weather .dr-loc-close {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        margin: -10px -8px -10px 0;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--color-text-tertiary);
+        cursor: pointer;
+    }
+    .mobile-weather .dr-loc-current {
+        margin-bottom: 8px;
+        color: var(--color-text-tertiary);
+        font-size: 0.7rem;
+        line-height: 1.55;
+        overflow-wrap: anywhere;
+    }
+    .mobile-weather .dr-loc-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .mobile-weather .dr-loc-action {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+        min-height: 62px;
+        padding: 8px;
+        border: 1px solid var(--color-border);
+        border-radius: 10px;
+        background: var(--color-surface);
+        color: var(--color-text-primary);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+    .mobile-weather .dr-loc-action > i {
+        flex: none;
+        color: var(--card-accent);
+        font-size: 1rem;
+    }
+    .mobile-weather .dr-loc-action > span {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+    .mobile-weather .dr-loc-action strong {
+        font-size: 0.7rem;
+        font-weight: 600;
+        line-height: 1.45;
+    }
+    .mobile-weather .dr-loc-action small {
+        color: var(--color-text-tertiary);
+        font-size: 0.62rem;
+        line-height: 1.45;
+    }
+    .mobile-weather .dr-loc-form {
+        display: flex;
+        gap: 7px;
+        margin-top: 9px;
+    }
+    .mobile-weather .dr-loc-input {
+        flex: 1 1 auto;
+        min-width: 0;
+        width: 100%;
+        height: 42px;
+        padding: 0 10px;
+        border: 1px solid var(--color-border);
+        border-radius: 9px;
+        background: var(--color-bg);
+        color: var(--color-text-primary);
+        font: inherit;
+        font-size: 1rem;
+        line-height: 1.4;
+    }
+    .mobile-weather .dr-loc-input::placeholder {
+        color: var(--color-text-tertiary);
+        opacity: 1;
+    }
+    .mobile-weather .dr-loc-input:focus {
+        outline: 2px solid var(--card-accent);
+        outline-offset: 1px;
+    }
+    .mobile-weather .dr-loc-submit {
+        flex: none;
+        min-width: 58px;
+        height: 42px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 9px;
+        background: var(--color-accent);
+        color: var(--color-bg);
+        font: inherit;
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .mobile-weather .dr-loc-msg {
+        margin-top: 7px;
+        color: var(--color-text-tertiary);
+        font-size: 0.7rem;
+        line-height: 1.55;
+        overflow-wrap: anywhere;
+    }
+    .mobile-weather .dr-loc-msg:empty { display: none; }
+    .mobile-weather .dr-loc-results {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        max-height: 210px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+    }
+    .mobile-weather .dr-loc-results:not(:empty) { margin-top: 8px; }
+    .mobile-weather .dr-loc-result {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 1px;
+        width: 100%;
+        min-height: 48px;
+        padding: 7px 9px;
+        border: 1px solid transparent;
+        border-radius: 9px;
+        background: var(--color-surface);
+        color: var(--color-text-primary);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+    .mobile-weather .dr-loc-result strong {
+        font-size: 0.76rem;
+        font-weight: 600;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+    }
+    .mobile-weather .dr-loc-result span {
+        color: var(--color-text-tertiary);
+        font-size: 0.66rem;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+    }
+
+    /* 骨架与失败态 */
+    .mobile-weather .dr-skeleton {
+        display: block;
+        border-radius: 5px;
+        background: var(--dr-skeleton);
+        animation: dr-pulse 1.4s ease-in-out infinite;
+    }
+    .mobile-weather .dr-sk-icon {
+        flex: none;
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+    }
+    .mobile-weather .dr-sk-temp { width: 52px; height: 25px; }
+    .mobile-weather .dr-sk-cond { width: 38px; height: 10px; }
+    .mobile-weather .dr-sk-label { width: 26px; height: 9px; }
+    .mobile-weather .dr-sk-value { width: 60px; height: 12px; }
+    .mobile-weather .dr-sk-foot { width: 62px; height: 9px; }
+    .mobile-weather .dr-sk-src { width: 54px; height: 9px; }
+    .mobile-weather .dr-weather-error {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        padding-top: 7px;
+        border-top: 1px solid var(--color-divider);
+    }
+    .mobile-weather .dr-weather-error .dr-weather-icon,
+    .mobile-weather .dr-weather-error .dr-weather-icon svg {
+        width: 30px;
+        height: 30px;
+    }
+    .mobile-weather .dr-weather-error p {
+        flex: 1 1 auto;
+        min-width: 0;
+        color: var(--color-text-secondary);
+        font-size: 0.75rem;
+        line-height: 1.5;
+    }
+    .mobile-weather .dr-weather-retry {
+        flex: none;
+        min-height: 40px;
+        padding: 4px 11px;
+        border: 1px solid var(--color-border);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--color-text-secondary);
+        font: inherit;
+        font-size: 0.72rem;
+        cursor: pointer;
+    }
+    .mobile-weather .dr-sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+    }
+}
+
+@media (max-width: 380px) {
+    .mobile-weather .dr-weather-cond { display: none; }
+    .mobile-weather .dr-loc-actions { grid-template-columns: minmax(0, 1fr); }
+}
+
+@keyframes dr-mobile-details-in {
+    from { opacity: 0; transform: translateY(-5px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
 /* ==================== 欢迎卡 ==================== */
 .desktop-aside .dr-welcome-title {
     margin-bottom: 9px;
@@ -1311,6 +1790,13 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-tag-chip:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .mobile-weather,
+    .mobile-weather .dr-skeleton,
+    .mobile-weather .dr-weather-facts,
+    .mobile-weather .dr-weather-foot,
+    .mobile-weather.is-loading .dr-refresh i {
+        animation: none !important;
+    }
     .desktop-aside .dr-card,
     .desktop-aside .dr-skeleton,
     .desktop-aside .dr-weather.is-loading .dr-refresh i {
@@ -1334,7 +1820,8 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-tag-chip:hover {
 }
 
 @media print {
-    .desktop-aside {
+    .desktop-aside,
+    .mobile-weather {
         display: none !important;
     }
 }

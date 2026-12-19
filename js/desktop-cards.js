@@ -3,7 +3,8 @@
    按需加载（连同 css/desktop-cards.css）。不写进 index.html，也不往 script.js 里塞：
 
    - 首屏 HTML 不增加任何节点，也不增加阻塞请求；
-   - 移动端 / 窄屏不下载本文件，导航切到别的视图时整块由 CSS 收起；
+   - 手机首页（≤720px）只挂载文章列表前的天气摘要卡，不创建桌面左右栏；
+     721–1499px 的中间窄屏不下载本文件，导航切到别的视图时整块由 CSS 收起；
    - 天气：每次打开/回到页面都请求一次最新数据（Open-Meteo 无密钥、无跨域问题），
      localStorage 里的上次结果只用于先画出旧值、断网兜底，绝不拦截网络请求；
      页面开着时每 10 分钟自动再刷新一次，手动刷新按钮随时可用。
@@ -885,9 +886,9 @@
     }
 
     /* ==================== 天气：渲染 ==================== */
-    function weatherCardHtml(index) {
+    function weatherCardHtml(index, mobile) {
         return ''
-            + '<section class="dr-card dr-weather" style="--dr-i:' + index + '" aria-label="天气" aria-busy="true">'
+            + '<section class="dr-card dr-weather' + (mobile ? ' mobile-weather' : '') + '" style="--dr-i:' + index + '" aria-label="天气" aria-busy="true">'
             +   '<div class="dr-card-head">'
             +       '<button class="dr-locate" type="button" data-dr-locate aria-expanded="false" aria-controls="drLocPanel" title="更换天气位置">'
             +           '<i class="ri-map-pin-line" aria-hidden="true"></i>'
@@ -898,6 +899,7 @@
             +           '<button class="dr-refresh" type="button" aria-label="刷新天气" title="刷新天气">'
             +               '<i class="ri-refresh-line" aria-hidden="true"></i>'
             +           '</button>'
+            +           (mobile ? '<button class="dr-weather-toggle" type="button" data-dr-weather-toggle aria-expanded="false" aria-controls="drWeatherBody" aria-label="展开天气详情" title="展开天气详情"><i class="ri-arrow-down-s-line" aria-hidden="true"></i></button>' : '')
             +       '</div>'
             +   '</div>'
             +   '<div class="dr-loc-panel" id="drLocPanel" data-dr-loc-panel hidden>'
@@ -926,7 +928,7 @@
             +       '<p class="dr-loc-msg" data-dr-loc-msg role="status" aria-live="polite"></p>'
             +       '<div class="dr-loc-results" data-dr-loc-results></div>'
             +   '</div>'
-            +   '<div class="dr-weather-body" data-dr-weather-body></div>'
+            +   '<div class="dr-weather-body"' + (mobile ? ' id="drWeatherBody"' : '') + ' data-dr-weather-body></div>'
             +   '<span class="dr-sr-only" role="status" aria-live="polite" data-dr-weather-status></span>'
             + '</section>';
     }
@@ -1154,7 +1156,7 @@
         if (locateBtn) locateBtn.setAttribute('aria-expanded', 'true');
         updateLocPanelCurrent();
         setLocMessage('');
-        if (locSearchInput) {
+        if (locSearchInput && !weatherCard.classList.contains('mobile-weather')) {
             try { locSearchInput.focus({ preventScroll: true }); } catch (error) { locSearchInput.focus(); }
         }
     }
@@ -1404,6 +1406,26 @@
                 else openLocPanel();
             });
         }
+
+        /* 手机摘要卡：默认只留一行，点箭头或卡片非交互区域展开详情；
+           桌面侧栏没有 toggle，仍按原来的完整天气卡展示。 */
+        var expandBtn = weatherCard.querySelector('[data-dr-weather-toggle]');
+        if (expandBtn) {
+            var toggleDetails = function () {
+                var expanded = !weatherCard.classList.contains('is-expanded');
+                weatherCard.classList.toggle('is-expanded', expanded);
+                expandBtn.setAttribute('aria-expanded', String(expanded));
+                expandBtn.setAttribute('aria-label', expanded ? '收起天气详情' : '展开天气详情');
+                expandBtn.setAttribute('title', expanded ? '收起天气详情' : '展开天气详情');
+            };
+            expandBtn.addEventListener('click', toggleDetails);
+            weatherCard.addEventListener('click', function (event) {
+                var target = event.target;
+                if (target && target.closest && target.closest('button, a, input, form, .dr-loc-panel')) return;
+                toggleDetails();
+            });
+        }
+
         var closeBtn = weatherCard.querySelector('[data-dr-loc-close]');
         if (closeBtn) closeBtn.addEventListener('click', function () { closeLocPanel(true); });
         var gpsBtn = weatherCard.querySelector('[data-dr-loc-gps]');
@@ -1943,11 +1965,36 @@
         }
     }
 
+    function watchWeatherVisibility() {
+        document.addEventListener('visibilitychange', function () {
+            if (document.hidden) return;
+            if (!weatherCard.classList.contains('mobile-weather')) syncClock();
+            if (weatherLoading) return;
+            if (!weatherData || Date.now() - weatherFetchedAt >= WEATHER_REFRESH) loadWeather(true);
+        });
+    }
+
     function mount() {
         if (mounted) return;
         var home = document.getElementById('view-home');
-        if (!home || document.querySelector('.desktop-aside')) return;
+        var mobile = !!(window.matchMedia && window.matchMedia('(max-width: 720px)').matches);
+        if (!home || document.querySelector(mobile ? '.mobile-weather' : '.desktop-aside')) return;
         mounted = true;
+
+        if (mobile) {
+            /* 手机只插一张正常文档流里的天气摘要卡：英雄区之后、最新文章之前。
+               不创建桌面左右栏，也不改 #app / 音乐模块 / 文章列表的结构。 */
+            var holder = document.createElement('div');
+            holder.innerHTML = weatherCardHtml(0, true);
+            weatherCard = holder.firstElementChild;
+            home.insertBefore(weatherCard, home.querySelector('.section-header'));
+            weatherBody = weatherCard.querySelector('[data-dr-weather-body]');
+            weatherStatusEl = weatherCard.querySelector('[data-dr-weather-status]');
+            weatherRefreshBtn = weatherCard.querySelector('.dr-refresh');
+            initWeather();
+            watchWeatherVisibility();
+            return;
+        }
 
         syncViewportWidth();
         window.addEventListener('resize', onViewportResize, { passive: true });
@@ -1989,13 +2036,7 @@
         initWeather();
         syncClock();
         watchHomeVisibility();
-
-        document.addEventListener('visibilitychange', function () {
-            if (document.hidden) return;
-            syncClock();
-            if (weatherLoading) return;
-            if (!weatherData || Date.now() - weatherFetchedAt >= WEATHER_REFRESH) loadWeather(true);
-        });
+        watchWeatherVisibility();
     }
 
     window.AnnieDesktopCards = {
