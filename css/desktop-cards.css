@@ -1,0 +1,1340 @@
+/* ==================== 桌面端两侧信息卡（懒加载，仅宽屏） ====================
+   由 js/page-scroll-guard.js 末尾的加载门卫在首屏 load（最迟 1.6s）后按需插入
+   css/desktop-cards.css 与 js/desktop-cards.js，不写进 index.html，也不动 script.js：
+   移动端和窄屏一个字节都不会下载，首屏也没有阻塞请求。
+
+   只服务宽屏 + 精确指针 + 窗口够高（1500×740）的首页：固定定位在 1080 正文两侧，
+   不进文档流；切到文章 / 归档 / 音乐等视图时 html 去掉 .dr-home-visible 整块隐藏。
+
+   宽度：贴合留白但封顶 280px（最小 178px），卡片贴着正文一侧、与正文保持 18px；
+   窗口再宽也不无限放大。字号 / 内边距按容器宽度分两档：<250 紧凑、≥250 标准。
+
+   层级：音乐播放列表直接盖在侧栏卡片上面（首页整层 z-index:3，侧栏 2），
+   不隐藏卡片，也不做避让。
+
+   卡片：左栏天气 + 欢迎 + 最近折腾（≥920 高）；右栏最近更新 + 今日一句 +
+   小站一览 + 标签（≥1000 高）。功能性卡片的专属操作挂在全站右键菜单里
+   （context-menu.js 调 window.AnnieDesktopCards.buildContextMenu），不放三点按钮。
+   ========================================================================== */
+
+.desktop-aside {
+    display: none;
+    container-type: inline-size;
+}
+
+/* 卡片本体：宽屏媒体查询内外都要有，隐藏时随父级 display:none 一起消失 */
+.desktop-aside .dr-card {
+    --dr-border: rgba(17, 17, 17, 0.07);
+    --dr-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 10px 24px -16px rgba(15, 23, 42, 0.10);
+    --dr-soft: rgba(17, 17, 17, 0.045);
+    --dr-skeleton: rgba(17, 17, 17, 0.07);
+    position: relative;
+    padding: 14px 14px 13px;
+    border: 1px solid var(--dr-border);
+    border-radius: calc(var(--radius-card) + 2px);
+    background: var(--color-bg);
+    box-shadow: var(--dr-shadow);
+    color: var(--color-text-primary);
+    animation: dr-card-in calc(var(--dur-3) + 0.12s) var(--ease-out) backwards;
+    animation-delay: calc(var(--dr-i, 0) * 55ms + 30ms);
+}
+
+[data-theme="dark"] .desktop-aside .dr-card {
+    --dr-border: rgba(255, 255, 255, 0.08);
+    --dr-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 28px -18px rgba(0, 0, 0, 0.55);
+    --dr-soft: rgba(255, 255, 255, 0.06);
+    --dr-skeleton: rgba(255, 255, 255, 0.09);
+}
+
+@media (min-width: 1500px) and (min-height: 740px) and (hover: hover) and (pointer: fine) {
+    html.dr-home-visible .desktop-aside {
+        --dr-side: calc((var(--dr-vw, 100vw) - var(--max-width)) / 2);
+        --dr-w: clamp(178px, calc(var(--dr-side) - 44px), 280px);
+        position: fixed;
+        top: calc(var(--header-h) + 24px);
+        z-index: 2;
+        width: var(--dr-w);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        pointer-events: none;
+    }
+    html.dr-home-visible .desktop-aside--left {
+        left: max(10px, calc(var(--dr-side) - var(--dr-w) - 18px));
+    }
+    html.dr-home-visible .desktop-aside--right {
+        right: max(10px, calc(var(--dr-side) - var(--dr-w) - 18px));
+    }
+    .desktop-aside .dr-card {
+        pointer-events: auto;
+    }
+    /* 歌单直接压过侧栏卡片、不隐藏侧栏：首页整层抬到侧栏(2)上面 */
+    html.dr-home-visible #view-home.active-view {
+        position: relative;
+        z-index: 3;
+    }
+}
+
+@media (min-width: 1900px) {
+    html.dr-home-visible .desktop-aside {
+        gap: 14px;
+    }
+}
+
+/* 窄档（1500 附近卡片不足 250px）把刷新按钮收进二级菜单，把头部让给地点名 */
+@container (max-width: 249px) {
+    .desktop-aside .dr-weather .dr-refresh {
+        display: none;
+    }
+    /* 窄栏里长小注会占 5 行：把字号 / 行距 / 内边距收一档，1500×740 才放得下三张右栏卡。
+       选择器多带一层 .dr-quote 压过后面同名的通用规则（容器查询在前、基础规则在后）。 */
+    .desktop-aside .dr-quote .dr-quote-text {
+        font-size: 0.93rem;
+        line-height: 1.78;
+    }
+    .desktop-aside .dr-quote .dr-quote-note {
+        margin-top: 10px;
+        padding: 8px 10px;
+        border-radius: 9px;
+        font-size: 0.76rem;
+        line-height: 1.62;
+    }
+    .desktop-aside .dr-quote .dr-quote-note-tag {
+        margin-right: 4px;
+        font-size: 0.64rem;
+    }
+    .desktop-aside .dr-quote .dr-quote-source {
+        margin-top: 9px;
+        font-size: 0.66rem;
+    }
+    .desktop-aside .dr-quote .dr-quote-keys span {
+        font-size: 0.64rem;
+    }
+}
+
+/* 「最近折腾」与「标签」只在够高的窗口出现，避免多张卡挤出视口 */
+.desktop-aside .dr-tweaks,
+.desktop-aside .dr-tags-card {
+    display: none;
+}
+@media (min-width: 1500px) and (min-height: 920px) and (hover: hover) and (pointer: fine) {
+    html.dr-home-visible .desktop-aside .dr-tweaks {
+        display: block;
+    }
+}
+@media (min-width: 1500px) and (min-height: 1000px) and (hover: hover) and (pointer: fine) {
+    html.dr-home-visible .desktop-aside .dr-tags-card {
+        display: block;
+    }
+}
+
+/* ==================== 卡片通用头部 ==================== */
+.desktop-aside .dr-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 24px;
+    margin-bottom: 10px;
+}
+.desktop-aside .dr-card-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--color-text-tertiary);
+    font-size: 0.72rem;
+    font-weight: 500;
+    line-height: 1.5;
+    letter-spacing: 0.07em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.desktop-aside .dr-card-label i {
+    flex: none;
+    color: var(--card-accent);
+    font-size: 1rem;
+    line-height: 1;
+}
+/* 天气卡的「辽宁 · 沈阳」：地点比栏目名更需要读得清，字距收一点 */
+.desktop-aside .dr-weather-label {
+    letter-spacing: 0.02em;
+    color: var(--color-text-secondary);
+}
+.desktop-aside .dr-card-side {
+    flex: none;
+    color: var(--color-text-tertiary);
+    font-size: 0.7rem;
+    font-weight: 500;
+    line-height: 1.5;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.desktop-aside .dr-card-tools {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+    min-width: 0;
+}
+.desktop-aside .dr-card-tools .dr-card-side {
+    margin-right: 2px;
+}
+
+/* ==================== 天气卡 ==================== */
+/* 地点按钮：点开位置面板（网络定位说明 / 精确定位 / 自动定位 / 搜索城市） */
+.desktop-aside .dr-locate {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin: -5px 0 -5px -6px;
+    padding: 5px 6px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 500;
+    line-height: 1.5;
+    text-align: left;
+    cursor: pointer;
+    transition: color var(--transition-fast), background-color var(--transition-fast);
+}
+.desktop-aside .dr-locate > i:first-child {
+    flex: none;
+    color: var(--color-text-tertiary);
+    font-size: 1rem;
+    line-height: 1;
+}
+.desktop-aside .dr-place-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.desktop-aside .dr-locate-caret {
+    display: none;
+    flex: none;
+    margin-left: -2px;
+    color: var(--color-text-tertiary);
+    font-size: 0.9rem;
+    line-height: 1;
+}
+html:not(.is-touch-input) .desktop-aside .dr-locate:hover,
+.desktop-aside .dr-locate[aria-expanded="true"] {
+    background: var(--color-tag-bg);
+    color: var(--color-text-primary);
+}
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-locate:hover,
+html[data-theme="dark"] .desktop-aside .dr-locate[aria-expanded="true"] {
+    background: var(--card-control-bg-hover);
+    color: var(--color-text-primary);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.desktop-aside .dr-locate:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 2px;
+}
+
+/* 位置面板浮在天气卡上方，不把卡片撑高 / 挤动侧栏；面板用菜单浮层令牌 */
+.desktop-aside .dr-loc-panel {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    top: 44px;
+    z-index: 8;
+    padding: 12px;
+    border: 1px solid var(--menu-border);
+    border-radius: 12px;
+    background: var(--menu-bg);
+    box-shadow: var(--menu-shadow);
+    color: var(--color-text-primary);
+    cursor: default;
+}
+.desktop-aside .dr-loc-panel[hidden] {
+    display: none;
+}
+.desktop-aside .dr-loc-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+.desktop-aside .dr-loc-head > span {
+    color: var(--color-text-primary);
+    font-size: 0.76rem;
+    font-weight: 600;
+    line-height: 1.5;
+}
+.desktop-aside .dr-loc-close {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin: -3px -4px -3px 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--color-text-tertiary);
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+    transition: color var(--transition-fast), background-color var(--transition-fast);
+}
+html:not(.is-touch-input) .desktop-aside .dr-loc-close:hover {
+    background: var(--color-tag-bg);
+    color: var(--color-text-primary);
+}
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-loc-close:hover {
+    background: var(--card-control-bg-hover);
+    color: var(--color-text-primary);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.desktop-aside .dr-loc-close:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 2px;
+}
+.desktop-aside .dr-loc-current {
+    margin-bottom: 8px;
+    color: var(--color-text-tertiary);
+    font-size: 0.68rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+.desktop-aside .dr-loc-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.desktop-aside .dr-loc-action {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 9px;
+    background: var(--color-surface);
+    color: var(--color-text-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+.desktop-aside .dr-loc-action > i {
+    flex: none;
+    color: var(--card-accent);
+    font-size: 1rem;
+    line-height: 1;
+}
+.desktop-aside .dr-loc-action > span {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.desktop-aside .dr-loc-action strong {
+    font-size: 0.73rem;
+    font-weight: 600;
+    line-height: 1.45;
+}
+.desktop-aside .dr-loc-action small {
+    color: var(--color-text-tertiary);
+    font-size: 0.64rem;
+    line-height: 1.45;
+}
+html:not(.is-touch-input) .desktop-aside .dr-loc-action:hover {
+    background: var(--color-tag-bg);
+}
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-loc-action:hover {
+    background: var(--card-control-bg-hover);
+    border-color: rgba(255, 255, 255, 0.10);
+}
+.desktop-aside .dr-loc-action:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 1px;
+}
+.desktop-aside .dr-loc-form {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+}
+.desktop-aside .dr-loc-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-bg);
+    color: var(--color-text-primary);
+    font: inherit;
+    font-size: 0.72rem;
+    line-height: 1.4;
+}
+.desktop-aside .dr-loc-input::placeholder {
+    color: var(--color-text-tertiary);
+    opacity: 1;
+}
+.desktop-aside .dr-loc-input:focus {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 1px;
+}
+.desktop-aside .dr-loc-submit {
+    flex: none;
+    height: 30px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--color-accent);
+    color: var(--color-bg);
+    font: inherit;
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color var(--transition-fast);
+}
+html:not(.is-touch-input) .desktop-aside .dr-loc-submit:hover {
+    background: var(--color-accent-hover);
+}
+.desktop-aside .dr-loc-submit:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 2px;
+}
+.desktop-aside .dr-loc-msg {
+    margin-top: 6px;
+    color: var(--color-text-tertiary);
+    font-size: 0.68rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+.desktop-aside .dr-loc-msg:empty {
+    display: none;
+}
+.desktop-aside .dr-loc-results {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 180px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+.desktop-aside .dr-loc-results:not(:empty) {
+    margin-top: 7px;
+}
+.desktop-aside .dr-loc-result {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: var(--color-surface);
+    color: var(--color-text-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+.desktop-aside .dr-loc-result strong {
+    font-size: 0.74rem;
+    font-weight: 600;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.desktop-aside .dr-loc-result span {
+    color: var(--color-text-tertiary);
+    font-size: 0.64rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+html:not(.is-touch-input) .desktop-aside .dr-loc-result:hover {
+    background: var(--color-tag-bg);
+    border-color: var(--color-border);
+}
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-loc-result:hover {
+    background: var(--card-control-bg-hover);
+    border-color: rgba(255, 255, 255, 0.10);
+}
+.desktop-aside .dr-loc-result:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 1px;
+}
+
+.desktop-aside .dr-refresh {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin: -4px -4px -4px 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--color-text-tertiary);
+    cursor: pointer;
+    transition: color var(--transition-fast), background-color var(--transition-fast);
+}
+.desktop-aside .dr-refresh i {
+    font-size: 1.02rem;
+    line-height: 1;
+}
+html:not(.is-touch-input) .desktop-aside .dr-refresh:hover {
+    background: var(--color-tag-bg);
+    color: var(--color-text-primary);
+}
+/* 深色悬停不反色：亮一档平涂 + 图标提白 + 极淡白描边 */
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-refresh:hover {
+    background: var(--card-control-bg-hover);
+    color: var(--color-text-primary);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.desktop-aside .dr-refresh:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 2px;
+}
+.desktop-aside .dr-weather.is-loading .dr-refresh i {
+    animation: dr-spin 0.9s linear infinite;
+}
+
+.desktop-aside .dr-weather-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    margin-bottom: 14px;
+}
+.desktop-aside .dr-weather-icon {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    color: var(--color-text-secondary);
+}
+.desktop-aside .dr-weather-icon svg {
+    display: block;
+    width: 48px;
+    height: 48px;
+    overflow: visible;
+}
+.desktop-aside .dr-wi-ink {
+    stroke: var(--color-text-secondary);
+}
+.desktop-aside .dr-wi-sun {
+    stroke: var(--card-accent);
+}
+.desktop-aside .dr-wi-fill-sun {
+    fill: var(--card-accent);
+}
+.desktop-aside .dr-weather-reading {
+    min-width: 0;
+}
+.desktop-aside .dr-weather-temp {
+    display: flex;
+    align-items: baseline;
+    color: var(--color-text-primary);
+    font-size: 2.15rem;
+    font-weight: 600;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.desktop-aside .dr-weather-temp-unit {
+    margin-left: 3px;
+    color: var(--color-text-tertiary);
+    font-size: 0.8rem;
+    font-weight: 500;
+    letter-spacing: 0;
+}
+.desktop-aside .dr-weather-cond {
+    margin-top: 4px;
+    color: var(--color-text-secondary);
+    font-size: 0.82rem;
+    font-weight: 500;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.desktop-aside .dr-weather-facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+    padding-top: 13px;
+    border-top: 1px solid var(--color-divider);
+}
+.desktop-aside .dr-weather-facts > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.desktop-aside .dr-weather-facts span {
+    color: var(--color-text-tertiary);
+    font-size: 0.68rem;
+    font-weight: 500;
+    line-height: 1.5;
+}
+.desktop-aside .dr-weather-facts strong {
+    color: var(--color-text-primary);
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.45;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+}
+.desktop-aside .dr-weather-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 12px;
+    color: var(--color-text-tertiary);
+    font-size: 0.67rem;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+.desktop-aside .dr-weather.is-stale .dr-weather-src {
+    display: none;
+}
+.desktop-aside .dr-weather.is-stale .dr-weather-updated::after {
+    content: " · 未刷新";
+}
+.desktop-aside .dr-weather.is-loading .dr-weather-updated {
+    color: var(--color-text-secondary);
+}
+
+/* 首次骨架：尺寸照着真实内容摆，天气回来时卡片高度基本不跳 */
+.desktop-aside .dr-skeleton {
+    display: block;
+    border-radius: 5px;
+    background: var(--dr-skeleton);
+    animation: dr-pulse 1.4s ease-in-out infinite;
+}
+.desktop-aside .dr-sk-icon {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+}
+.desktop-aside .dr-sk-temp {
+    width: 64px;
+    height: 27px;
+    margin: 5px 0 8px;
+}
+.desktop-aside .dr-sk-cond {
+    width: 46px;
+    height: 11px;
+}
+.desktop-aside .dr-sk-label {
+    width: 26px;
+    height: 9px;
+}
+.desktop-aside .dr-sk-value {
+    width: 60px;
+    height: 12px;
+    margin-top: 3px;
+}
+.desktop-aside .dr-sk-foot {
+    width: 62px;
+    height: 9px;
+}
+.desktop-aside .dr-sk-src {
+    width: 54px;
+    height: 9px;
+}
+
+/* 失败态：保留地点和刷新入口，给一个轻量的「再试一次」 */
+.desktop-aside .dr-weather-error {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    min-height: 126px;
+}
+.desktop-aside .dr-weather-error .dr-weather-icon {
+    width: 40px;
+    height: 40px;
+    margin-left: -4px;
+}
+.desktop-aside .dr-weather-error .dr-weather-icon svg {
+    width: 40px;
+    height: 40px;
+}
+.desktop-aside .dr-weather-error p {
+    color: var(--color-text-secondary);
+    font-size: 0.84rem;
+    line-height: 1.6;
+}
+.desktop-aside .dr-weather-retry {
+    margin-top: 4px;
+    padding: 5px 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font: inherit;
+    font-size: 0.76rem;
+    font-weight: 500;
+    line-height: 1.7;
+    cursor: pointer;
+    transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+}
+html:not(.is-touch-input) .desktop-aside .dr-weather-retry:hover {
+    background: var(--color-tag-bg);
+    color: var(--color-text-primary);
+    border-color: var(--color-border);
+}
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:hover {
+    background: var(--card-control-bg-hover);
+    color: var(--color-text-primary);
+    border-color: rgba(255, 255, 255, 0.10);
+}
+.desktop-aside .dr-weather-retry:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 2px;
+}
+
+/* ==================== 欢迎卡 ==================== */
+.desktop-aside .dr-welcome-title {
+    margin-bottom: 9px;
+    color: var(--color-text-primary);
+    font-size: 1.02rem;
+    font-weight: 700;
+    line-height: 1.5;
+    letter-spacing: 0.005em;
+    text-wrap: balance;
+}
+.desktop-aside .dr-welcome-text {
+    margin-bottom: 14px;
+    color: var(--color-text-secondary);
+    font-size: 0.85rem;
+    line-height: 1.8;
+    text-wrap: pretty;
+}
+.desktop-aside .dr-welcome-sign {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--color-text-tertiary);
+    font-size: 0.7rem;
+    font-weight: 500;
+    line-height: 1.5;
+    letter-spacing: 0.04em;
+}
+.desktop-aside .dr-welcome-sign span:first-child {
+    color: var(--card-accent);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+/* ==================== 最近更新卡 ==================== */
+.desktop-aside .dr-latest-link {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+    border-radius: 8px;
+}
+.desktop-aside .dr-latest-link:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 4px;
+}
+.desktop-aside .dr-latest-title {
+    margin-bottom: 10px;
+    color: var(--color-text-primary);
+    font-size: 1.02rem;
+    font-weight: 700;
+    line-height: 1.5;
+    letter-spacing: 0.005em;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    transition: color var(--transition-fast);
+}
+html:not(.is-touch-input) .desktop-aside .dr-latest-link:hover .dr-latest-title {
+    color: var(--card-accent);
+}
+.desktop-aside .dr-latest-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 10px;
+    margin-bottom: 13px;
+    min-width: 0;
+}
+.desktop-aside .dr-latest-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 9px;
+    min-width: 0;
+    color: var(--color-text-tertiary);
+    font-size: 0.72rem;
+    font-weight: 500;
+    line-height: 1.5;
+}
+.desktop-aside .dr-latest-tags .is-cat {
+    color: var(--card-accent);
+    font-weight: 600;
+}
+.desktop-aside .dr-latest-date {
+    flex: none;
+    margin-left: auto;
+    color: var(--color-text-tertiary);
+    font-size: 0.67rem;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.desktop-aside .dr-latest-more {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--color-text-secondary);
+    font-size: 0.76rem;
+    font-weight: 600;
+    line-height: 1.5;
+}
+.desktop-aside .dr-latest-more i {
+    font-size: 0.98rem;
+    line-height: 1;
+    transition: transform var(--transition-fast);
+}
+html:not(.is-touch-input) .desktop-aside .dr-latest-link:hover .dr-latest-more {
+    color: var(--color-text-primary);
+}
+html:not(.is-touch-input) .desktop-aside .dr-latest-link:hover .dr-latest-more i {
+    transform: translateX(2px);
+}
+
+/* ==================== 最近折腾卡（仅 ≥920px 高显示） ==================== */
+.desktop-aside .dr-tweak-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.desktop-aside .dr-tweak-list li + li {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-divider);
+}
+.desktop-aside .dr-tweak-meta {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 4px;
+    min-width: 0;
+}
+.desktop-aside .dr-tweak-emoji {
+    flex: none;
+    font-size: 0.95rem;
+    line-height: 1.4;
+}
+.desktop-aside .dr-tweak-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--color-text-primary);
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.desktop-aside .dr-tweak-date {
+    flex: none;
+    margin-left: auto;
+    color: var(--color-text-tertiary);
+    font-size: 0.67rem;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.desktop-aside .dr-tweak-text {
+    color: var(--color-text-secondary);
+    font-size: 0.78rem;
+    line-height: 1.75;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-wrap: pretty;
+}
+
+/* ==================== 今日一句 ==================== */
+.desktop-aside .dr-quote-figure {
+    margin: 0;
+}
+.desktop-aside .dr-quote-text {
+    margin: 0;
+    color: var(--color-text-primary);
+    font-size: 0.95rem;
+    font-weight: 500;
+    line-height: 1.82;
+    letter-spacing: 0.01em;
+    text-wrap: pretty;
+}
+.desktop-aside .dr-quote-text p {
+    margin: 0;
+}
+.desktop-aside .dr-quote-note {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--dr-soft);
+    color: var(--color-text-secondary);
+    font-size: 0.8rem;
+    line-height: 1.75;
+    text-wrap: pretty;
+}
+.desktop-aside .dr-quote-note-tag {
+    margin-right: 5px;
+    color: var(--card-accent);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+}
+.desktop-aside .dr-quote-source {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 10px;
+    margin-top: 11px;
+    color: var(--color-text-tertiary);
+    font-size: 0.69rem;
+    font-weight: 500;
+    line-height: 1.6;
+}
+.desktop-aside .dr-quote-keys {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 3px 7px;
+    min-width: 0;
+}
+.desktop-aside .dr-quote-keys span {
+    color: var(--card-accent);
+    font-size: 0.67rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1.6;
+    white-space: nowrap;
+}
+.desktop-aside .dr-quote-ref {
+    margin-left: auto;
+    text-align: right;
+    font-size: inherit;
+    line-height: inherit;
+    overflow-wrap: anywhere;
+}
+
+/* ==================== 标签卡（仅 ≥1000px 高显示） ==================== */
+.desktop-aside .dr-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 7px;
+}
+.desktop-aside .dr-tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border: 1px solid var(--color-border-light);
+    border-radius: 999px;
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+    font-size: 0.72rem;
+    font-weight: 500;
+    line-height: 1.45;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+}
+.desktop-aside .dr-tag-count {
+    color: var(--color-text-tertiary);
+    font-size: 0.66rem;
+    font-weight: 500;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+}
+html:not(.is-touch-input) .desktop-aside .dr-tag-chip:hover {
+    background: var(--color-tag-bg);
+    border-color: var(--color-border);
+    color: var(--color-text-primary);
+    text-decoration: none;
+}
+html:not(.is-touch-input) .desktop-aside .dr-tag-chip:hover .dr-tag-count {
+    color: var(--color-text-secondary);
+}
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-tag-chip:hover {
+    background: var(--card-control-bg-hover);
+    border-color: rgba(255, 255, 255, 0.10);
+    color: var(--color-text-primary);
+}
+.desktop-aside .dr-tag-chip:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 2px;
+    text-decoration: none;
+}
+
+/* ==================== 小站一览 ==================== */
+.desktop-aside .dr-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+.desktop-aside .dr-stats > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.desktop-aside .dr-stats strong {
+    color: var(--color-text-primary);
+    font-size: 1.22rem;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+}
+.desktop-aside .dr-stats span {
+    color: var(--color-text-tertiary);
+    font-size: 0.69rem;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
+/* ==================== 容器 ≥250px：标准档（1920 宽卡片 280px 也停在这一档） ==================== */
+@container (min-width: 250px) {
+    .desktop-aside .dr-card {
+        padding: 17px 17px 16px;
+    }
+    .desktop-aside .dr-card-head {
+        min-height: 26px;
+        margin-bottom: 12px;
+    }
+    .desktop-aside .dr-refresh {
+        margin-right: 0;
+    }
+    .desktop-aside .dr-locate {
+        gap: 6px;
+        margin: -5px 0 -5px -7px;
+        padding: 5px 7px;
+        font-size: 0.77rem;
+    }
+    .desktop-aside .dr-locate > i:first-child {
+        font-size: 1.08rem;
+    }
+    .desktop-aside .dr-locate-caret {
+        display: inline-block;
+        font-size: 0.94rem;
+    }
+    .desktop-aside .dr-loc-panel {
+        left: 10px;
+        right: 10px;
+        top: 50px;
+        padding: 14px;
+        border-radius: 14px;
+    }
+    .desktop-aside .dr-loc-head > span {
+        font-size: 0.82rem;
+    }
+    .desktop-aside .dr-loc-current {
+        font-size: 0.72rem;
+    }
+    .desktop-aside .dr-loc-action {
+        padding: 7px 9px;
+    }
+    .desktop-aside .dr-loc-action > i {
+        font-size: 1.08rem;
+    }
+    .desktop-aside .dr-loc-action strong {
+        font-size: 0.78rem;
+    }
+    .desktop-aside .dr-loc-action small {
+        font-size: 0.68rem;
+    }
+    .desktop-aside .dr-loc-input {
+        height: 32px;
+        font-size: 0.77rem;
+    }
+    .desktop-aside .dr-loc-submit {
+        height: 32px;
+        padding: 0 12px;
+        font-size: 0.74rem;
+    }
+    .desktop-aside .dr-loc-msg {
+        font-size: 0.72rem;
+    }
+    .desktop-aside .dr-loc-result strong {
+        font-size: 0.79rem;
+    }
+    .desktop-aside .dr-loc-result span {
+        font-size: 0.68rem;
+    }
+    .desktop-aside .dr-card-label {
+        font-size: 0.77rem;
+        gap: 7px;
+    }
+    .desktop-aside .dr-card-label i {
+        font-size: 1.08rem;
+    }
+    .desktop-aside .dr-card-side {
+        font-size: 0.76rem;
+    }
+    .desktop-aside .dr-refresh {
+        width: 30px;
+        height: 30px;
+    }
+    .desktop-aside .dr-refresh i {
+        font-size: 1.1rem;
+    }
+
+    .desktop-aside .dr-weather-main {
+        gap: 14px;
+        margin-bottom: 16px;
+    }
+    .desktop-aside .dr-weather-icon,
+    .desktop-aside .dr-weather-icon svg {
+        width: 56px;
+        height: 56px;
+    }
+    .desktop-aside .dr-weather-temp {
+        font-size: 2.5rem;
+    }
+    .desktop-aside .dr-weather-temp-unit {
+        font-size: 0.9rem;
+    }
+    .desktop-aside .dr-weather-cond {
+        margin-top: 5px;
+        font-size: 0.9rem;
+    }
+    .desktop-aside .dr-weather-facts {
+        gap: 12px 14px;
+        padding-top: 15px;
+    }
+    .desktop-aside .dr-weather-facts span {
+        font-size: 0.74rem;
+    }
+    .desktop-aside .dr-weather-facts strong {
+        font-size: 0.88rem;
+    }
+    .desktop-aside .dr-weather-foot {
+        margin-top: 14px;
+        font-size: 0.72rem;
+    }
+    .desktop-aside .dr-sk-icon {
+        width: 56px;
+        height: 56px;
+    }
+    .desktop-aside .dr-sk-temp {
+        width: 74px;
+        height: 31px;
+        margin: 6px 0 9px;
+    }
+    .desktop-aside .dr-sk-cond {
+        width: 52px;
+        height: 12px;
+    }
+    .desktop-aside .dr-sk-label {
+        width: 30px;
+        height: 10px;
+    }
+    .desktop-aside .dr-sk-value {
+        width: 68px;
+        height: 13px;
+        margin-top: 4px;
+    }
+    .desktop-aside .dr-sk-foot {
+        width: 72px;
+        height: 10px;
+    }
+    .desktop-aside .dr-sk-src {
+        width: 62px;
+        height: 10px;
+    }
+    .desktop-aside .dr-weather-error {
+        min-height: 142px;
+    }
+    .desktop-aside .dr-weather-error .dr-weather-icon,
+    .desktop-aside .dr-weather-error .dr-weather-icon svg {
+        width: 46px;
+        height: 46px;
+    }
+    .desktop-aside .dr-weather-error p {
+        font-size: 0.9rem;
+    }
+    .desktop-aside .dr-weather-retry {
+        font-size: 0.8rem;
+        padding: 5px 13px;
+    }
+
+    .desktop-aside .dr-welcome-title {
+        margin-bottom: 10px;
+        font-size: 1.15rem;
+    }
+    .desktop-aside .dr-welcome-text {
+        margin-bottom: 16px;
+        font-size: 0.9rem;
+    }
+    .desktop-aside .dr-welcome-sign {
+        font-size: 0.76rem;
+        gap: 7px;
+    }
+
+    .desktop-aside .dr-latest-title {
+        margin-bottom: 11px;
+        font-size: 1.12rem;
+    }
+    .desktop-aside .dr-latest-meta {
+        margin-bottom: 15px;
+    }
+    .desktop-aside .dr-latest-tags {
+        font-size: 0.78rem;
+    }
+    .desktop-aside .dr-latest-date {
+        font-size: 0.73rem;
+    }
+    .desktop-aside .dr-latest-more {
+        font-size: 0.82rem;
+    }
+    .desktop-aside .dr-latest-more i {
+        font-size: 1.06rem;
+    }
+    .desktop-aside .dr-tweak-list li + li {
+        margin-top: 13px;
+        padding-top: 13px;
+    }
+    .desktop-aside .dr-tweak-emoji {
+        font-size: 1.05rem;
+    }
+    .desktop-aside .dr-tweak-name {
+        font-size: 0.86rem;
+    }
+    .desktop-aside .dr-tweak-date {
+        font-size: 0.72rem;
+    }
+    .desktop-aside .dr-tweak-text {
+        font-size: 0.84rem;
+    }
+
+    .desktop-aside .dr-quote-text {
+        font-size: 1.05rem;
+    }
+    .desktop-aside .dr-quote-note {
+        margin-top: 14px;
+        padding: 11px 14px;
+        border-radius: 11px;
+        font-size: 0.86rem;
+    }
+    .desktop-aside .dr-quote-note-tag {
+        font-size: 0.72rem;
+    }
+    .desktop-aside .dr-quote-source {
+        margin-top: 12px;
+        font-size: 0.76rem;
+    }
+    .desktop-aside .dr-quote-keys span {
+        font-size: 0.74rem;
+    }
+
+    .desktop-aside .dr-stats {
+        gap: 10px;
+    }
+    .desktop-aside .dr-stats strong {
+        font-size: 1.45rem;
+    }
+    .desktop-aside .dr-stats span {
+        font-size: 0.75rem;
+    }
+    .desktop-aside .dr-tags {
+        gap: 7px 8px;
+    }
+    .desktop-aside .dr-tag-chip {
+        padding: 5px 11px;
+        font-size: 0.8rem;
+    }
+    .desktop-aside .dr-tag-count {
+        font-size: 0.72rem;
+    }
+}
+
+/* ==================== 动效 ==================== */
+@keyframes dr-card-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+@keyframes dr-spin {
+    to { transform: rotate(360deg); }
+}
+@keyframes dr-pulse {
+    0%, 100% { opacity: 0.5; }
+    50% { opacity: 0.95; }
+}
+
+/* 读屏专用状态文本（天气更新播报） */
+.desktop-aside .dr-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .desktop-aside .dr-card,
+    .desktop-aside .dr-skeleton,
+    .desktop-aside .dr-weather.is-loading .dr-refresh i {
+        animation: none !important;
+    }
+    .desktop-aside .dr-refresh,
+    .desktop-aside .dr-weather-retry,
+    .desktop-aside .dr-latest-title,
+    .desktop-aside .dr-latest-more i,
+    .desktop-aside .dr-locate,
+    .desktop-aside .dr-loc-close,
+    .desktop-aside .dr-loc-action,
+    .desktop-aside .dr-loc-submit,
+    .desktop-aside .dr-loc-result,
+    .desktop-aside .dr-tag-chip {
+        transition: none;
+    }
+    html:not(.is-touch-input) .desktop-aside .dr-latest-link:hover .dr-latest-more i {
+        transform: none;
+    }
+}
+
+@media print {
+    .desktop-aside {
+        display: none !important;
+    }
+}

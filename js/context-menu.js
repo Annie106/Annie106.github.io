@@ -25,6 +25,9 @@
      · 文章卡片   → 打开文章 / 在新标签页打开 / 复制文章链接
      · 歌单一行   → 播放这首 / 复制歌名
      · 链接       → 在新标签页打开 / 复制链接地址
+     · 两侧信息卡 → 按卡片给专属操作（天气刷新/复制/换位置/网络重定位、折腾全部/复制、
+                    最近更新打开/新标签打开/复制链接、今日一句换一句/复制、小站归档/复制、
+                    标签总览/复制；右键某个标签还多「打开 / 复制标签链接」）
      · 图片       → 查看原图（当前页放大；外面包着链接就多一项「复制链接地址」）
      · 音乐播放器 → 打开播放页面 / 复制本页链接 / 站内搜索 / 回到顶部 / 切换主题
                      （右键封面再多一项「查看原图」）
@@ -852,6 +855,22 @@
             }));
             /* 封面是界面的一部分（不是正文里的图），不给「查看原图」 */
             return pageItems(frag);
+        }
+
+        /* 桌面两侧信息卡（js/desktop-cards.js 懒加载）：卡片自己给菜单项，
+           这里只负责接进全站统一的右键面板；未加载 / 欢迎卡返回空时照常往下走。 */
+        const drCard = target.closest('.desktop-aside .dr-card');
+        if (drCard && window.AnnieDesktopCards && typeof window.AnnieDesktopCards.buildContextMenu === 'function') {
+            const entries = window.AnnieDesktopCards.buildContextMenu(drCard, target);
+            if (entries && entries.length) {
+                entries.forEach(function (entry) {
+                    if (entry && entry.label) {
+                        frag.appendChild(makeItem(entry.label, entry.icon || 'ri-arrow-right-line',
+                            entry.run || function () {}));
+                    }
+                });
+                return frag;
+            }
         }
 
         /* 图片要排在链接前面：正文里的配图几乎都包在 <a> 里（点开看原图），

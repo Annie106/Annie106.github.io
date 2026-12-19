@@ -52,69 +52,26 @@
             的层：old(out) 原位垫底不动，new(in) 单独一组（CSS 在 style.css）；
          2. new 那组裁成 2R×2R 的圆（圆角 50% + overflow hidden），里面把
             image-pair 用负偏移摆回视口原点、1:1 放整屏新快照；
-         3. group 做 scale(s) 从约 6px 小圆长到盖满视口，同时 image-pair 做
-            scale(1/s)，两者相乘恒为 1 —— 圆外框长大、圆里内容大小位置不动。
-       全程只有 transform，交给合成器，不触发整屏重绘；时长可以放长到 600ms。
-       两个动画共用同一组按 s 几何递增的采样关键帧（group 正比、pair 反比，
-       插值误差极小）。曲线用标准缓动（0.4,0,0.2,1）而不是原来的急停曲线：
-       原曲线 25% 时间就扩到 76% 半径，加长时长也几乎看不出；标准曲线中段
-       持续外扩，600ms 全程都有可见的扩张感。
+         3. group 做 scale(s) 从 0.004 长到 1，同时 image-pair 做 scale(1/s)，
+           两者相乘恒为 1 —— 圆外框长大、圆里内容大小位置不动。
+       ⚠️ 动画用 style.css 里的 @keyframes（时长 / 0.004 起始 / 1.03 采样密度都
+       写死在那边），JS 只写几何变量和换名。实测（Chrome 158 / 180Hz / 2560×1440）：
+       View Transition 伪元素上的动画（不管 UA 默认淡入淡出、CSS @keyframes 还是
+       WAAPI pseudoElement）每帧都要主线程跑一小段 style / PrePaint，不是纯合成器
+       线程；所以别在 JS 里按帧驱动它，也别用 WAAPI 现场造关键帧（每点一次白算
+       一遍）。静态关键帧按 s 每步 1.03 倍采样，group 正比、pair 反比，插值误差
+       ≤ 0.022%（内容呼吸 ≤ 0.2px），曲线 cubic-bezier(0.4,0,0.2,1)，600ms。
+       改样式 / 采样 / 时长要同步 style.css 的规则和两个 @keyframes。
+       点击到动画开始前不要做会触发整页 recalc 的事（见 switchTheme 内注释），
+       结束时也别在交还帧上摘类 —— 这两段是 180Hz 下仅有的掉帧点。
        连点时旧过渡的 finished 会先回来，令牌保证不会误清新一次还在用的状态。
        减弱动效 / 不支持 View Transitions → 直接切，不拦着。 */
 
-    const REVEAL_MS = 600;
-    const REVEAL_EASE = [0.4, 0, 0.2, 1];
-    const REVEAL_RATIO = 1.06;   // 相邻关键帧 s 最多增长 6%：保证正反比插值后内容缩放误差 < 0.1%
     const VARS = ['--theme-cx', '--theme-cy', '--theme-r', '--theme-vw', '--theme-vh'];
     let themeToken = 0;
-    let revealAnims = [];
-
-    function stopRevealAnims() {
-        for (let i = 0; i < revealAnims.length; i++) {
-            try { revealAnims[i].cancel(); } catch (e) {}
-        }
-        revealAnims = [];
-    }
-
-    function bezierAxis(t, p1, p2) {
-        const mt = 1 - t;
-        return 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t;
-    }
-
-    /* 给定缓动曲线输出进度 e（0..1），反求归一化时间 x。
-       曲线 y(t) 单调递增；先二分参数 t 使 y(t)=e，再取同一 t 的 x(t)。 */
-    function timeForProgress(e) {
-        let lo = 0, hi = 1, t = e;
-        for (let i = 0; i < 24; i++) {
-            t = (lo + hi) / 2;
-            if (bezierAxis(t, REVEAL_EASE[1], REVEAL_EASE[3]) < e) lo = t;
-            else hi = t;
-        }
-        return bezierAxis(t, REVEAL_EASE[0], REVEAL_EASE[2]);
-    }
-
-    function buildRevealFrames(radius) {
-        /* 起手圆半径约 6px（超大视口也封顶反比缩放到 ~1/167，避免极端缩放） */
-        const sMin = Math.max(0.006, 6 / radius);
-        const count = Math.ceil(Math.log(1 / sMin) / Math.log(REVEAL_RATIO));
-        const group = [];
-        const pair = [];
-        let lastOffset = 0;
-        for (let i = 0; i <= count; i++) {
-            const s = i === count ? 1 : sMin * Math.pow(1 / sMin, i / count);
-            const e = (s - sMin) / (1 - sMin);
-            let offset = i === 0 ? 0 : (i === count ? 1 : timeForProgress(e));
-            if (offset <= lastOffset) offset = Math.min(1, lastOffset + 0.00001);
-            lastOffset = offset;
-            group.push({ offset: offset, transform: 'scale(' + s + ')' });
-            pair.push({ offset: offset, transform: 'scale(' + (1 / s) + ')' });
-        }
-        return { group: group, pair: pair };
-    }
 
     function clearThemeClasses(token) {
         if (token !== themeToken) return;
-        stopRevealAnims();
         root.classList.remove('theme-switching');
         root.classList.remove('theme-reveal');
         root.style.removeProperty('view-transition-name');
@@ -158,45 +115,35 @@
             Math.max(center.x, vw - center.x),
             Math.max(center.y, vh - center.y)
         ) + 2;
-        const frames = buildRevealFrames(radius);
 
         let applied = false;
         const token = ++themeToken;
-        stopRevealAnims();
         try {
-            root.classList.add('theme-switching');
+            /* 点击到动画开始前只做「不触发整页 style recalc」的事：
+               theme-reveal 类本身只新增伪元素规则，几乎零成本；
+               而 theme-switching（全站关过渡）× 自定义属性（改根变量）都会
+               让整页重算样式 —— 提前写就发生在旧快照拍摄之前，白白拖慢
+               起手。统一挪进 update 回调，跟换 data-theme 的那次 recalc
+               并成同一帧，旧快照拍完立刻出新快照。 */
             root.classList.add('theme-reveal');
-            root.style.setProperty('--theme-cx', center.x + 'px');
-            root.style.setProperty('--theme-cy', center.y + 'px');
-            root.style.setProperty('--theme-r', radius + 'px');
-            root.style.setProperty('--theme-vw', vw + 'px');
-            root.style.setProperty('--theme-vh', vh + 'px');
             /* 旧 / 新快照靠改名拆成两层：old(out) 静态垫底、new(in) 做圆形揭示 */
             root.style.setProperty('view-transition-name', 'annie-theme-out');
             const transition = document.startViewTransition(function () {
                 applied = true;
+                root.classList.add('theme-switching');
+                root.style.setProperty('--theme-cx', center.x + 'px');
+                root.style.setProperty('--theme-cy', center.y + 'px');
+                root.style.setProperty('--theme-r', radius + 'px');
+                root.style.setProperty('--theme-vw', vw + 'px');
+                root.style.setProperty('--theme-vh', vh + 'px');
                 root.style.setProperty('view-transition-name', 'annie-theme-in');
                 applyTheme(next);
             });
-            transition.ready.then(function () {
-                if (token !== themeToken || prefersReducedMotion()) return;
-                revealAnims.push(
-                    root.animate(frames.group, {
-                        duration: REVEAL_MS,
-                        easing: 'linear',
-                        fill: 'both',
-                        pseudoElement: '::view-transition-group(annie-theme-in)'
-                    }),
-                    root.animate(frames.pair, {
-                        duration: REVEAL_MS,
-                        easing: 'linear',
-                        fill: 'both',
-                        pseudoElement: '::view-transition-image-pair(annie-theme-in)'
-                    })
-                );
-            }).catch(function () {});
+            transition.ready.catch(function () {});
             transition.finished.catch(function () {}).then(function () {
-                clearThemeClasses(token);
+                /* 过渡结束摘类 / 清变量：推迟一帧到空闲时段再摘 theme-switching，
+                   别在交还真页面的那一帧上触发 2ms 全页 recalc（180Hz 一帧才 5.5ms） */
+                setTimeout(function () { clearThemeClasses(token); }, 0);
             });
         } catch (error) {
             clearThemeClasses(token);

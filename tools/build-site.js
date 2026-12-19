@@ -93,6 +93,11 @@ const MUST_HAVE = [
        所以必须在这里点名，不能等用户点了才发现。 */
     'css/feedback-view.css',
     'js/feedback-view.js',
+    /* 桌面端两侧信息卡：由 page-scroll-guard.js 末尾的加载门卫在宽屏首页空闲后
+       按需插入。缺了不会让首页报错，只是宽屏两侧的留白一直空着 ——
+       所以也在这里点名，构建时就把它拦住。 */
+    'css/desktop-cards.css',
+    'js/desktop-cards.js',
     'fonts/remixicon.woff2',
     'feed.xml',
 ];

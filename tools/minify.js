@@ -68,7 +68,7 @@ const ASSERTIONS = {
     /* 右键菜单是独立文件，被改名 / 被压没都不报错，只会在页面上静默不生效 */
     'js/context-menu.js': ['siteContextMenu', 'post-menu-item'],
     /* 锁滚动守卫：被改名 / 没引上不会报错，只会让浮层一开页面就横跳一下 */
-    'js/page-scroll-guard.js': ['data-scroll-guard'],
+    'js/page-scroll-guard.js': ['data-scroll-guard', 'data-desktop-cards'],
     'music/core.js': ['AnnieMusic'],
     'music/ui.js': ['AnnieMusicUI'],
     'music/tracks.js': ['window.ANNIE_MUSIC_TRACKS'],
@@ -77,8 +77,11 @@ const ASSERTIONS = {
     'js/page-loader.js': ['window.AnniePageLoader'],
     /* 反馈视图是动态注入的：这个全局名被改名，ensureFeedbackView 会静默挂不上 */
     'js/feedback-view.js': ['window.AnnieFeedbackView'],
+    /* 桌面两侧信息卡：全局入口被改名 / 压没，加载门卫会一直静默不挂载 */
+    'js/desktop-cards.js': ['window.AnnieDesktopCards', 'desktop-aside', 'dr-loc-panel', 'buildContextMenu'],
     'css/style.css': ['.article-content', '@import'],
     'css/feedback-view.css': ['.feedback-view', '.thanks-view'],
+    'css/desktop-cards.css': ['.desktop-aside', '.dr-card', '.dr-weather', '.dr-quote-note', '.dr-loc-panel', '.dr-tags-card'],
 };
 
 function kb(bytes) {
