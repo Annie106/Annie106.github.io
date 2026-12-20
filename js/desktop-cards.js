@@ -1,27 +1,32 @@
 /* ==================== 桌面端两侧信息卡 ====================
-   只在宽屏桌面首页出现，由 js/page-scroll-guard.js 末尾的加载门卫在首屏空闲后
-   按需加载（连同 css/desktop-cards.css）。不写进 index.html，也不往 script.js 里塞：
+   在宽屏桌面的首页与各站内子页出现，由 js/page-scroll-guard.js 末尾的加载门卫
+   在首屏空闲后按需加载（连同 css/desktop-cards.css）。首页卡片之外，还按当前视图
+   切换一组子页卡片（详见下方「子页上下文卡片」）。首屏只有 index.html 里静态写死的骨架占位
+   （.dr-skel-rail / .weather-placeholder，和首页文章骨架同帧出现、同一套扫光），
+   卡片本体不写进 index.html，也不往 script.js 里塞：
 
-   - 首屏 HTML 不增加任何节点，也不增加阻塞请求；
-   - 手机首页（≤720px）只挂载文章列表前的天气摘要卡，不创建桌面左右栏；
+   - 卡片本体不增加首屏请求；真实卡片挂载 / 加载失败 / 省流量时把静态骨架摘掉；
+   - 手机首页（≤720px）只挂载文档流卡片：天气摘要卡、欢迎卡、随机一篇（列表前）
+     以及站点年轮 / 最近足迹 / 快捷入口（标签云后），不创建桌面左右栏；
      721–1499px 的中间窄屏不下载本文件，导航切到别的视图时整块由 CSS 收起；
    - 天气：每次打开/回到页面都请求一次最新数据（Open-Meteo 无密钥、无跨域问题），
      localStorage 里的上次结果只用于先画出旧值、断网兜底，绝不拦截网络请求；
      页面开着时每 10 分钟自动再刷新一次，手动刷新按钮随时可用。
    - 位置：每次打开都重新请求定位。主链 GeoCN（`ipv4.netart.cn` → `ip.netart.cn`，与本地
-      GeoCN.mmdb 同库，含区县，显示到区县如 辽宁 · 营口 · 鲅鱼圈）；坐标：同地点沿用上次
+      GeoCN.mmdb 同库，含区县，显示到区县）；坐标：同地点沿用上次
       坐标（含 GPS），首次 / 换城市才用 Photon 查区县中心 → 市中心（全程只查 OSM，不借用
       别的 IP 库坐标）。GeoCN 全挂：有上次位置就保留；无则请求浏览器精确定位（拒绝 / 超时 /
-      不可用才显示「点此选择位置」+ 重试，绝不默认沈阳）。结果存 annie-weather-auto-v6；
+      不可用才显示「点此选择位置」+ 重试，绝不回退到固定城市）。结果存 annie-weather-auto-v6；
       天气快照存 annie-weather-v3，超过 2 小时不展示。手动刷新取消在途请求立刻重发，底栏用抓取时刻。
      点地点面板可浏览器精确定位（geolocation + 反查）或搜城市（Open-Meteo geocoding，
      合并「补市字 / 原名」按城市等级排序）；手动或精确定位会记住，点「自动定位」
      可恢复并强制重新识别。
 
    卡片分工：
-     左栏  天气（Open-Meteo；地点可换、每次访问实时请求）+ 欢迎卡（无菜单）
-           + 最近折腾（≥920px 高的窗口才由 CSS 显示，取 BLOG_TWEAKS 前两条）
-     右栏  最近更新 + 今日一句 + 小站一览 + 标签（≥1000px 高才显示）
+     首页左栏  天气（Open-Meteo；地点可换、每次访问实时请求）+ 欢迎卡（无菜单）
+               + 随机一篇 + 最近折腾（BLOG_TWEAKS 前两条）+ 最近足迹
+     首页右栏  最近更新 + 精选置顶 + 今日一句 + 小站一览 + 站点年轮 + 标签 + 快捷入口
+     子页      按 data-dr-view 切换；左右侧栏各自在视口高度内滚动，不再按高度隐藏卡片
    二级菜单：即全站右键菜单（js/context-menu.js 负责面板 / 键盘 / 夹边），本文件
      通过 window.AnnieDesktopCards.buildContextMenu(card, target) 按卡片提供专属动作
      （刷新、复制、换位置、换一句、打开归档/标签页等）；不再输出三点按钮。
@@ -38,6 +43,7 @@
 
     var WEATHER_CACHE_KEY = 'annie-weather-v3';
     var PLACE_STORE_KEY = 'annie-weather-place-v1';
+    var PLACE_SAVED_TTL = 10 * 60 * 1000;
     var AUTO_STORE_KEY = 'annie-weather-auto-v6';
     /* GeoCN 唯一 IP 定位来源（ipv4 入口优先，两个入口同一离线库，与本地 GeoCN.mmdb 同源）。
        不再接入 ip.sb / ipinfo / DB-IP 等备用库：它们对同一出口会给出不同城市。 */
@@ -143,6 +149,13 @@
     var locMsgEl = null;
     var locResultsEl = null;
     var locSearchInput = null;
+    var ipHintEl = null;
+    var ipHintStatusEl = null;
+    var ipPreciseBtn = null;
+    var ipHintDismissedKey = '';
+    var ipHintAnim = null;
+    var ipHintToken = 0;
+    var gpsPending = false;
     var welcomeDateEl = null;
     var welcomeGreetingEl = null;
 
@@ -150,6 +163,8 @@
     var currentPlace = null;
     var locFailed = false;
     var locPanelOpen = false;
+    var locPanelAnim = null;
+    var locPanelToken = 0;
     var locSearchSeq = 0;
     var weatherData = null;
     var weatherFetchedAt = 0;
@@ -159,6 +174,7 @@
     var weatherRefreshTimer = 0;
     var clockTimer = 0;
     var viewportRaf = 0;
+    var railHintRaf = 0;
     var autoSeq = 0;
     var cachedPostsCount = 0;
     var cachedTagStats = [];
@@ -167,6 +183,13 @@
     var cachedLatestHref = '';
     var currentQuote = null;
     var QUOTE_SHIFT_KEY = 'annie-quote-shift-v1';
+    var RECENT_READ_KEY = 'annie-recent-read-v1';
+    var RECENT_LISTEN_KEY = 'annie-recent-listen-v1';
+    var cachedRandom = null;
+    var cachedPinned = [];
+    var cachedYearbook = null;
+    var musicWatch = null;
+    var readTrackerBound = false;
 
     /* ==================== 工具 ==================== */
     function esc(value) {
@@ -318,21 +341,30 @@
     function readPlacePrefs() {
         try {
             var raw = JSON.parse(localStorage.getItem(PLACE_STORE_KEY) || 'null');
-            if (!raw || typeof raw !== 'object') return { mode: 'auto', saved: null, lastAuto: null };
+            if (!raw || typeof raw !== 'object') return { mode: 'auto', saved: null, lastAuto: null, ts: 0 };
             var mode = (raw.mode === 'manual' || raw.mode === 'gps') ? raw.mode : 'auto';
             return {
                 mode: mode,
                 saved: normalizePlace(raw.saved, mode),
                 lastAuto: normalizePlace(raw.lastAuto, 'ip'),
+                ts: isFiniteNumber(raw.ts) ? raw.ts : 0,
             };
         } catch (error) {
-            return { mode: 'auto', saved: null, lastAuto: null };
+            return { mode: 'auto', saved: null, lastAuto: null, ts: 0 };
         }
     }
 
     function writePlacePrefs(next) {
-        prefs = next;
-        try { localStorage.setItem(PLACE_STORE_KEY, JSON.stringify(next)); } catch (error) {}
+        /* ts 记这次保存时刻：手动城市 / 精确定位只在 10 分钟内打开有效，
+           过期的 saved 在 initWeather 里回落为网络自动定位。 */
+        var record = {
+            mode: next.mode,
+            saved: next.saved || null,
+            lastAuto: next.lastAuto || null,
+            ts: Date.now(),
+        };
+        prefs = record;
+        try { localStorage.setItem(PLACE_STORE_KEY, JSON.stringify(record)); } catch (error) {}
     }
 
     /* 上次自动定位结果（place + ip + 时间）：只用于「本次打开先显示上次位置和天气」
@@ -362,7 +394,7 @@
                 ip: ip || '',
                 place: place,
             }));
-            /* 旧版本缓存（v3：误显示大连；v2：误显示营口）清掉，避免下次打开先闪旧城市 */
+            /* 旧版本缓存（曾用其他备用定位源，城市可能不准）清掉，避免下次打开先闪旧城市 */
             try {
                 localStorage.removeItem('annie-weather-auto-v5');
                 localStorage.removeItem('annie-weather-auto-v4');
@@ -610,7 +642,7 @@
         return exact + feature + population + cn;
     }
 
-    /* 中文城市名直接查 Open-Meteo 常排不准（「大连」会先给外省小村），
+    /* 中文城市名直接查 Open-Meteo 常排不准（同名小村 / 外省同名地会排在前面），
        同时查「补市字 / 原名」两份，再按行政等级、人口与精确匹配重排。 */
     function searchPlaces(query) {
         var cleaned = String(query || '').trim().slice(0, 30);
@@ -929,6 +961,7 @@
             +       '<div class="dr-loc-results" data-dr-loc-results></div>'
             +   '</div>'
             +   '<div class="dr-weather-body"' + (mobile ? ' id="drWeatherBody"' : '') + ' data-dr-weather-body></div>'
+            +   (mobile ? '<p class="dr-ip-hint" data-dr-ip-hint hidden><span class="dr-ip-hint-line">IP 定位信息可能不准确，建议使用<button class="dr-ip-precise" type="button" data-dr-ip-precise>精确定位</button>。<button class="dr-ip-hint-close" type="button" data-dr-ip-hint-close aria-label="关闭提示" title="关闭提示"><i class="ri-close-line" aria-hidden="true"></i></button></span><span class="dr-ip-hint-status" data-dr-ip-hint-status role="status" aria-live="polite" hidden></span></p>' : '')
             +   '<span class="dr-sr-only" role="status" aria-live="polite" data-dr-weather-status></span>'
             + '</section>';
     }
@@ -1121,7 +1154,94 @@
         if (locMsgEl.textContent !== text) locMsgEl.textContent = text;
     }
 
+    /* 手机天气摘要卡：只有网络定位（IP）得到的城市才提示「可能不准确、建议精确定位」；
+       手动选择 / 精确定位 / 定位失败都不显示。桌面侧栏不渲染这个节点。
+       提示下方带一行状态：点击「精确定位」后立刻显示请求 / 识别进度和失败原因，
+       不再只写进收起着的位置面板里导致看起来「没反应」。 */
+    function setIpHintStatus(text, busy) {
+        if (!ipHintEl) return;
+        if (ipHintStatusEl) {
+            ipHintStatusEl.textContent = text || '';
+            ipHintStatusEl.hidden = !text;
+        }
+        if (ipPreciseBtn) {
+            ipPreciseBtn.disabled = !!busy;
+            if (busy) ipPreciseBtn.setAttribute('aria-busy', 'true');
+            else ipPreciseBtn.removeAttribute('aria-busy');
+        }
+        ipHintEl.classList.toggle('is-busy', !!busy);
+    }
+
+    function ipHintPlaceKey() {
+        if (!currentPlace || currentPlace.source !== 'ip') return '';
+        return String(currentPlace.key || currentPlace.name || '');
+    }
+
+    function stopIpHintAnim() {
+        if (!ipHintAnim) return;
+        var anim = ipHintAnim;
+        ipHintAnim = null;
+        try { anim.cancel(); } catch (error) {}
+    }
+
+    /* 收起 IP 提示：高度 + 淡出 + 轻微上移，结束后才写 hidden；
+       重开/重新显示时用 token 作废旧回调并取消动画。 */
+    function hideIpHint(animate) {
+        if (!ipHintEl || ipHintEl.hidden) return;
+        var token = ++ipHintToken;
+        stopIpHintAnim();
+        var finish = function () {
+            if (token !== ipHintToken) return;
+            ipHintEl.hidden = true;
+            ipHintEl.classList.remove('is-closing');
+            ipHintAnim = null;
+            setIpHintStatus('', false);
+        };
+        if (!animate || locPanelMotionOff() || typeof ipHintEl.animate !== 'function') {
+            finish();
+            return;
+        }
+        var rect = ipHintEl.getBoundingClientRect();
+        ipHintEl.classList.add('is-closing');
+        var anim = ipHintEl.animate([
+            {
+                height: rect.height + 'px',
+                marginTop: '7px',
+                paddingTop: '7px',
+                opacity: 1,
+                transform: 'translateY(0)',
+            },
+            {
+                height: '0px',
+                marginTop: '0px',
+                paddingTop: '0px',
+                opacity: 0,
+                transform: 'translateY(-4px)',
+            },
+        ], { duration: 200, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' });
+        ipHintAnim = anim;
+        anim.onfinish = finish;
+        anim.oncancel = function () { if (token === ipHintToken) finish(); };
+    }
+
+    function syncIpHint() {
+        if (!ipHintEl) return;
+        var key = ipHintPlaceKey();
+        var show = !!key && key !== ipHintDismissedKey;
+        if (show) {
+            if (!ipHintEl.hidden && !ipHintAnim && !ipHintEl.classList.contains('is-closing')) return;
+            ipHintToken += 1;
+            stopIpHintAnim();
+            ipHintEl.classList.remove('is-closing');
+            ipHintEl.hidden = false;
+            setIpHintStatus('', false);
+            return;
+        }
+        if (!ipHintEl.hidden && !ipHintEl.classList.contains('is-closing')) hideIpHint(true);
+    }
+
     function updateLocPanelCurrent() {
+        syncIpHint();
         if (!locCurrentEl) return;
         if (!currentPlace) {
             locCurrentEl.textContent = locFailed ? '当前：定位失败，可搜索城市或重试' : (placeTextEl && placeTextEl.textContent === '请求精确定位…' ? '当前：正在请求浏览器精确定位…' : '当前：正在定位…');
@@ -1139,28 +1259,127 @@
             locateBtn.setAttribute('aria-label', '天气位置：' + currentPlace.name + '，点击更换');
         }
         updateLocPanelCurrent();
+        refreshWelcomeGreeting();
     }
 
+    function locPanelMotionOff() {
+        return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+
+    function stopLocPanelAnim() {
+        if (!locPanelAnim) return;
+        var anim = locPanelAnim;
+        locPanelAnim = null;
+        try { anim.cancel(); } catch (error) {}
+    }
+
+    /* 位置面板的弹出 / 收起：桌面是浮层缩放淡入淡出，手机是在文档流内
+       从 0 高度展开 / 收拢到 0 高度（同时淡入淡出、轻微位移）。
+       收起动画播完再写 hidden；过程中重开由 token 作废旧回调。 */
     function closeLocPanel(focusBack) {
         if (!locPanelOpen) return;
         locPanelOpen = false;
-        if (locPanel) locPanel.hidden = true;
         if (locateBtn) {
             locateBtn.setAttribute('aria-expanded', 'false');
             if (focusBack) {
                 try { locateBtn.focus({ preventScroll: true }); } catch (error) { locateBtn.focus(); }
             }
         }
+        if (!locPanel || locPanel.hidden) return;
+        var token = ++locPanelToken;
+        stopLocPanelAnim();
+        locPanel.classList.remove('is-animating');
+        locPanel.classList.add('is-closing');
+        var finish = function () {
+            if (token !== locPanelToken) return;
+            locPanel.hidden = true;
+            locPanel.classList.remove('is-closing', 'is-animating');
+            locPanelAnim = null;
+        };
+        if (locPanelMotionOff() || typeof locPanel.animate !== 'function') {
+            finish();
+            return;
+        }
+        var mobileCard = !!(weatherCard && weatherCard.classList.contains('mobile-weather'));
+        var anim = mobileCard
+            ? locPanel.animate([
+                {
+                    height: locPanel.getBoundingClientRect().height + 'px',
+                    marginTop: '5px',
+                    paddingTop: '11px',
+                    paddingBottom: '3px',
+                    opacity: 1,
+                    transform: 'translateY(0)',
+                },
+                {
+                    height: '0px',
+                    marginTop: '0px',
+                    paddingTop: '0px',
+                    paddingBottom: '0px',
+                    opacity: 0,
+                    transform: 'translateY(-5px)',
+                },
+            ], { duration: 220, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' })
+            : locPanel.animate([
+                { opacity: 1, transform: 'translateY(0) scale(1)' },
+                { opacity: 0, transform: 'translateY(-4px) scale(0.985)' },
+            ], { duration: 160, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' });
+        locPanelAnim = anim;
+        anim.onfinish = finish;
+        anim.oncancel = function () { if (token === locPanelToken) finish(); };
     }
 
     function openLocPanel() {
         if (!locPanel || locPanelOpen) return;
         locPanelOpen = true;
+        locPanelToken += 1;
+        stopLocPanelAnim();
         locPanel.hidden = false;
+        locPanel.classList.remove('is-closing', 'is-animating');
         if (locateBtn) locateBtn.setAttribute('aria-expanded', 'true');
         updateLocPanelCurrent();
         setLocMessage('');
-        if (locSearchInput && !weatherCard.classList.contains('mobile-weather')) {
+        var mobileCard = !!(weatherCard && weatherCard.classList.contains('mobile-weather'));
+        if (!locPanelMotionOff() && typeof locPanel.animate === 'function') {
+            var anim;
+            if (mobileCard) {
+                var height = locPanel.scrollHeight;
+                locPanel.classList.add('is-animating');
+                anim = locPanel.animate([
+                    {
+                        height: '0px',
+                        marginTop: '0px',
+                        paddingTop: '0px',
+                        paddingBottom: '0px',
+                        opacity: 0,
+                        transform: 'translateY(-6px)',
+                    },
+                    {
+                        height: height + 'px',
+                        marginTop: '5px',
+                        paddingTop: '11px',
+                        paddingBottom: '3px',
+                        opacity: 1,
+                        transform: 'translateY(0)',
+                    },
+                ], { duration: 300, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+            } else {
+                anim = locPanel.animate([
+                    { opacity: 0, transform: 'translateY(-5px) scale(0.985)' },
+                    { opacity: 1, transform: 'translateY(0) scale(1)' },
+                ], { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+            }
+            locPanelAnim = anim;
+            anim.onfinish = function () {
+                if (locPanelAnim === anim) locPanelAnim = null;
+                locPanel.classList.remove('is-animating');
+            };
+            anim.oncancel = function () {
+                if (locPanelAnim === anim) locPanelAnim = null;
+                locPanel.classList.remove('is-animating');
+            };
+        }
+        if (locSearchInput && !mobileCard) {
             try { locSearchInput.focus({ preventScroll: true }); } catch (error) { locSearchInput.focus(); }
         }
     }
@@ -1186,9 +1405,10 @@
         if (!opts.keepPanel) closeLocPanel(true);
     }
 
-    /* 全部来源失败且没有上次位置：不再默认沈阳，直接提示重试 / 选择城市 */
+    /* 全部来源失败且没有上次位置：不再回退固定城市，直接提示重试 / 选择城市 */
     function showLocationError() {
         currentPlace = null;
+        refreshWelcomeGreeting();
         locFailed = true;
         cancelWeatherRequest();
         weatherData = null;
@@ -1241,7 +1461,7 @@
             return;
         }
 
-        detectIpPlace(hasLast ? lastAuto.place : null).then(function (result) {
+        function applyDetected(result) {
             if (!mounted || seq !== autoSeq) return;
             var place = result.place;
             /* 同名（精确到区县）沿用上次对象，保留 GPS 精确坐标与已有天气缓存 */
@@ -1251,12 +1471,26 @@
             /* 位置没变：之前的天气刷新已经用这个地点在跑，别再取消重来 */
             if (currentPlace && currentPlace.key === place.key) return;
             applyPlace(place);
-        }).catch(function () {
-            if (!mounted || seq !== autoSeq) return;
-            /* 有上次位置就安静保留，不闪空白也不改成默认城市 */
-            if (hasLast) return;
-            requestPreciseFallback(seq);
-        });
+        }
+        /* 冷启动首次请求偶尔会超时 / 抖动：有缓存时不再一次失败就把旧位置
+           静静留到用户手动点「网络自动定位」，后台隔 1.8 秒自动补测一次；
+           同一 autoSeq 令牌，期间用户手动重测会直接作废这次补测。 */
+        function detectAttempt(isRetry) {
+            detectIpPlace(hasLast ? lastAuto.place : null).then(applyDetected).catch(function () {
+                if (!mounted || seq !== autoSeq) return;
+                if (hasLast) {
+                    if (!isRetry && navigator.onLine !== false) {
+                        window.setTimeout(function () {
+                            if (!mounted || seq !== autoSeq || navigator.onLine === false) return;
+                            detectAttempt(true);
+                        }, 1800);
+                    }
+                    return;
+                }
+                requestPreciseFallback(seq);
+            });
+        }
+        detectAttempt(false);
     }
 
     function geolocationErrorText(error) {
@@ -1265,7 +1499,7 @@
         return '暂时获取不到当前位置，请重试';
     }
 
-    /* 全部 IP 来源失败且没有上次位置：不再默认沈阳，改为请求浏览器精确定位。
+    /* 全部 IP 来源失败且没有上次位置：不再回退固定城市，改为请求浏览器精确定位。
        成功后写入自动缓存（模式仍是 auto：下次打开照常先显示它再重新探测 IP）。 */
     function requestPreciseFallback(seq) {
         if (!navigator.geolocation || window.isSecureContext === false) {
@@ -1323,25 +1557,35 @@
     }
 
     function useGpsLocation() {
+        if (gpsPending) return;
         if (!navigator.geolocation) {
             setLocMessage('这个浏览器不支持精确定位');
+            setIpHintStatus('这个浏览器不支持精确定位');
             return;
         }
         if (window.isSecureContext === false) {
             setLocMessage('精确定位需要 HTTPS 或 localhost 打开本站');
+            setIpHintStatus('当前不是 HTTPS 连接，浏览器不允许精确定位');
             return;
         }
+        gpsPending = true;
         setLocMessage('正在请求浏览器定位…');
+        setIpHintStatus('正在请求浏览器定位…', true);
         navigator.geolocation.getCurrentPosition(function (position) {
             var lat = Number(position.coords.latitude);
             var lon = Number(position.coords.longitude);
             if (!validCoords(lat, lon)) {
+                gpsPending = false;
                 setLocMessage('定位结果无效，请重试');
+                setIpHintStatus('定位结果无效，请重试');
                 return;
             }
             setLocMessage('已获取坐标，正在识别城市…');
+            setIpHintStatus('已获取坐标，正在识别城市…', true);
             reversePlaceName(lat, lon).then(function (name) {
                 if (!mounted) return;
+                gpsPending = false;
+                setIpHintStatus('', false);
                 var place = {
                     name: name,
                     latitude: lat,
@@ -1353,7 +1597,10 @@
                 applyPlace(place);
             });
         }, function (error) {
-            setLocMessage(geolocationErrorText(error));
+            gpsPending = false;
+            var text = geolocationErrorText(error);
+            setLocMessage(text);
+            setIpHintStatus(text);
         }, { enableHighAccuracy: true, timeout: 9000, maximumAge: 60000 });
     }
 
@@ -1386,6 +1633,9 @@
         locMsgEl = weatherCard.querySelector('[data-dr-loc-msg]');
         locResultsEl = weatherCard.querySelector('[data-dr-loc-results]');
         locSearchInput = weatherCard.querySelector('[data-dr-loc-input]');
+        ipHintEl = weatherCard.querySelector('[data-dr-ip-hint]');
+        ipHintStatusEl = weatherCard.querySelector('[data-dr-ip-hint-status]');
+        ipPreciseBtn = weatherCard.querySelector('[data-dr-ip-precise]');
 
         if (weatherRefreshBtn) {
             weatherRefreshBtn.addEventListener('click', function () {
@@ -1434,6 +1684,14 @@
         if (closeBtn) closeBtn.addEventListener('click', function () { closeLocPanel(true); });
         var gpsBtn = weatherCard.querySelector('[data-dr-loc-gps]');
         if (gpsBtn) gpsBtn.addEventListener('click', useGpsLocation);
+        /* 移动端 IP 提示里的「精确定位」直接触发浏览器精确定位，不用先展开面板 */
+        if (ipPreciseBtn) ipPreciseBtn.addEventListener('click', function () { useGpsLocation(); });
+        /* 提示末尾的 ×：带收起动画关掉这条提示（同一 IP 地点本次页面内不再弹，换地点再出现） */
+        var ipHintClose = weatherCard.querySelector('[data-dr-ip-hint-close]');
+        if (ipHintClose) ipHintClose.addEventListener('click', function () {
+            ipHintDismissedKey = ipHintPlaceKey();
+            hideIpHint(true);
+        });
         var autoBtn = weatherCard.querySelector('[data-dr-loc-auto]');
         if (autoBtn) autoBtn.addEventListener('click', useAutoLocation);
 
@@ -1484,9 +1742,17 @@
         });
 
         prefs = readPlacePrefs();
-        if ((prefs.mode === 'manual' || prefs.mode === 'gps') && prefs.saved) {
+        var savedMode = prefs.mode === 'manual' || prefs.mode === 'gps';
+        var savedFresh = savedMode && !!prefs.saved
+            && isFiniteNumber(prefs.ts) && prefs.ts > 0
+            && Date.now() - prefs.ts <= PLACE_SAVED_TTL;
+        if (savedFresh) {
             applyPlace(prefs.saved, { keepPanel: true });
         } else {
+            /* 手动 / 精确定位只在 10 分钟内有效；过期就回落到网络自动定位 */
+            if (savedMode) {
+                writePlacePrefs({ mode: 'auto', saved: null, lastAuto: prefs.lastAuto });
+            }
             /* 旧版本的自动定位 lastAuto（v3 及以前）不再沿用，免得先闪一下旧城市 */
             if (!readAutoCache() && prefs.lastAuto) {
                 prefs = { mode: 'auto', saved: null, lastAuto: null };
@@ -1506,27 +1772,46 @@
     }
 
     /* ==================== 欢迎卡 / 今日一句 / 最近更新 / 小站一览 ==================== */
-    function greetingForHour(hour) {
-        if (hour < 5) return '夜深了，欢迎来坐坐';
-        if (hour < 9) return '早上好，欢迎来坐坐';
-        if (hour < 12) return '上午好，欢迎来坐坐';
-        if (hour < 14) return '中午好，欢迎来坐坐';
-        if (hour < 18) return '下午好，欢迎来坐坐';
-        return '晚上好，欢迎来坐坐';
+    /* 地点名第一段就是省份（如「省 · 市 · 区」里的第一段） */
+    function placeProvince() {
+        if (!currentPlace) return '';
+        var first = String(currentPlace.name || '').split(' · ')[0].trim();
+        if (!first || first === '我的位置' || first.length > 8) return '';
+        return shortRegion(first);
+    }
+
+    function greetingForHour(hour, province) {
+        var base;
+        if (hour < 5) base = '夜深了';
+        else if (hour < 9) base = '早上好';
+        else if (hour < 12) base = '上午好';
+        else if (hour < 14) base = '中午好';
+        else if (hour < 18) base = '下午好';
+        else base = '晚上好';
+        if (!province) return base + '，欢迎来坐坐';
+        /* 省名内部用 WORD JOINER 连住，窄侧栏换行时不会把省名拆成两行 */
+        var region = String(province).split('').join('\u2060');
+        return base + '，欢迎' + region + '的朋友';
     }
 
     function welcomeCopy(now) {
         var date = now || new Date();
         return {
             date: pad2(date.getMonth() + 1) + '.' + pad2(date.getDate()) + ' ' + WEEKDAYS[date.getDay()],
-            greeting: greetingForHour(date.getHours()),
+            greeting: greetingForHour(date.getHours(), placeProvince()),
         };
     }
 
-    function welcomeCardHtml(index) {
+    function refreshWelcomeGreeting() {
+        if (!welcomeGreetingEl) return;
+        var next = greetingForHour(new Date().getHours(), placeProvince());
+        if (welcomeGreetingEl.textContent !== next) welcomeGreetingEl.textContent = next;
+    }
+
+    function welcomeCardHtml(index, mobile) {
         var copy = welcomeCopy();
         return ''
-            + '<section class="dr-card dr-welcome" style="--dr-i:' + index + '" aria-labelledby="drWelcomeTitle">'
+            + '<section class="dr-card dr-welcome' + (mobile ? ' mobile-welcome' : '') + '" style="--dr-i:' + index + '" aria-labelledby="drWelcomeTitle">'
             +   '<div class="dr-card-head">'
             +       '<span class="dr-card-label"><i class="ri-heart-line" aria-hidden="true"></i>WELCOME</span>'
             +       '<time class="dr-card-side" data-dr-date>' + esc(copy.date) + '</time>'
@@ -1639,11 +1924,19 @@
         }).join('');
     }
 
-    function quoteCardHtml(index) {
+    function routeClass(opt) {
+        return opt && opt.views ? ' dr-route dr-route-' + (opt.tier || 'pri') : '';
+    }
+
+    function routeData(opt) {
+        return opt && opt.views ? ' data-dr-views="' + esc(opt.views) + '"' : '';
+    }
+
+    function quoteCardHtml(index, routeOpt) {
         var quote = pickQuote();
         currentQuote = quote;
         return ''
-            + '<section class="dr-card dr-quote" style="--dr-i:' + index + '" aria-label="今日一句">'
+            + '<section class="dr-card dr-quote' + routeClass(routeOpt) + '"' + routeData(routeOpt) + ' style="--dr-i:' + index + '" aria-label="今日一句">'
             +   '<div class="dr-card-head">'
             +       '<span class="dr-card-label"><i class="ri-bookmark-3-line" aria-hidden="true"></i>今日一句</span>'
             +       '<span class="dr-card-side dr-quote-no" data-dr-quote-no>No.' + pad2(quote.no) + '</span>'
@@ -1712,7 +2005,8 @@
         return matched ? matched[1] + '.' + matched[2] + '.' + matched[3] : '';
     }
 
-    function latestCardHtml(post, index) {
+    function latestCardHtml(post, index, routeOpt) {
+        var isRoute = !!(routeOpt && routeOpt.views);
         var href = baseUrl() + 'posts/' + encodeURIComponent(post.id) + '/';
         cachedLatest = post;
         cachedLatestHref = href;
@@ -1724,12 +2018,12 @@
             : '<span></span>';
         var date = shortDate(post.updated || post.date);
         return ''
-            + '<section class="dr-card dr-latest" style="--dr-i:' + index + '" aria-labelledby="drLatestTitle">'
+            + '<section class="dr-card dr-latest' + routeClass(routeOpt) + '"' + routeData(routeOpt) + ' style="--dr-i:' + index + '" ' + (isRoute ? 'aria-label="最近更新"' : 'aria-labelledby="drLatestTitle"') + '>'
             +   '<div class="dr-card-head">'
             +       '<span class="dr-card-label"><i class="ri-article-line" aria-hidden="true"></i>最近更新</span>'
             +   '</div>'
             +   '<a class="dr-latest-link" href="' + esc(href) + '" data-dr-latest-link data-article-id="' + esc(post.id) + '">'
-            +       '<h2 class="dr-latest-title" id="drLatestTitle">' + esc(post.title) + '</h2>'
+            +       '<h2 class="dr-latest-title"' + (isRoute ? '' : ' id="drLatestTitle"') + '>' + esc(post.title) + '</h2>'
             +       '<div class="dr-latest-meta">' + tagsHtml
             +           '<span class="dr-latest-date">' + esc(date) + '</span>'
             +       '</div>'
@@ -1738,11 +2032,11 @@
             + '</section>';
     }
 
-    function statsCardHtml(posts, index) {
+    function statsCardHtml(posts, index, routeOpt) {
         cachedPostsCount = posts.length;
         var tagCount = cachedTagStats.length;
         return ''
-            + '<section class="dr-card dr-stats-card" style="--dr-i:' + index + '" aria-label="小站一览">'
+            + '<section class="dr-card dr-stats-card' + routeClass(routeOpt) + '"' + routeData(routeOpt) + ' style="--dr-i:' + index + '" aria-label="小站一览">'
             +   '<div class="dr-card-head">'
             +       '<span class="dr-card-label"><i class="ri-file-list-3-line" aria-hidden="true"></i>小站一览</span>'
             +   '</div>'
@@ -1754,7 +2048,7 @@
             + '</section>';
     }
 
-    function tagsCardHtml(index) {
+    function tagsCardHtml(index, routeOpt) {
         if (!cachedTagStats.length) return '';
         var chips = cachedTagStats.map(function (item) {
             var href = baseUrl() + 'tags/' + encodeURIComponent(item.name) + '/';
@@ -1764,7 +2058,7 @@
                 + '</a>';
         }).join('');
         return ''
-            + '<section class="dr-card dr-tags-card" style="--dr-i:' + index + '" aria-label="标签">'
+            + '<section class="dr-card dr-tags-card' + routeClass(routeOpt) + '"' + routeData(routeOpt) + ' style="--dr-i:' + index + '" aria-label="标签">'
             +   '<div class="dr-card-head">'
             +       '<span class="dr-card-label"><i class="ri-price-tag-3-line" aria-hidden="true"></i>标签</span>'
             +       '<span class="dr-card-side">' + cachedTagStats.length + ' 个</span>'
@@ -1773,20 +2067,835 @@
             + '</section>';
     }
 
+    /* ==================== 新增卡片：随机 / 精选置顶 / 站点年轮 / 快捷入口 / 最近足迹 ==================== */
+    function publicPostList() {
+        return collectPosts().filter(function (post) {
+            return post.isPublic !== false && !post.externalPage;
+        });
+    }
+
+    function postHref(post) {
+        return baseUrl() + 'posts/' + encodeURIComponent(post.id) + '/';
+    }
+
+    function firstPostTag(post) {
+        return Array.isArray(post.tags) && post.tags.length ? String(post.tags[0]) : '';
+    }
+
+    function pickRandomPost(excludeId) {
+        var list = publicPostList();
+        if (!list.length) return null;
+        var pool = list.filter(function (post) { return post.id !== excludeId; });
+        if (!pool.length) pool = list;
+        return pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    function randomCardHtml(index, routeOpt) {
+        var post = pickRandomPost(null);
+        cachedRandom = post;
+        if (!post) return '';
+        var tag = firstPostTag(post);
+        return ''
+            + '<section class="dr-card dr-random' + routeClass(routeOpt) + '"' + routeData(routeOpt) + ' style="--dr-i:' + index + '" aria-label="随机一篇">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-lightbulb-line" aria-hidden="true"></i>随机一篇</span>'
+            +       '<span class="dr-card-side" data-dr-random-date>' + esc(shortDate(post.updated || post.date)) + '</span>'
+            +   '</div>'
+            +   '<a class="dr-random-link" href="' + esc(postHref(post)) + '" data-dr-open-article data-article-id="' + esc(post.id) + '">'
+            +       '<h2 class="dr-random-title" data-dr-random-title>' + esc(post.title) + '</h2>'
+            +       '<span class="dr-random-tag" data-dr-random-tag>' + (tag ? '#' + esc(tag) : '') + '</span>'
+            +   '</a>'
+            +   '<div class="dr-random-foot">'
+            +       '<button class="dr-random-shuffle" type="button" data-dr-random-shuffle>'
+            +           '<i class="ri-refresh-line" aria-hidden="true"></i>换一篇'
+            +       '</button>'
+            +       '<a class="dr-random-all" href="' + esc(baseUrl() + 'index.html?view=blog') + '" data-dr-goto-blog>全部文章<i class="ri-arrow-right-line" aria-hidden="true"></i></a>'
+            +   '</div>'
+            + '</section>';
+    }
+
+    function renderRandomCards(post) {
+        if (!post) return;
+        cachedRandom = post;
+        var href = postHref(post);
+        var tag = firstPostTag(post);
+        var date = shortDate(post.updated || post.date);
+        var cards = document.querySelectorAll('.dr-random');
+        for (var i = 0; i < cards.length; i += 1) {
+            var card = cards[i];
+            var link = card.querySelector('.dr-random-link');
+            if (link) {
+                link.setAttribute('href', href);
+                link.setAttribute('data-article-id', String(post.id));
+            }
+            var title = card.querySelector('[data-dr-random-title]');
+            if (title) title.textContent = post.title;
+            var tagEl = card.querySelector('[data-dr-random-tag]');
+            if (tagEl) tagEl.textContent = tag ? '#' + tag : '';
+            var dateEl = card.querySelector('[data-dr-random-date]');
+            if (dateEl) dateEl.textContent = date;
+        }
+    }
+
+    function pinnedCardHtml(posts, index, routeOpt) {
+        var pinned = posts.filter(function (post) {
+            return post.pinned === true && post.isPublic !== false && !post.externalPage;
+        }).slice(0, 2);
+        cachedPinned = pinned;
+        if (!pinned.length) return '';
+        var rows = pinned.map(function (post) {
+            var tag = firstPostTag(post);
+            var meta = (tag ? '#' + esc(tag) + ' · ' : '') + esc(shortDate(post.updated || post.date));
+            return '<a class="dr-pin-link" href="' + esc(postHref(post)) + '" data-dr-open-article data-article-id="' + esc(post.id) + '">'
+                + '<span class="dr-pin-title">' + esc(post.title) + '</span>'
+                + '<span class="dr-pin-meta">' + meta + '</span>'
+                + '</a>';
+        }).join('');
+        return ''
+            + '<section class="dr-card dr-pinned' + routeClass(routeOpt) + '"' + routeData(routeOpt) + ' style="--dr-i:' + index + '" aria-label="精选置顶">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-pushpin-2-line" aria-hidden="true"></i>精选置顶</span>'
+            +       '<span class="dr-card-side">' + pinned.length + ' 篇</span>'
+            +   '</div>'
+            +   '<div class="dr-pin-list">' + rows + '</div>'
+            + '</section>';
+    }
+
+    function countPostWords(text) {
+        var plain = String(text || '')
+            .replace(/<[^>]*>/g, ' ')
+            .replace(/https?:\/\/\S+/g, ' ')
+            .replace(/[#>*_`~\-\[\]()!|]/g, ' ');
+        var cn = (plain.match(/[\u4e00-\u9fff]/g) || []).length;
+        var en = (plain.replace(/[\u4e00-\u9fff]/g, ' ').match(/[A-Za-z0-9]+/g) || []).length;
+        return cn + en;
+    }
+
+    function formatWordCount(count) {
+        if (!count) return '0';
+        if (count >= 10000) return (count / 10000).toFixed(1).replace(/\.0$/, '') + ' 万';
+        if (count >= 1000) return (count / 1000).toFixed(1).replace(/\.0$/, '') + ' 千';
+        return String(count);
+    }
+
+    function buildYearbook(posts) {
+        var visible = posts.filter(function (post) {
+            return post.isPublic !== false && !post.externalPage;
+        });
+        var monthCounts = {};
+        var words = 0;
+        var latestKey = '';
+        visible.forEach(function (post) {
+            var date = String(post.updated || post.date || '');
+            var matched = /^(\d{4})-(\d{2})/.exec(date);
+            if (matched) {
+                var key = matched[1] + '-' + matched[2];
+                monthCounts[key] = (monthCounts[key] || 0) + 1;
+                if (key > latestKey) latestKey = key;
+            }
+            if (post.content) words += countPostWords(post.content);
+        });
+        if (!latestKey) return null;
+        var year = Number(latestKey.slice(0, 4));
+        var month = Number(latestKey.slice(5, 7));
+        var months = [];
+        var maxCount = 1;
+        for (var off = 6; off >= 0; off -= 1) {
+            var dateObj = new Date(year, month - 1 - off, 1);
+            var key = dateObj.getFullYear() + '-' + pad2(dateObj.getMonth() + 1);
+            var count = monthCounts[key] || 0;
+            if (count > maxCount) maxCount = count;
+            months.push({ label: (dateObj.getMonth() + 1) + '月', count: count });
+        }
+        return {
+            months: months,
+            maxCount: maxCount,
+            total: posts.length,
+            words: words,
+            year: year,
+            latestLabel: month + ' 月',
+        };
+    }
+
+    function yearbookCardHtml(posts, index, routeOpt) {
+        var data = buildYearbook(posts);
+        cachedYearbook = data;
+        if (!data) return '';
+        var bars = data.months.map(function (item, i) {
+            var pct = Math.round(item.count / data.maxCount * 100);
+            return '<span class="dr-yb-col">'
+                + '<span class="dr-yb-bar' + (i === data.months.length - 1 ? ' is-last' : '') + '" style="height:' + pct + '%"></span>'
+                + '<span class="dr-yb-mon">' + item.label + '</span>'
+                + '</span>';
+        }).join('');
+        return ''
+            + '<section class="dr-card dr-yearbook' + routeClass(routeOpt) + '"' + routeData(routeOpt) + ' style="--dr-i:' + index + '" aria-label="站点年轮">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-calendar-line" aria-hidden="true"></i>站点年轮</span>'
+            +       '<span class="dr-card-side">' + data.year + '</span>'
+            +   '</div>'
+            +   '<div class="dr-yb-bars" aria-hidden="true">' + bars + '</div>'
+            +   '<div class="dr-yb-stats">'
+            +       '<span><strong>' + data.total + '</strong> 篇</span>'
+            +       '<span><strong>' + esc(formatWordCount(data.words)) + '</strong> 字</span>'
+            +       '<span><strong>' + esc(data.latestLabel) + '</strong> 更新</span>'
+            +   '</div>'
+            + '</section>';
+    }
+
+    function linksCardHtml(index, routeOpt) {
+        var prefix = baseUrl() + 'index.html?view=';
+        var items = [
+            ['archive', '归档', 'ri-archive-line'],
+            ['tags', '标签', 'ri-price-tag-3-line'],
+            ['tweaks', '折腾', 'ri-tools-line'],
+            ['music', '歌单', 'ri-music-2-line'],
+            ['feedback', '反馈', 'ri-feedback-line'],
+            ['about', '关于', 'ri-user-3-line'],
+        ];
+        var links = items.map(function (item) {
+            return '<a class="dr-quick-link" href="' + esc(prefix + item[0]) + '">'
+                + '<i class="' + item[2] + '" aria-hidden="true"></i><span>' + item[1] + '</span>'
+                + '</a>';
+        }).join('');
+        return ''
+            + '<section class="dr-card dr-links' + routeClass(routeOpt) + '"' + routeData(routeOpt) + ' style="--dr-i:' + index + '" aria-label="快捷入口">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-apps-2-line" aria-hidden="true"></i>快捷入口</span>'
+            +   '</div>'
+            +   '<div class="dr-links-grid">' + links + '</div>'
+            + '</section>';
+    }
+
+    function readRecentReadIds() {
+        try {
+            var raw = JSON.parse(localStorage.getItem(RECENT_READ_KEY) || '[]');
+            if (!Array.isArray(raw)) return [];
+            return raw.map(Number).filter(isFiniteNumber).slice(0, 3);
+        } catch (error) {
+            return [];
+        }
+    }
+
+    function writeRecentReadIds(ids) {
+        try { localStorage.setItem(RECENT_READ_KEY, JSON.stringify(ids.slice(0, 3))); } catch (error) {}
+    }
+
+    function rememberRead(id) {
+        id = Number(id);
+        if (!isFiniteNumber(id)) return;
+        var next = [id].concat(readRecentReadIds().filter(function (item) { return item !== id; })).slice(0, 3);
+        writeRecentReadIds(next);
+        refreshFootprintCards();
+    }
+
+    function readRecentListen() {
+        try {
+            var raw = JSON.parse(localStorage.getItem(RECENT_LISTEN_KEY) || '[]');
+            if (!Array.isArray(raw)) return [];
+            return raw.filter(function (item) { return item && item.title; }).slice(0, 3);
+        } catch (error) {
+            return [];
+        }
+    }
+
+    function writeRecentListen(items) {
+        try { localStorage.setItem(RECENT_LISTEN_KEY, JSON.stringify(items.slice(0, 3))); } catch (error) {}
+    }
+
+    function recentReadListHtml() {
+        var ids = readRecentReadIds();
+        var posts = collectPosts();
+        var rows = [];
+        ids.forEach(function (id) {
+            for (var i = 0; i < posts.length; i += 1) {
+                var post = posts[i];
+                if (post.id === id && post.isPublic !== false) {
+                    rows.push('<a class="dr-foot-item" href="' + esc(postHref(post)) + '" data-dr-open-article data-article-id="' + esc(post.id) + '">'
+                        + '<span class="dr-foot-item-title">' + esc(post.title) + '</span>'
+                        + '</a>');
+                    break;
+                }
+            }
+        });
+        if (!rows.length) return '<span class="dr-foot-empty">还没有阅读记录</span>';
+        return rows.slice(0, 2).join('');
+    }
+
+    function recentListenListHtml() {
+        var items = readRecentListen().slice(0, 2).map(function (item) {
+            return { title: item.title, artist: item.artist || '' };
+        });
+        var tracks = Array.isArray(window.ANNIE_MUSIC_TRACKS) ? window.ANNIE_MUSIC_TRACKS : [];
+        if (items.length < 2) {
+            for (var i = 0; i < tracks.length && items.length < 2; i += 1) {
+                var track = tracks[i];
+                if (!track || !track.title) continue;
+                var exists = items.some(function (item) { return item.title === track.title; });
+                if (!exists) items.push({ title: track.title, artist: track.artist || '' });
+            }
+        }
+        if (!items.length) return '<span class="dr-foot-empty">去歌单挑一首</span>';
+        var href = baseUrl() + 'index.html?view=music';
+        return items.map(function (item) {
+            return '<a class="dr-foot-item" href="' + esc(href) + '">'
+                + '<span class="dr-foot-item-title">' + esc(item.title) + '</span>'
+                + '<span class="dr-foot-item-meta">' + esc(item.artist || '去听') + '</span>'
+                + '</a>';
+        }).join('');
+    }
+
+    function footprintCardHtml(index) {
+        return ''
+            + '<section class="dr-card dr-footprint" style="--dr-i:' + index + '" aria-label="最近足迹">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-history-line" aria-hidden="true"></i>最近足迹</span>'
+            +   '</div>'
+            +   '<div class="dr-foot-sec">'
+            +       '<span class="dr-foot-label"><i class="ri-article-line" aria-hidden="true"></i>最近在读</span>'
+            +       '<div class="dr-foot-list" data-dr-foot-read>' + recentReadListHtml() + '</div>'
+            +   '</div>'
+            +   '<div class="dr-foot-sec">'
+            +       '<span class="dr-foot-label"><i class="ri-music-2-line" aria-hidden="true"></i>最近常听</span>'
+            +       '<div class="dr-foot-list" data-dr-foot-listen>' + recentListenListHtml() + '</div>'
+            +   '</div>'
+            + '</section>';
+    }
+
+    function refreshFootprintCards() {
+        var readEls = document.querySelectorAll('[data-dr-foot-read]');
+        for (var i = 0; i < readEls.length; i += 1) readEls[i].innerHTML = recentReadListHtml();
+        var listenEls = document.querySelectorAll('[data-dr-foot-listen]');
+        for (var j = 0; j < listenEls.length; j += 1) listenEls[j].innerHTML = recentListenListHtml();
+    }
+
+    function captureListenNow() {
+        var titleEl = document.getElementById('musicEntryTitle');
+        if (!titleEl) return;
+        var title = String(titleEl.textContent || '').trim();
+        if (!title) return;
+        var metaEl = document.getElementById('musicEntryMeta');
+        var rawMeta = metaEl ? String(metaEl.textContent || '').trim() : '';
+        var artist = rawMeta.split(' · ')[0];
+        var tracks = Array.isArray(window.ANNIE_MUSIC_TRACKS) ? window.ANNIE_MUSIC_TRACKS : [];
+        for (var i = 0; i < tracks.length; i += 1) {
+            if (tracks[i] && tracks[i].title === title) {
+                artist = tracks[i].artist || artist;
+                break;
+            }
+        }
+        var list = readRecentListen().filter(function (item) {
+            return !(item.title === title && (item.artist || '') === artist);
+        });
+        list.unshift({ title: title, artist: artist });
+        writeRecentListen(list.slice(0, 3));
+        refreshFootprintCards();
+    }
+
+    function initMusicTracking() {
+        if (musicWatch) return;
+        var titleEl = document.getElementById('musicEntryTitle');
+        if (titleEl && typeof MutationObserver === 'function') {
+            musicWatch = new MutationObserver(captureListenNow);
+            musicWatch.observe(titleEl, { childList: true, subtree: true, characterData: true });
+            var metaEl = document.getElementById('musicEntryMeta');
+            if (metaEl) musicWatch.observe(metaEl, { childList: true, subtree: true, characterData: true });
+        }
+        var toggle = document.getElementById('musicEntryToggle');
+        if (toggle) toggle.addEventListener('click', function () { window.setTimeout(captureListenNow, 50); });
+    }
+
+    function bindReadTracking() {
+        if (readTrackerBound) return;
+        readTrackerBound = true;
+        document.addEventListener('click', function (event) {
+            var target = event.target && event.target.closest ? event.target : null;
+            if (!target) return;
+            if (target.closest('.options, .post-menu')) return;
+            var link = target.closest('[data-dr-open-article]');
+            if (link) {
+                rememberRead(parseInt(link.getAttribute('data-article-id'), 10));
+                return;
+            }
+            var card = target.closest('.post-card[data-article-id]');
+            if (card) rememberRead(parseInt(card.getAttribute('data-article-id'), 10));
+        }, true);
+    }
+
+    /* ==================== 子页上下文卡片（非首页视图） ====================
+       桌面两侧栏在非首页视图里换一套卡片：左栏是当前页面的速览 / 提示 + 随机一篇，
+       右栏是站点数据与延伸阅读。它们与首页卡片共用同一套 .dr-card / 右键菜单 /
+       骨架样式，由 html[data-dr-view] 切换，不发额外请求。
+       支持的视图：文章列表 / 归档 / 折腾 / 标签 / 关于 / 歌单 / 文章详情 /
+       反馈 / 感谢 / 评论；电影视图整屏播放，不挂侧栏卡片。 */
+    function routeTier(views, tier) {
+        return { views: views, tier: tier || 'pri' };
+    }
+
+    function routeMetricsHtml(items) {
+        return '<div class="dr-route-metrics">' + items.map(function (item) {
+            return '<div class="dr-route-metric">'
+                + '<strong>' + esc(item[0]) + '</strong>'
+                + '<span>' + esc(item[1]) + '</span>'
+                + '</div>';
+        }).join('') + '</div>';
+    }
+
+    function searchRouteCardHtml(index, views, tier) {
+        return ''
+            + '<section class="dr-card dr-route-search' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="找文章">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-search-line" aria-hidden="true"></i>找文章</span>'
+            +       '<span class="dr-card-side">Ctrl K</span>'
+            +   '</div>'
+            +   '<p class="dr-route-desc">按标题、标签或正文关键词搜索全站内容。</p>'
+            +   '<button class="dr-route-search-btn" type="button" data-dr-search-open>'
+            +       '<i class="ri-search-line" aria-hidden="true"></i><span>搜索全站内容</span>'
+            +   '</button>'
+            + '</section>';
+    }
+
+    function archiveYearStats(posts) {
+        /* 口径跟归档页一致：按页面实际列出的文章统计年份（含暂不公开条目） */
+        var counts = {};
+        var total = 0;
+        posts.forEach(function (post) {
+            var matched = /^(\d{4})/.exec(String(post.updated || post.date || ''));
+            if (!matched) return;
+            counts[matched[1]] = (counts[matched[1]] || 0) + 1;
+            total += 1;
+        });
+        var years = Object.keys(counts).sort(function (a, b) { return b.localeCompare(a); });
+        return {
+            total: total,
+            list: years.map(function (year) { return { year: year, count: counts[year] }; }),
+        };
+    }
+
+    function archiveOverviewCardHtml(index, views, tier) {
+        var stats = archiveYearStats(collectPosts());
+        if (!stats.list.length) return '';
+        var max = 1;
+        stats.list.forEach(function (item) { if (item.count > max) max = item.count; });
+        var rows = stats.list.map(function (item) {
+            var pct = Math.max(8, Math.round(item.count / max * 100));
+            return '<li>'
+                + '<button type="button" class="dr-route-year" data-dr-archive-year="' + esc(item.year) + '">'
+                +   '<span class="dr-route-year-name">' + esc(item.year) + '</span>'
+                +   '<span class="dr-route-year-track" aria-hidden="true"><span class="dr-route-year-fill" style="width:' + pct + '%"></span></span>'
+                +   '<span class="dr-route-year-count">' + item.count + ' 篇</span>'
+                + '</button>'
+                + '</li>';
+        }).join('');
+        return ''
+            + '<section class="dr-card dr-route-archive-card' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="归档速览">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-archive-line" aria-hidden="true"></i>归档速览</span>'
+            +       '<span class="dr-card-side">' + stats.total + ' 篇</span>'
+            +   '</div>'
+            +   '<ul class="dr-route-years">' + rows + '</ul>'
+            + '</section>';
+    }
+
+    function tweaksOverviewCardHtml(index, views, tier) {
+        var raw = Array.isArray(window.BLOG_TWEAKS) ? window.BLOG_TWEAKS : [];
+        var items = raw.filter(function (item) { return !!(item && item.label); });
+        if (!items.length) return '';
+        var rows = items.slice(0, 2).map(function (item) {
+            var short = String(item.date || '').replace(/^\d{4}\//, '');
+            return '<li>'
+                + '<button type="button" class="dr-route-ov-item" data-dr-tweak-date="' + esc(item.date || '') + '">'
+                +   '<time class="dr-route-ov-date">' + esc(short) + '</time>'
+                +   '<span class="dr-route-ov-label">'
+                +       (item.emoji ? '<span class="dr-route-ov-emoji" aria-hidden="true">' + esc(item.emoji) + '</span>' : '')
+                +       esc(item.label)
+                +   '</span>'
+                + '</button>'
+                + '</li>';
+        }).join('');
+        return ''
+            + '<section class="dr-card dr-route-tweaks-card' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="折腾速览">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-tools-line" aria-hidden="true"></i>折腾速览</span>'
+            +       '<span class="dr-card-side">' + items.length + ' 条</span>'
+            +   '</div>'
+            +   '<p class="dr-route-desc">来不及写成长文的小更新，都堆在这里。</p>'
+            +   '<ul class="dr-route-ov-list">' + rows + '</ul>'
+            + '</section>';
+    }
+
+    function tagRankCardHtml(index, views, tier) {
+        var top = cachedTagStats.slice(0, 6);
+        if (!top.length) return '';
+        var max = top[0].count || 1;
+        var rows = top.map(function (item) {
+            var pct = Math.max(10, Math.round(item.count / max * 100));
+            var href = baseUrl() + 'tags/' + encodeURIComponent(item.name) + '/';
+            return '<a class="dr-route-tagrow" href="' + esc(href) + '">'
+                + '<span class="dr-route-tag-name">#' + esc(item.name) + '</span>'
+                + '<span class="dr-route-tag-track" aria-hidden="true"><span class="dr-route-tag-fill" style="width:' + pct + '%"></span></span>'
+                + '<span class="dr-route-tag-n">' + item.count + '</span>'
+                + '</a>';
+        }).join('');
+        return ''
+            + '<section class="dr-card dr-route-tag-rank' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="热门标签">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-price-tag-3-line" aria-hidden="true"></i>热门标签</span>'
+            +       '<span class="dr-card-side">' + cachedTagStats.length + ' 个</span>'
+            +   '</div>'
+            +   '<div class="dr-route-tag-list">' + rows + '</div>'
+            + '</section>';
+    }
+
+    function aboutInfoCardHtml(index, views, tier) {
+        var posts = collectPosts();
+        var visible = publicPostList();
+        var data = cachedYearbook || buildYearbook(posts);
+        var latest = latestPost(posts);
+        var latestText = latest ? shortDate(latest.updated || latest.date) : '';
+        return ''
+            + '<section class="dr-card dr-route-about-card' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="小站名片">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-information-line" aria-hidden="true"></i>小站名片</span>'
+            +       '<span class="dr-card-side">SITE</span>'
+            +   '</div>'
+            +   routeMetricsHtml([
+                    [String(visible.length), '篇文章'],
+                    [formatWordCount(data ? data.words : 0), '总字数（约）'],
+                ])
+            +   '<p class="dr-route-desc">' + (latestText ? '最近更新 ' + esc(latestText) + ' · ' : '') + '一个人的独立博客，慢慢写，也慢慢改。</p>'
+            +   '<div class="dr-route-actions">'
+            +       '<a class="dr-route-btn" href="' + esc(baseUrl() + 'feed.xml') + '" target="_blank" rel="noopener"><i class="ri-rss-line" aria-hidden="true"></i>RSS 订阅</a>'
+            +       '<a class="dr-route-btn" href="' + esc(baseUrl() + 'index.html?view=tags') + '"><i class="ri-price-tag-3-line" aria-hidden="true"></i>标签总览</a>'
+            +   '</div>'
+            + '</section>';
+    }
+
+    function musicNowCardHtml(index, views, tier) {
+        var tracks = (Array.isArray(window.ANNIE_MUSIC_TRACKS) ? window.ANNIE_MUSIC_TRACKS : []).filter(function (track) {
+            return !!(track && track.title);
+        });
+        var titleEl = document.getElementById('musicEntryTitle');
+        var metaEl = document.getElementById('musicEntryMeta');
+        var modeEl = document.getElementById('musicViewModeText');
+        var title = titleEl ? String(titleEl.textContent || '').trim() : '';
+        var meta = metaEl ? String(metaEl.textContent || '').trim() : '';
+        var mode = modeEl ? String(modeEl.textContent || '').trim() : '';
+        if (!title && tracks[0]) title = tracks[0].title;
+        if (!meta && tracks[0]) meta = tracks[0].artist || '';
+        if (!mode) mode = '顺序播放';
+        var countText = tracks.length ? tracks.length + ' 首' : '歌单';
+        return ''
+            + '<section class="dr-card dr-route-music' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="歌单速览">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-music-2-line" aria-hidden="true"></i>歌单速览</span>'
+            +       '<span class="dr-card-side" data-dr-music-count>' + esc(countText) + '</span>'
+            +   '</div>'
+            +   '<div class="dr-route-music-top">'
+            +       '<span class="dr-route-music-status"><i class="ri-music-2-line" aria-hidden="true"></i>当前曲目</span>'
+            +       '<span class="dr-route-music-mode" data-dr-music-mode>' + esc(mode) + '</span>'
+            +   '</div>'
+            +   '<strong class="dr-route-music-title" data-dr-music-title>' + esc(title || '还没有曲目') + '</strong>'
+            +   '<span class="dr-route-music-meta" data-dr-music-meta>' + esc(meta) + '</span>'
+            +   '<button class="dr-route-btn" type="button" data-dr-music-open><i class="ri-play-line" aria-hidden="true"></i>打开播放页</button>'
+            + '</section>';
+    }
+
+    function articleInfoCardHtml(index, views, tier) {
+        return ''
+            + '<section class="dr-card dr-route-article' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="本文速览">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-file-text-line" aria-hidden="true"></i>本文速览</span>'
+            +       '<span class="dr-card-side" data-dr-article-date></span>'
+            +   '</div>'
+            +   '<h2 class="dr-route-article-title" data-dr-article-title>正在读取文章…</h2>'
+            +   '<p class="dr-route-article-excerpt" data-dr-article-excerpt hidden></p>'
+            +   '<div class="dr-route-metrics">'
+            +       '<div class="dr-route-metric"><strong data-dr-article-words>—</strong><span>字数（约）</span></div>'
+            +       '<div class="dr-route-metric"><strong data-dr-article-minutes>—</strong><span>分钟读完</span></div>'
+            +   '</div>'
+            +   '<div class="dr-route-pills" data-dr-article-tags></div>'
+            + '</section>';
+    }
+
+    function relatedCardHtml(index, views, tier) {
+        return ''
+            + '<section class="dr-card dr-route-related' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="相关文章">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-link" aria-hidden="true"></i><span data-dr-related-label>相关文章</span></span>'
+            +       '<span class="dr-card-side" data-dr-related-count></span>'
+            +   '</div>'
+            +   '<div class="dr-route-related-list" data-dr-related-list><p class="dr-route-related-empty">正在挑选…</p></div>'
+            + '</section>';
+    }
+
+    function tipRouteCardHtml(index, views, tier, cfg) {
+        var actions = (cfg.actions || []).join('');
+        return ''
+            + '<section class="dr-card dr-route-tip' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="' + esc(cfg.label) + '">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="' + esc(cfg.icon) + '" aria-hidden="true"></i>' + esc(cfg.label) + '</span>'
+            +   '</div>'
+            +   '<p class="dr-route-tip-title">' + esc(cfg.title) + '</p>'
+            +   '<p class="dr-route-desc">' + esc(cfg.text) + '</p>'
+            +   (actions ? '<div class="dr-route-actions">' + actions + '</div>' : '')
+            + '</section>';
+    }
+
+    /* 反馈 / 感谢 / 评论三个视图的提示卡文案：桌面侧栏与移动端共用一份 */
+    function routeTipCardSpec(view) {
+        if (view === 'feedback') {
+            return {
+                label: '反馈小贴士',
+                icon: 'ri-feedback-line',
+                title: '怎么说更有用',
+                text: '带上页面地址、浏览器和复现步骤；排版或功能问题最好附一张截图，定位起来会快很多。',
+                actions: ['<a class="dr-route-btn" href="' + esc(baseUrl()) + '" data-goto-home><i class="ri-home-5-line" aria-hidden="true"></i>回到首页</a>'],
+            };
+        }
+        if (view === 'thanks') {
+            return {
+                label: '谢谢你',
+                icon: 'ri-heart-line',
+                title: '留言已经收到',
+                text: '谢谢你的反馈。页面会在倒计时结束后自动回到首页，也可以现在就回去。',
+                actions: ['<a class="dr-route-btn" href="' + esc(baseUrl()) + '" data-goto-home><i class="ri-home-5-line" aria-hidden="true"></i>回到首页</a>'],
+            };
+        }
+        if (view === 'comments') {
+            return {
+                label: '留言提示',
+                icon: 'ri-chat-3-line',
+                title: '怎么聊更自在',
+                text: '评论由 Giscus 提供，登录 GitHub 后就能发言。对文不对人，说得具体一点会更容易聊起来。',
+                actions: ['<a class="dr-route-btn" href="' + esc(baseUrl() + 'index.html?view=blog') + '" data-dr-goto-blog><i class="ri-article-line" aria-hidden="true"></i>全部文章</a>'],
+            };
+        }
+        return null;
+    }
+
+    function buildRouteRailHtml(side) {
+        var posts = collectPosts();
+        var out = [];
+        function push(html) { if (html) out.push(html); }
+        if (side === 'left') {
+            push(searchRouteCardHtml(0, 'blog', 'pri'));
+            push(archiveOverviewCardHtml(0, 'archive', 'pri'));
+            push(tweaksOverviewCardHtml(0, 'tweaks', 'pri'));
+            push(tagRankCardHtml(0, 'tags', 'pri'));
+            push(aboutInfoCardHtml(0, 'about', 'pri'));
+            push(musicNowCardHtml(0, 'music', 'pri'));
+            push(articleInfoCardHtml(0, 'article', 'pri'));
+            ['feedback', 'thanks', 'comments'].forEach(function (view) {
+                var spec = routeTipCardSpec(view);
+                if (spec) push(tipRouteCardHtml(0, view, 'pri', spec));
+            });
+            push(randomCardHtml(1, routeTier('blog archive tweaks tags about music feedback thanks comments', 'sec')));
+            push(pinnedCardHtml(posts, 1, routeTier('article', 'sec')));
+        } else {
+            var latest = latestPost(posts);
+            if (latest) push(latestCardHtml(latest, 1, routeTier('tweaks', 'pri')));
+            push(relatedCardHtml(1, 'article comments', 'pri'));
+            push(statsCardHtml(posts, 1, routeTier('about', 'pri')));
+            push(quoteCardHtml(1, routeTier('tweaks tags music feedback comments', 'pri')));
+            push(yearbookCardHtml(posts, 0, routeTier('blog archive tags about music article thanks', 'pri')));
+            push(tagsCardHtml(1, routeTier('blog', 'sec')));
+            push(pinnedCardHtml(posts, 1, routeTier('archive', 'sec')));
+            push(linksCardHtml(2, routeTier('feedback thanks', 'pri')));
+            push(linksCardHtml(2, routeTier('blog archive tweaks tags about music article comments', 'ter')));
+        }
+        return out.join('');
+    }
+
+    /* 当前文章 / 评论视图对应的文章对象：侧栏卡片与正文共用一篇数据 */
+    function currentArticlePost() {
+        var titleEl = document.getElementById('articleTitle');
+        var article = document.getElementById('view-article');
+        var title = '';
+        if (titleEl && !titleEl.hidden && article && article.classList.contains('active')) {
+            title = String(titleEl.textContent || '').trim();
+        }
+        if (!title) {
+            var commentsTitle = document.getElementById('commentsViewTitle');
+            if (commentsTitle) title = String(commentsTitle.textContent || '').trim();
+        }
+        if (title && title !== '评论') {
+            var posts = collectPosts();
+            for (var i = 0; i < posts.length; i += 1) {
+                if (String(posts[i].title || '').trim() === title) return posts[i];
+            }
+        }
+        var matched = /\/posts\/([^/]+)\/?/.exec(location.pathname || '');
+        if (matched) {
+            var id = matched[1];
+            try { id = decodeURIComponent(id); } catch (error) {}
+            var all = collectPosts();
+            for (var j = 0; j < all.length; j += 1) {
+                if (String(all[j].id) === id) return all[j];
+            }
+        }
+        return null;
+    }
+
+    /* 只有内容真的变了才写 DOM：移动端子页卡片和视图一起在 #app 里，
+       无脑重写 textContent 会被 #app 的 MutationObserver 再次触发，形成死循环。 */
+    function setTextIfChanged(node, text) {
+        if (!node) return;
+        var next = String(text == null ? '' : text);
+        if (node.textContent !== next) node.textContent = next;
+    }
+
+    function syncArticleInfoCards() {
+        var cards = document.querySelectorAll('.dr-route-article');
+        if (!cards.length) return;
+        var post = currentArticlePost();
+        var title = post ? String(post.title || '') : '';
+        var dateText = post ? shortDate(post.updated || post.date) : '';
+        var words = 0;
+        if (post && post.content) words = countPostWords(post.content);
+        if (!words) {
+            var contentEl = document.getElementById('articleContent');
+            if (contentEl) words = countPostWords(contentEl.textContent || '');
+        }
+        var minutes = words ? Math.max(1, Math.round(words / 300)) : 0;
+        var excerpt = post && post.excerpt ? String(post.excerpt).trim() : '';
+        var tags = post && Array.isArray(post.tags) ? post.tags.filter(Boolean).slice(0, 4) : [];
+        var tagsHtml = tags.map(function (tag) {
+            return '<span class="dr-route-pill">#' + esc(tag) + '</span>';
+        }).join('');
+        var sig = [title, dateText, words, minutes, excerpt, tagsHtml].join('\u0001');
+        for (var i = 0; i < cards.length; i += 1) {
+            var card = cards[i];
+            if (card._drArticleSig === sig) continue;
+            card._drArticleSig = sig;
+            setTextIfChanged(card.querySelector('[data-dr-article-title]'), title || '文章暂不开放');
+            setTextIfChanged(card.querySelector('[data-dr-article-date]'), dateText);
+            var excerptNode = card.querySelector('[data-dr-article-excerpt]');
+            if (excerptNode) {
+                setTextIfChanged(excerptNode, excerpt);
+                if (excerptNode.hidden !== !excerpt) excerptNode.hidden = !excerpt;
+            }
+            var metricsNode = card.querySelector('.dr-route-metrics');
+            if (metricsNode && metricsNode.hidden !== !words) metricsNode.hidden = !words;
+            setTextIfChanged(card.querySelector('[data-dr-article-words]'), words ? formatWordCount(words) : '');
+            setTextIfChanged(card.querySelector('[data-dr-article-minutes]'), minutes ? String(minutes) : '');
+            var tagsNode = card.querySelector('[data-dr-article-tags]');
+            if (tagsNode) {
+                if (tagsNode._drTagsHtml !== tagsHtml) {
+                    tagsNode._drTagsHtml = tagsHtml;
+                    tagsNode.innerHTML = tagsHtml;
+                }
+                if (tagsNode.hidden !== !tags.length) tagsNode.hidden = !tags.length;
+            }
+        }
+    }
+
+    function postSortDate(post) {
+        return String(post.updated || post.date || '');
+    }
+
+    function syncRelatedCards() {
+        var cards = document.querySelectorAll('.dr-route-related');
+        if (!cards.length) return;
+        var current = currentArticlePost();
+        var pool = publicPostList().filter(function (post) {
+            return !current || String(post.id) !== String(current.id);
+        });
+        var matches = [];
+        if (current && Array.isArray(current.tags) && current.tags.length) {
+            var wanted = current.tags.map(function (tag) { return String(tag); });
+            matches = pool.map(function (post) {
+                var shared = 0;
+                var sharedTag = '';
+                (post.tags || []).forEach(function (tag) {
+                    if (wanted.indexOf(String(tag)) >= 0) {
+                        shared += 1;
+                        if (!sharedTag) sharedTag = String(tag);
+                    }
+                });
+                return { post: post, shared: shared, sharedTag: sharedTag };
+            }).filter(function (item) { return item.shared > 0; })
+              .sort(function (a, b) {
+                  if (b.shared !== a.shared) return b.shared - a.shared;
+                  return postSortDate(b.post).localeCompare(postSortDate(a.post));
+              }).slice(0, 3);
+        }
+        var label = matches.length ? '相关文章' : '继续阅读';
+        if (!matches.length) {
+            matches = pool.slice().sort(function (a, b) {
+                return postSortDate(b).localeCompare(postSortDate(a));
+            }).slice(0, 3).map(function (post) {
+                return { post: post, shared: 0, sharedTag: '' };
+            });
+        }
+        var rows = matches.length ? matches.map(function (item) {
+            var post = item.post;
+            var meta = (item.sharedTag ? '#' + item.sharedTag + ' · ' : '') + shortDate(postSortDate(post));
+            return '<a class="dr-route-related-link" href="' + esc(postHref(post)) + '" data-dr-open-article data-article-id="' + esc(post.id) + '">'
+                + '<span class="dr-route-related-title">' + esc(post.title) + '</span>'
+                + '<span class="dr-route-related-meta">' + esc(meta) + '</span>'
+                + '</a>';
+        }).join('') : '<p class="dr-route-related-empty">还没有可以推荐的文章。</p>';
+        var sig = label + '\u0001' + rows;
+        for (var i = 0; i < cards.length; i += 1) {
+            var card = cards[i];
+            if (card._drRelatedSig === sig) continue;
+            card._drRelatedSig = sig;
+            setTextIfChanged(card.querySelector('[data-dr-related-label]'), label);
+            setTextIfChanged(card.querySelector('[data-dr-related-count]'), matches.length ? matches.length + ' 篇' : '');
+            var listNode = card.querySelector('[data-dr-related-list]');
+            if (listNode) listNode.innerHTML = rows;
+        }
+    }
+
+    function syncArticleCards() {
+        syncArticleInfoCards();
+        syncRelatedCards();
+    }
+
+    function syncMusicCard() {
+        var cards = document.querySelectorAll('.dr-route-music');
+        if (!cards.length) return;
+        var titleEl = document.getElementById('musicEntryTitle');
+        var metaEl = document.getElementById('musicEntryMeta');
+        var modeEl = document.getElementById('musicViewModeText');
+        var tracks = (Array.isArray(window.ANNIE_MUSIC_TRACKS) ? window.ANNIE_MUSIC_TRACKS : []).filter(function (track) {
+            return !!(track && track.title);
+        });
+        var first = tracks[0] || null;
+        var title = titleEl ? String(titleEl.textContent || '').trim() : '';
+        var meta = metaEl ? String(metaEl.textContent || '').trim() : '';
+        var mode = modeEl ? String(modeEl.textContent || '').trim() : '';
+        if (!title && first) title = first.title;
+        if (!meta && first) meta = first.artist || '';
+        if (!mode) mode = '顺序播放';
+        var countText = tracks.length ? tracks.length + ' 首' : '歌单';
+        for (var i = 0; i < cards.length; i += 1) {
+            var card = cards[i];
+            setTextIfChanged(card.querySelector('[data-dr-music-title]'), title || '还没有曲目');
+            setTextIfChanged(card.querySelector('[data-dr-music-meta]'), meta);
+            setTextIfChanged(card.querySelector('[data-dr-music-mode]'), mode);
+            setTextIfChanged(card.querySelector('[data-dr-music-count]'), countText);
+        }
+    }
+
     /* ==================== 卡片右键菜单（由 context-menu.js 调用） ==================== */
     function renderQuoteFields(quote) {
-        var card = document.querySelector('.dr-quote');
-        if (!card || !quote) return;
-        var textEl = card.querySelector('.dr-quote-text p');
-        if (textEl) textEl.textContent = '“' + quote.text + '”';
-        var noteEl = card.querySelector('.dr-quote-note');
-        if (noteEl) noteEl.innerHTML = '<span class="dr-quote-note-tag">小注</span>' + esc(quote.note);
-        var keysEl = card.querySelector('[data-dr-quote-keys]');
-        if (keysEl) keysEl.innerHTML = quoteKeysHtml(quote.keys);
-        var refEl = card.querySelector('[data-dr-quote-ref]');
-        if (refEl) refEl.textContent = '— ' + quote.source;
-        var noEl = card.querySelector('[data-dr-quote-no]');
-        if (noEl) noEl.textContent = 'No.' + pad2(quote.no);
+        var cards = document.querySelectorAll('.dr-quote');
+        if (!cards.length || !quote) return;
+        for (var i = 0; i < cards.length; i += 1) {
+            var card = cards[i];
+            var textEl = card.querySelector('.dr-quote-text p');
+            if (textEl) textEl.textContent = '“' + quote.text + '”';
+            var noteEl = card.querySelector('.dr-quote-note');
+            if (noteEl) noteEl.innerHTML = '<span class="dr-quote-note-tag">小注</span>' + esc(quote.note);
+            var keysEl = card.querySelector('[data-dr-quote-keys]');
+            if (keysEl) keysEl.innerHTML = quoteKeysHtml(quote.keys);
+            var refEl = card.querySelector('[data-dr-quote-ref]');
+            if (refEl) refEl.textContent = '— ' + quote.source;
+            var noEl = card.querySelector('[data-dr-quote-no]');
+            if (noEl) noEl.textContent = 'No.' + pad2(quote.no);
+        }
     }
 
     function rotateQuote() {
@@ -1912,26 +3021,116 @@
             add('复制标签列表', 'ri-file-copy-line', function () { copyTagsText(); });
             return items;
         }
+        if (card.classList.contains('dr-random')) {
+            add('换一篇', 'ri-refresh-line', function () {
+                var next = pickRandomPost(cachedRandom && cachedRandom.id);
+                if (next) renderRandomCards(next);
+            });
+            add('打开这篇', 'ri-article-line', function () {
+                var link = card.querySelector('.dr-random-link');
+                if (link) link.click();
+            });
+            add('复制文章链接', 'ri-link', function () {
+                if (cachedRandom) copyCardText(postHref(cachedRandom), '文章链接已复制');
+            });
+            return items;
+        }
+        if (card.classList.contains('dr-pinned')) {
+            add('打开归档', 'ri-archive-line', function () {
+                navigateTo(baseUrl() + 'index.html?view=archive');
+            });
+            add('复制精选列表', 'ri-file-copy-line', function () {
+                if (!cachedPinned.length) return;
+                copyCardText(cachedPinned.map(function (post) { return post.title; }).join('\n'), '精选列表已复制');
+            });
+            return items;
+        }
+        if (card.classList.contains('dr-yearbook')) {
+            add('打开归档', 'ri-archive-line', function () {
+                navigateTo(baseUrl() + 'index.html?view=archive');
+            });
+            add('复制站点统计', 'ri-file-copy-line', function () {
+                if (!cachedYearbook) return;
+                copyCardText(cachedYearbook.total + ' 篇文章 · 约 ' + formatWordCount(cachedYearbook.words)
+                    + ' 字 · ' + cachedYearbook.latestLabel + '更新', '站点统计已复制');
+            });
+            return items;
+        }
+        if (card.classList.contains('dr-footprint')) {
+            add('清空最近在读', 'ri-close-line', function () {
+                try { localStorage.removeItem(RECENT_READ_KEY); } catch (error) {}
+                refreshFootprintCards();
+            });
+            add('打开歌单', 'ri-music-2-line', function () {
+                navigateTo(baseUrl() + 'index.html?view=music');
+            });
+            return items;
+        }
         return null;
     }
 
-    /* ==================== 视图 / 视口同步 ==================== */
-    function syncHomeVisibility() {
-        var home = document.getElementById('view-home');
+    /* ==================== 视图 / 视口同步 ====================
+       当前视图决定 html 上的两个类：
+         dr-home-visible  首页卡片可见（并保留首页压过播放列表的层级规则）
+         dr-rail-visible  桌面两侧栏整体显示（首页与支持的子页都显示）
+       以及 data-dr-view="blog|archive|..."，CSS 按它切换各子页的卡片组。 */
+    var ROUTE_VIEW_IDS = ['home', 'blog', 'archive', 'tweaks', 'tags', 'about', 'music', 'article', 'feedback', 'thanks', 'comments'];
+    var routeViewName = '';
+    var routeViewObserver = null;
+    var routeContentObserver = null;
+    var routeMusicObserver = null;
+
+    function detectRailView() {
         var article = document.getElementById('view-article');
-        var visible = !!(home && home.classList.contains('active-view'))
-            && !(article && article.classList.contains('active'));
-        document.documentElement.classList.toggle('dr-home-visible', visible);
+        if (article && article.classList.contains('active')) return 'article';
+        var active = document.querySelector('#app > .view.active-view')
+            || document.querySelector('.view.active-view');
+        if (!active || !active.id) return '';
+        var name = active.id.replace(/^view-/, '');
+        return ROUTE_VIEW_IDS.indexOf(name) >= 0 ? name : '';
+    }
+
+    function syncHomeVisibility(force) {
+        var view = detectRailView();
+        if (force !== true && view === routeViewName) {
+            if (view === 'article' || view === 'comments') syncArticleCards();
+            else if (view === 'music') syncMusicCard();
+            return;
+        }
+        routeViewName = view;
+        var root = document.documentElement;
+        root.classList.toggle('dr-home-visible', view === 'home');
+        root.classList.toggle('dr-rail-visible', !!view);
+        if (view) root.setAttribute('data-dr-view', view);
+        else root.removeAttribute('data-dr-view');
+        /* 换视图相当于换了一套卡片：两边侧栏回到顶部，再按新内容更新滚动渐隐 */
+        if (leftRail) leftRail.scrollTop = 0;
+        if (rightRail) rightRail.scrollTop = 0;
+        if (view === 'article' || view === 'comments') syncArticleCards();
+        if (view === 'music') syncMusicCard();
+        /* 同步量一次（读尺寸会强制按新视图排版），下一帧再兜底一次 */
+        updateRailScrollHints();
+        scheduleRailScrollHints();
     }
 
     function watchHomeVisibility() {
-        syncHomeVisibility();
+        syncHomeVisibility(true);
         if (typeof MutationObserver !== 'function') return;
-        var observer = new MutationObserver(syncHomeVisibility);
-        var home = document.getElementById('view-home');
-        var article = document.getElementById('view-article');
-        if (home) observer.observe(home, { attributes: true, attributeFilter: ['class'] });
-        if (article) observer.observe(article, { attributes: true, attributeFilter: ['class'] });
+        var app = document.getElementById('app') || document.body;
+        routeViewObserver = new MutationObserver(function () { syncHomeVisibility(false); });
+        routeViewObserver.observe(app, { attributes: true, attributeFilter: ['class'], subtree: true, childList: true });
+
+        routeContentObserver = new MutationObserver(function () { syncArticleCards(); });
+        [document.getElementById('articleTitle'), document.getElementById('commentsViewTitle'), document.getElementById('articleContent')]
+            .forEach(function (el) {
+                if (el) routeContentObserver.observe(el, { childList: true, subtree: true, characterData: true });
+            });
+
+        routeMusicObserver = new MutationObserver(function () { syncMusicCard(); });
+        ['musicEntryTitle', 'musicEntryMeta', 'musicViewModeText', 'musicViewCount'].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) routeMusicObserver.observe(el, { childList: true, subtree: true, characterData: true });
+        });
     }
 
     function syncViewportWidth() {
@@ -1945,22 +3144,126 @@
         viewportRaf = window.requestAnimationFrame(function () {
             viewportRaf = 0;
             syncViewportWidth();
+            scheduleRailScrollHints();
         });
     }
 
+    /* 侧栏滚动提示：内容超过 max-height 时侧栏可滚，顶部 / 底部渐隐提示还有卡片；
+       滚轮 / 触控板 / 键盘滚动都会实时更新这两个类。 */
+    function updateRailScrollState(rail) {
+        if (!rail) return;
+        var canUp = rail.scrollTop > 2;
+        /* 卡片入场动画会从 translateY(8px) 滑入，动画期间 scrollHeight 会虚高几像素；
+           余量留到 12px，免得内容刚好放得下时误挂底部渐隐 */
+        var canDown = rail.scrollHeight - rail.clientHeight - rail.scrollTop > 12;
+        if (rail.classList.contains('can-scroll-up') !== canUp) rail.classList.toggle('can-scroll-up', canUp);
+        if (rail.classList.contains('can-scroll-down') !== canDown) rail.classList.toggle('can-scroll-down', canDown);
+    }
+
+    function updateRailScrollHints() {
+        updateRailScrollState(leftRail);
+        updateRailScrollState(rightRail);
+    }
+
+    function scheduleRailScrollHints() {
+        if (railHintRaf) return;
+        railHintRaf = window.requestAnimationFrame(function () {
+            railHintRaf = 0;
+            updateRailScrollHints();
+        });
+    }
+
+    function bindRailScrollState(rail) {
+        if (!rail) return;
+        rail.addEventListener('scroll', function () { updateRailScrollState(rail); }, { passive: true });
+        if (typeof MutationObserver === 'function') {
+            var contentObserver = new MutationObserver(scheduleRailScrollHints);
+            contentObserver.observe(rail, { childList: true, characterData: true, subtree: true });
+        }
+        if (typeof ResizeObserver === 'function') {
+            var sizeObserver = new ResizeObserver(scheduleRailScrollHints);
+            sizeObserver.observe(rail);
+        }
+    }
+
     /* ==================== 挂载 ==================== */
-    function onLatestClick(event) {
-        var link = event.target && event.target.closest ? event.target.closest('[data-dr-latest-link]') : null;
+    function smoothScrollTo(el) {
+        if (!el) return;
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var top = el.getBoundingClientRect().top + window.scrollY - 92;
+        try { window.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' }); }
+        catch (error) { window.scrollTo(0, Math.max(0, top)); }
+    }
+
+    function onCardActionClick(event) {
+        var target = event.target;
+        if (!target || !target.closest) return;
+        var shuffle = target.closest('[data-dr-random-shuffle]');
+        if (shuffle) {
+            event.preventDefault();
+            var next = pickRandomPost(cachedRandom && cachedRandom.id);
+            if (next) renderRandomCards(next);
+            return;
+        }
+        if (target.closest('[data-dr-goto-blog]')) {
+            event.preventDefault();
+            var blogNav = document.querySelector('.nav-links a[data-nav="blog"]');
+            if (blogNav) blogNav.click();
+            return;
+        }
+        if (target.closest('[data-dr-search-open]')) {
+            event.preventDefault();
+            var triggers = document.querySelectorAll('[data-search-open]');
+            for (var si = 0; si < triggers.length; si += 1) {
+                if (triggers[si].offsetParent !== null) { triggers[si].click(); return; }
+            }
+            if (triggers[0]) triggers[0].click();
+            return;
+        }
+        var yearBtn = target.closest('[data-dr-archive-year]');
+        if (yearBtn) {
+            event.preventDefault();
+            var year = yearBtn.getAttribute('data-dr-archive-year');
+            var years = document.querySelectorAll('#archiveFeed .archive-year-label');
+            for (var yi = 0; yi < years.length; yi += 1) {
+                if (String(years[yi].textContent || '').trim() === String(year)) {
+                    smoothScrollTo(years[yi].closest('.archive-year') || years[yi]);
+                    return;
+                }
+            }
+            return;
+        }
+        var tweakBtn = target.closest('[data-dr-tweak-date]');
+        if (tweakBtn) {
+            event.preventDefault();
+            var date = tweakBtn.getAttribute('data-dr-tweak-date');
+            var entries = document.querySelectorAll('#tweaksFeed .tweak-entry');
+            for (var ti = 0; ti < entries.length; ti += 1) {
+                var timeEl = entries[ti].querySelector('.tweak-date');
+                if (timeEl && String(timeEl.textContent || '').trim() === String(date)) {
+                    smoothScrollTo(entries[ti]);
+                    return;
+                }
+            }
+            return;
+        }
+        if (target.closest('[data-dr-music-open]')) {
+            event.preventDefault();
+            var openBtn = document.getElementById('musicViewOpen');
+            if (openBtn) openBtn.click();
+            return;
+        }
+        var link = target.closest('[data-dr-open-article], [data-dr-latest-link]');
         if (!link) return;
         if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         if (typeof event.button === 'number' && event.button !== 0) return;
         var id = parseInt(link.getAttribute('data-article-id'), 10);
         if (!isFinite(id)) return;
-        /* 「最近更新」要在站内无刷新打开：首页卡片或文章列表里已经有一张
-           绑定好 openArticle 的 .post-card，借它的 click 走同一条 SPA 路径；
-           万一列表里暂时没有这张卡，就放行真链接，整页打开静态文章页。 */
+        /* 站内无刷新打开：首页卡片或文章列表里已经有一张绑定好 openArticle 的
+           .post-card，借它的 click 走同一条 SPA 路径；万一列表里暂时没有
+           这张卡，就放行真链接，整页打开静态文章页。 */
         var cards = document.querySelectorAll('.post-card[data-article-id]');
-        for (var i = 0; i < cards.length; i++) {
+        for (var i = 0; i < cards.length; i += 1) {
             if (parseInt(cards[i].getAttribute('data-article-id'), 10) === id) {
                 event.preventDefault();
                 cards[i].click();
@@ -1978,6 +3281,171 @@
         });
     }
 
+    function clearSkeletonPlaceholders() {
+        var nodes = document.querySelectorAll('.dr-skel-rail, .weather-placeholder, .mobile-welcome-placeholder, .mobile-extra-placeholder, .m-route-skel');
+        for (var i = 0; i < nodes.length; i++) {
+            if (nodes[i].parentNode) nodes[i].parentNode.removeChild(nodes[i]);
+        }
+    }
+
+    /* ==================== 移动端精简卡片（≤720px，文档流） ====================
+       首页在标签云之后依次放「站点年轮 / 最近足迹 / 快捷入口 / 随机一篇」；
+       其余视图照搬桌面侧栏的卡片，在视图末尾追加 .m-route-cards 容器
+       （每视图 3–5 张，顺序同桌面左右栏）。
+       复用桌面卡片的 HTML 与数据逻辑，只加 .m-card 换一套紧凑样式；置顶文章本来
+       就在列表最前面，不再重复占位置。 */
+    /* 通知 script.js 的滚动渐显把新插入的移动端卡片登记进 .is-reveal-hidden / IO */
+    function requestScrollRevealRefresh(root) {
+        try {
+            document.dispatchEvent(new CustomEvent('annie:scroll-reveal-refresh', {
+                detail: { root: root || document },
+            }));
+        } catch (error) {}
+    }
+
+    function mobileCardFromHtml(html) {
+        var holder = document.createElement('div');
+        holder.innerHTML = String(html || '');
+        var card = holder.firstElementChild;
+        if (!card) return null;
+        card.classList.add('m-card');
+        return card;
+    }
+
+    function renderMobileCards(home) {
+        if (!home || home.querySelector('.m-card')) return;
+        var posts = collectPosts();
+        cachedTagStats = tagStatsOf(posts);
+        var group = document.createElement('div');
+        group.className = 'm-extra-bottom';
+        var yearbookCard = mobileCardFromHtml(yearbookCardHtml(posts, 0));
+        if (yearbookCard) group.appendChild(yearbookCard);
+        var footprintCard = mobileCardFromHtml(footprintCardHtml(1));
+        if (footprintCard) group.appendChild(footprintCard);
+        var linksCard = mobileCardFromHtml(linksCardHtml(2));
+        if (linksCard) group.appendChild(linksCard);
+        var randomCard = mobileCardFromHtml(randomCardHtml(3));
+        if (randomCard) group.appendChild(randomCard);
+        if (group.children.length) home.appendChild(group);
+    }
+
+    var MOBILE_ROUTE_VIEWS = ['blog', 'archive', 'tweaks', 'tags', 'about', 'music', 'article', 'feedback', 'thanks', 'comments'];
+    var mobileRouteObserver = null;
+
+    /* 各视图照搬桌面 cards 配置：左栏在前、右栏在后 */
+    function mobileRouteCardsHtml(view) {
+        var posts = collectPosts();
+        cachedTagStats = tagStatsOf(posts);
+        var parts = [];
+        function add(html) { if (html) parts.push(html); }
+        function next() { return parts.length; }
+        function tipCard(viewId) {
+            var spec = routeTipCardSpec(viewId);
+            if (spec) add(tipRouteCardHtml(next(), viewId, 'pri', spec));
+        }
+        if (view === 'blog') {
+            add(searchRouteCardHtml(next(), 'blog', 'pri'));
+            add(randomCardHtml(next(), routeTier('blog', 'sec')));
+            add(yearbookCardHtml(posts, next(), routeTier('blog', 'pri')));
+            add(tagsCardHtml(next(), routeTier('blog', 'sec')));
+            add(linksCardHtml(next(), routeTier('blog', 'ter')));
+        } else if (view === 'archive') {
+            add(archiveOverviewCardHtml(next(), 'archive', 'pri'));
+            add(randomCardHtml(next(), routeTier('archive', 'sec')));
+            add(yearbookCardHtml(posts, next(), routeTier('archive', 'pri')));
+            add(pinnedCardHtml(posts, next(), routeTier('archive', 'sec')));
+            add(linksCardHtml(next(), routeTier('archive', 'ter')));
+        } else if (view === 'tweaks') {
+            add(tweaksOverviewCardHtml(next(), 'tweaks', 'pri'));
+            add(randomCardHtml(next(), routeTier('tweaks', 'sec')));
+            var latest = latestPost(posts);
+            if (latest) add(latestCardHtml(latest, next(), routeTier('tweaks', 'pri')));
+            add(quoteCardHtml(next(), routeTier('tweaks', 'pri')));
+            add(linksCardHtml(next(), routeTier('tweaks', 'ter')));
+        } else if (view === 'tags') {
+            add(tagRankCardHtml(next(), 'tags', 'pri'));
+            add(randomCardHtml(next(), routeTier('tags', 'sec')));
+            add(quoteCardHtml(next(), routeTier('tags', 'pri')));
+            add(yearbookCardHtml(posts, next(), routeTier('tags', 'pri')));
+            add(linksCardHtml(next(), routeTier('tags', 'ter')));
+        } else if (view === 'about') {
+            add(aboutInfoCardHtml(next(), 'about', 'pri'));
+            add(randomCardHtml(next(), routeTier('about', 'sec')));
+            add(statsCardHtml(posts, next(), routeTier('about', 'pri')));
+            add(yearbookCardHtml(posts, next(), routeTier('about', 'pri')));
+            add(linksCardHtml(next(), routeTier('about', 'ter')));
+        } else if (view === 'music') {
+            add(musicNowCardHtml(next(), 'music', 'pri'));
+            add(randomCardHtml(next(), routeTier('music', 'sec')));
+            add(quoteCardHtml(next(), routeTier('music', 'pri')));
+            add(yearbookCardHtml(posts, next(), routeTier('music', 'pri')));
+            add(linksCardHtml(next(), routeTier('music', 'ter')));
+        } else if (view === 'article') {
+            add(articleInfoCardHtml(next(), 'article', 'pri'));
+            add(pinnedCardHtml(posts, next(), routeTier('article', 'sec')));
+            add(relatedCardHtml(next(), 'article', 'pri'));
+            add(yearbookCardHtml(posts, next(), routeTier('article', 'pri')));
+            add(linksCardHtml(next(), routeTier('article', 'ter')));
+        } else if (view === 'feedback') {
+            tipCard('feedback');
+            add(randomCardHtml(next(), routeTier('feedback', 'sec')));
+            add(quoteCardHtml(next(), routeTier('feedback', 'pri')));
+            add(linksCardHtml(next(), routeTier('feedback', 'pri')));
+        } else if (view === 'thanks') {
+            tipCard('thanks');
+            add(randomCardHtml(next(), routeTier('thanks', 'sec')));
+            add(yearbookCardHtml(posts, next(), routeTier('thanks', 'pri')));
+            add(linksCardHtml(next(), routeTier('thanks', 'pri')));
+        } else if (view === 'comments') {
+            tipCard('comments');
+            add(randomCardHtml(next(), routeTier('comments', 'sec')));
+            add(relatedCardHtml(next(), 'comments', 'pri'));
+            add(quoteCardHtml(next(), routeTier('comments', 'pri')));
+            add(linksCardHtml(next(), routeTier('comments', 'ter')));
+        }
+        return parts.join('');
+    }
+
+    function ensureMobileRouteCards(view, quiet) {
+        var host = document.getElementById('view-' + view);
+        if (!host) return null;
+        for (var i = 0; i < host.children.length; i += 1) {
+            if (host.children[i].classList && host.children[i].classList.contains('m-route-cards')) {
+                return host.children[i];
+            }
+        }
+        for (var i = host.children.length - 1; i >= 0; i -= 1) {
+            if (host.children[i].classList && host.children[i].classList.contains('m-route-skel')) {
+                host.removeChild(host.children[i]);
+            }
+        }
+        var html = mobileRouteCardsHtml(view);
+        if (!html) return null;
+        var wrap = document.createElement('div');
+        wrap.className = 'm-route-cards';
+        wrap.setAttribute('data-m-route-view', view);
+        wrap.innerHTML = html;
+        for (var j = 0; j < wrap.children.length; j += 1) wrap.children[j].classList.add('m-card');
+        wrap.addEventListener('click', onCardActionClick);
+        host.appendChild(wrap);
+        /* 懒加载注入的反馈 / 感谢视图：新挂的卡片补登记滚动渐显 */
+        if (!quiet) requestScrollRevealRefresh(document);
+        return wrap;
+    }
+
+    function renderMobileRouteCards(quiet) {
+        for (var i = 0; i < MOBILE_ROUTE_VIEWS.length; i += 1) ensureMobileRouteCards(MOBILE_ROUTE_VIEWS[i], quiet);
+    }
+
+    /* 反馈 / 感谢视图是懒加载注入的，监听 #app 补挂（已挂过的视图直接跳过） */
+    function watchMobileRouteCards() {
+        renderMobileRouteCards(true);
+        if (typeof MutationObserver !== 'function') return;
+        var app = document.getElementById('app') || document.body;
+        mobileRouteObserver = new MutationObserver(function () { renderMobileRouteCards(); });
+        mobileRouteObserver.observe(app, { childList: true, subtree: true });
+    }
+
     function mount() {
         if (mounted) return;
         var home = document.getElementById('view-home');
@@ -1986,16 +3454,37 @@
         mounted = true;
 
         if (mobile) {
-            /* 手机只插一张正常文档流里的天气摘要卡：英雄区之后、最新文章之前。
-               不创建桌面左右栏，也不改 #app / 音乐模块 / 文章列表的结构。 */
+            /* 手机只插正常文档流里的天气摘要卡和欢迎卡：英雄区之后、最新文章之前
+               （天气在上、欢迎卡在下，顺序与桌面左栏一致）。不创建桌面左右栏，
+               也不改 #app / 音乐模块 / 文章列表的结构。
+               建完立刻把首屏的静态骨架摘掉（同一帧完成，不会闪空白）。 */
+            var header = home.querySelector('.section-header');
             var holder = document.createElement('div');
             holder.innerHTML = weatherCardHtml(0, true);
             weatherCard = holder.firstElementChild;
-            home.insertBefore(weatherCard, home.querySelector('.section-header'));
+            home.insertBefore(weatherCard, header);
+            var welcomeHolder = document.createElement('div');
+            welcomeHolder.innerHTML = welcomeCardHtml(1, true);
+            var mobileWelcome = welcomeHolder.firstElementChild;
+            home.insertBefore(mobileWelcome, header);
+            welcomeDateEl = mobileWelcome.querySelector('[data-dr-date]');
+            welcomeGreetingEl = mobileWelcome.querySelector('[data-dr-greeting]');
+            /* 精简卡片：首页标签云后依次放年轮 / 足迹 / 快捷入口 / 随机一篇；
+               其它视图照搬桌面侧栏卡片 */
+            home.addEventListener('click', onCardActionClick);
+            bindReadTracking();
+            initMusicTracking();
+            renderMobileCards(home);
+            clearSkeletonPlaceholders();
             weatherBody = weatherCard.querySelector('[data-dr-weather-body]');
             weatherStatusEl = weatherCard.querySelector('[data-dr-weather-status]');
             weatherRefreshBtn = weatherCard.querySelector('.dr-refresh');
+            watchMobileRouteCards();
+            watchHomeVisibility();
+            /* 卡片已全部插入（首页底部四张 + 当前视图的照搬卡片）：补登记滚动渐显 */
+            requestScrollRevealRefresh(document);
             initWeather();
+            syncClock();
             watchWeatherVisibility();
             return;
         }
@@ -2003,11 +3492,13 @@
         syncViewportWidth();
         window.addEventListener('resize', onViewportResize, { passive: true });
 
-        /* 左栏：天气 + 欢迎 + 最近折腾（最后一张只在 ≥920px 高时由 CSS 显示） */
+        /* 左栏：天气 + 欢迎 + 随机一篇 + 最近足迹 + 最近折腾（超出视口时侧栏内滚动；
+           足迹放在折腾前，常见 1920×1080 / 1600×900 下「最近常听」不用滚侧栏也能看到） */
         leftRail = document.createElement('aside');
         leftRail.className = 'desktop-aside desktop-aside--left';
-        leftRail.setAttribute('aria-label', '天气、欢迎与最近折腾');
-        leftRail.innerHTML = weatherCardHtml(0) + welcomeCardHtml(1) + tweaksCardHtml(2);
+        leftRail.setAttribute('aria-label', '天气、欢迎、随机文章与最近足迹');
+        leftRail.innerHTML = weatherCardHtml(0) + welcomeCardHtml(1) + randomCardHtml(2)
+            + footprintCardHtml(3) + tweaksCardHtml(4);
 
         weatherCard = leftRail.querySelector('.dr-weather');
         weatherBody = leftRail.querySelector('[data-dr-weather-body]');
@@ -2016,30 +3507,52 @@
         welcomeDateEl = leftRail.querySelector('[data-dr-date]');
         welcomeGreetingEl = leftRail.querySelector('[data-dr-greeting]');
 
-        /* 右栏：最近更新 + 今日一句 + 小站一览 + 标签（标签只在够高时由 CSS 显示） */
+        /* 右栏：最近更新 + 精选置顶 + 今日一句 + 小站一览 + 站点年轮 + 标签 + 快捷入口 */
         var posts = collectPosts();
         cachedTagStats = tagStatsOf(posts);
         var latest = latestPost(posts);
         var cards = [];
         var cardIndex = 0;
         if (latest) cards.push(latestCardHtml(latest, cardIndex++));
+        var pinnedHtml = pinnedCardHtml(posts, cardIndex++);
+        if (pinnedHtml) cards.push(pinnedHtml);
         cards.push(quoteCardHtml(cardIndex++));
         cards.push(statsCardHtml(posts, cardIndex++));
+        var yearbookHtml = yearbookCardHtml(posts, cardIndex++);
+        if (yearbookHtml) cards.push(yearbookHtml);
         var tagsHtml = tagsCardHtml(cardIndex++);
         if (tagsHtml) cards.push(tagsHtml);
+        cards.push(linksCardHtml(cardIndex++));
 
         rightRail = document.createElement('aside');
         rightRail.className = 'desktop-aside desktop-aside--right';
-        rightRail.setAttribute('aria-label', '博客动态');
+        rightRail.setAttribute('aria-label', '博客动态与快捷入口');
         rightRail.innerHTML = cards.join('');
-        rightRail.addEventListener('click', onLatestClick);
+
+        /* 首页卡片标记为 dr-home-only：非首页视图（dr-home-visible 不在）时隐藏，
+           换由下方按当前视图显示的子页卡片；两组卡片共用两侧栏的定位与滚动规则。 */
+        var hi;
+        for (hi = 0; hi < leftRail.children.length; hi += 1) leftRail.children[hi].classList.add('dr-home-only');
+        for (hi = 0; hi < rightRail.children.length; hi += 1) rightRail.children[hi].classList.add('dr-home-only');
+        leftRail.insertAdjacentHTML('beforeend', buildRouteRailHtml('left'));
+        rightRail.insertAdjacentHTML('beforeend', buildRouteRailHtml('right'));
+
+        leftRail.addEventListener('click', onCardActionClick);
+        rightRail.addEventListener('click', onCardActionClick);
 
         document.body.appendChild(leftRail);
         document.body.appendChild(rightRail);
+        /* 真实两侧栏已插入，同一帧摘掉首屏静态骨架 */
+        clearSkeletonPlaceholders();
+        bindReadTracking();
+        initMusicTracking();
+        bindRailScrollState(leftRail);
+        bindRailScrollState(rightRail);
 
         initWeather();
         syncClock();
         watchHomeVisibility();
+        scheduleRailScrollHints();
         watchWeatherVisibility();
     }
 

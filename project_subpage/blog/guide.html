@@ -985,6 +985,10 @@
 │   ├── new-post.js          ← 新建 / 导入文章（open-md.bat 调它）
 │   ├── build-feed.js        ← 从文章数据生成 feed.xml
 │   ├── check-icons.js       ← 检查图标名写错、CDN 残留
+│   ├── make-app-icons.js    ← 从 favicon.svg 生成主屏图标（换了图标才跑）
+│   ├── html-to-md.js        ← 把旧 HTML 正文转成 Markdown（迁移用）
+│   ├── README.md            ← 构建脚本怎么用、报错怎么修
+│   ├── hooks/               ← git 提交前自动重裁图标的钩子
 │   ├── subset-icons.py      ← 裁图标字体：只保留站内用到的图标
 │   ├── precommit-icons.js   ← 提交前自动重裁图标（git 钩子调用）
 │   ├── setup.bat            ← 双击：新机器装依赖 + 装钩子（只跑一次）
@@ -1005,7 +1009,10 @@
 │   └── manor_photos/        ← 第五人格归宿照（manor_01.jpg / manor_02.jpg）
 │
 ├── css/
-│   └── style.css            ← 所有样式：颜色、字号、间距、深色模式
+│   ├── style.css            ← 全站样式：颜色、字号、间距、深色模式、骨架屏
+│   ├── desktop-cards.css    ← 桌面信息卡 / 手机卡片 / 骨架样式（懒加载）
+│   ├── feedback-view.css    ← 反馈页 / 提交成功页样式（按需加载）
+│   └── giscus-*.css         ← 评论区浅色 / 深色主题（交给 Giscus 用）
 │
 ├── fonts/                   ← 图标字体（子集，只含站内用到的图标）
 │   ├── icons.css            ← 图标样式，由 style.css 自动引入
@@ -1015,7 +1022,13 @@
 │   ├── posts-data.js        ← 全部文章数据（由 posts/*.md 生成，不要手改）
 │   ├── markdown.js          ← 正文 Markdown 渲染器（浏览器和构建脚本共用）
 │   ├── tweaks-data.js       ← 博客更新记录（首页与折腾视图共用）
-│   ├── script.js            ← 页面切换、筛选、搜索与文章渲染
+│   ├── script.js            ← 页面切换、筛选、搜索、文章渲染与滚动渐显
+│   ├── desktop-cards.js     ← 两侧信息卡、手机卡片、天气定位（懒加载）
+│   ├── page-scroll-guard.js ← 懒加载门卫 + 浮层打开时锁背景滚动
+│   ├── page-loader.js       ← 顶部加载条（首屏 / 整页跳转 / 懒加载视图共用）
+│   ├── context-menu.js      ← 全站右键 / 长按二级菜单
+│   ├── feedback-view.js     ← 反馈页 / 提交成功页的标记与表单逻辑（按需加载）
+│   ├── comment-counts.js    ← 每篇评论数（构建时抓取写入，别手改）
 │   ├── theme.js             ← 深色模式切换
 │   ├── touch-hover.js       ← 修手机点击后按钮常亮的问题
 │   ├── image-loading.js     ← 图片加载策略
@@ -1027,7 +1040,9 @@
 │   ├── tracks.js            ← 曲目配置：加歌、换封面只改这里
 │   ├── ui.js                ← 卡片、迷你播放条、音乐页的界面
 │   ├── core.js              ← 播放引擎（全站只有一个 &lt;audio&gt;，点播放才加载）
-│   └── dock.css             ← 迷你播放条和歌单的样式（点播放才加载）
+│   ├── dock.css             ← 迷你播放条和歌单的样式（点播放才加载）
+│   ├── player.css           ← 播放页与歌词的样式（打开播放页才加载）
+│   └── lyrics/              ← 歌词文件（每首一个 .lrc，可缺省）
 │
 ├── forms/                   ← 表单/key 的交接说明与位置检查脚本（不发布）
 ├── project_subpage/         ← 子页面都放这里
@@ -1071,7 +1086,8 @@
                     <i class="ri-palette-line"></i>
                     css 文件夹
                 </h3>
-                <p>只有 <code>style.css</code> 一个文件，但它是整个博客的化妆师。颜色、字号、行高、圆角、深色模式的配色全在这里，想换色调只改这一个文件就够。</p>
+                <p><code>style.css</code> 是整个博客的主样式表：颜色、字号、行高、圆角、深色模式的配色、首页骨架屏都在这里，想换色调只改这一个文件就够。</p>
+                <p><code>desktop-cards.css</code> 是桌面两侧信息卡、手机端精简卡片和它们的骨架样式，由门卫在页面加载后按需引入（见第十步）；<code>feedback-view.css</code> 是反馈页 / 提交成功页的样式，点到它们时才加载；<code>giscus-*.css</code> 是评论区浅色、深色两套主题，脚本会把它们读成 <code>data:</code> 地址交给 Giscus，不用自己改，除非想调评论区配色。</p>
 
                 <h3 class="guide-subtitle">
                     <i class="ri-code-line"></i>
@@ -1079,6 +1095,7 @@
                 </h3>
                 <p>文章本体在 <code>posts/</code> 里，每篇一个 <code>.md</code> 文件；<code>posts-data.js</code> 里的 <code>window.BLOG_POSTS</code> 是它生成的产物（<strong>不要手改</strong>），首页、文章列表和归档共用这份数据。<code>markdown.js</code> 负责把正文 Markdown 渲染成 HTML，浏览器和构建脚本共用同一份。<code>tweaks-data.js</code> 保存博客更新记录，首页卡片和「本周折腾」视图共用它。<code>script.js</code> 负责筛选、搜索、页面切换和文章渲染，不存文章正文。</p>
                 <p><code>theme.js</code> 管深浅色切换，还会记住访客的选择。<code>touch-hover.js</code> 修的是「手机上点一下按钮，按钮就一直亮着不恢复」的问题，它给页面加一个标记，样式表据此决定要不要显示鼠标悬停效果。<code>image-loading.js</code> 管图片加载：先用模糊占位顶上，图加载完再淡入变清晰，也负责 <code>data-fast-src</code> / <code>data-slow-src</code> 那套高速/慢速链接的切换。音乐是一个独立的小模块（<code>music/</code> 目录），曲目在 <code>music/tracks.js</code>，首页点播放才开始加载。电影板块的停服公告写在 <code>movie.html</code> 自己里面。<code>copyToClipboard.js</code> 就是「点一下微信图标自动复制」那个功能。<code>leave-confirm.js</code> 管外链的「即将离开」确认弹窗（怎么用见 6.21）。<code>scroll-reveal.js</code> 管独立页 / 内嵌页的滚动出现（怎么用见 6.8）。</p>
+                <p><code>desktop-cards.js</code> 负责桌面两侧信息卡、手机端天气 / 欢迎 / 精简卡片、天气与定位，由 <code>page-scroll-guard.js</code> 懒加载（见第十步）。<code>page-scroll-guard.js</code> 还负责浮层打开时锁住背景滚动；<code>page-loader.js</code> 是顶部那条细加载条；<code>context-menu.js</code> 是全站右键 / 长按菜单；<code>feedback-view.js</code> 负责按需注入反馈页与提交成功页；<code>comment-counts.js</code> 是构建时写入的评论数表，不用手改。</p>
                 <p><code>archive/</code> 文件夹里是留档的旧文件，<strong>整个目录不进产物</strong>（<code>tools/build-site.js</code> 的发布白名单里没有它），线上访问不到，页面也不会加载它们。<code>music-player.js</code> 是旧版播放器（现在用 <code>background-music.js</code>），<code>feedback-tx.html</code> 是旧版腾讯问卷反馈页。<code>feedback.html</code> 和 <code>comments.html</code> 是从 <code>project_subpage/blog/</code> 挪过来的跳转桩——反馈页和评论区早就并进主页面了（<code>?view=feedback</code> / <code>?view=comments</code>），旧链接由根目录的 <code>404.html</code> 接住再送过去。不用管它们，删了也不影响网页；往这个目录里加页面时，记得把文件名同步进 <code>build-site.js</code> 的 <code>IGNORE_HTML</code>，否则构建会因为「有源码、没产物」报错。</p>
 
                 <div class="guide-tip">
@@ -2092,6 +2109,26 @@ rm -rf "$TMP"</code></pre>
                                 <td>独立页（guide、article_14_baidu 等）的滚动淡入没了；内容仍然全部可见，只是不再有入场动画。</td>
                             </tr>
                             <tr>
+                                <td><code>js/desktop-cards.js</code> / <code>css/desktop-cards.css</code></td>
+                                <td>网页主体不会坏，但桌面两侧信息卡、手机天气 / 欢迎 / 精简卡片、位置面板和天气都会没有；骨架也会在加载失败后被摘掉，页面只留正文和加载条。</td>
+                            </tr>
+                            <tr>
+                                <td><code>js/page-scroll-guard.js</code></td>
+                                <td>网页主体照常显示，但两侧 / 手机信息卡不再懒加载（一直空着），打开搜索、歌单浮层时背景也能被滚走。</td>
+                            </tr>
+                            <tr>
+                                <td><code>js/context-menu.js</code></td>
+                                <td>网页能正常看，但全站右键 / 手机长按菜单没了：卡片上的「换一篇 / 换一句 / 清空最近在读」、复制链接等入口都用不了。</td>
+                            </tr>
+                            <tr>
+                                <td><code>js/feedback-view.js</code> / <code>css/feedback-view.css</code></td>
+                                <td>问题反馈页与提交成功页打不开（提示加载失败），表单样式也会没有。</td>
+                            </tr>
+                            <tr>
+                                <td><code>js/page-loader.js</code></td>
+                                <td>网页不会坏，但切页时顶部那条加载进度条不出现。</td>
+                            </tr>
+                            <tr>
                                 <td><code>js/markdown.js</code></td>
                                 <td>文章正文渲染不出来（文章页和构建脚本共用这一份），详情区会空掉。</td>
                             </tr>
@@ -2147,7 +2184,347 @@ rm -rf "$TMP"</code></pre>
             </div>
         </section>
 
-        <!-- ==================== 10. FAQ ==================== -->
+        <!-- ==================== 10. 模块与卡片 ==================== -->
+        <section class="guide-section">
+            <h2 class="guide-section-title">
+                <i class="ri-equalizer-2-line"></i>
+                第十步：页面模块、信息卡与加载动效
+            </h2>
+            <div class="guide-content">
+                <p>前面九步能把站跑起来、改成你自己的名字。这一节把站内较新的部分一次讲全：有哪些页面和地址、桌面两侧的信息卡、手机端的卡片、天气与定位、今日一句等卡片的数据从哪来、骨架屏和懒加载怎么工作、滚进视口时怎么渐显。只想改文字的人看每个小节的「改哪里」就够了；要改行为再顺着文件名去搜代码。</p>
+
+                <div class="guide-tip">
+                    <div class="guide-tip-title">
+                        <i class="ri-information-line"></i>
+                        先记住这几个文件名
+                    </div>
+                    <p>页面骨架和全部视图仍在 <code>index.html</code>；卡片内容的拼装、天气定位、数据刷新在 <code>js/desktop-cards.js</code>；卡片和骨架的样式在 <code>css/desktop-cards.css</code>；懒加载门卫在 <code>js/page-scroll-guard.js</code>；滚动渐显在 <code>js/script.js</code>。这几个文件不用手动写进 <code>index.html</code>，门卫会在页面加载后按需插入（见 10.6）。</p>
+                </div>
+
+                <h3 class="guide-subtitle">
+                    <i class="ri-global-line"></i>
+                    10.1 页面和地址一览
+                </h3>
+                <p>站内切页面不会整页刷新，地址栏会自动跟着变。可以直接发给别人的地址如下（本地预览时前面带上 <code>http://localhost:端口/</code>）：</p>
+                <div class="guide-table-wrap">
+                    <table class="guide-table">
+                        <thead>
+                            <tr>
+                                <th>页面</th>
+                                <th>地址</th>
+                                <th>说明</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>首页</td>
+                                <td><code>/</code> 或 <code>index.html</code></td>
+                                <td>默认页面，地址栏会自动去掉 <code>index.html</code></td>
+                            </tr>
+                            <tr>
+                                <td>文章列表</td>
+                                <td>导航栏「文章」点进去</td>
+                                <td>带筛选的全部文章卡片；这个视图不写进地址栏，直接打开 <code>?view=blog</code> 会回到首页</td>
+                            </tr>
+                            <tr>
+                                <td>文章详情</td>
+                                <td><code>/posts/&lt;id&gt;/</code></td>
+                                <td>每篇文章的独立静态页；旧链接 <code>/?article=&lt;id&gt;</code> 会自动换回新地址</td>
+                            </tr>
+                            <tr>
+                                <td>归档</td>
+                                <td><code>?view=archive</code></td>
+                                <td>按年份分组的全部文章</td>
+                            </tr>
+                            <tr>
+                                <td>最近折腾</td>
+                                <td><code>?view=tweaks</code></td>
+                                <td>博客更新小记的完整列表，数据在 <code>js/tweaks-data.js</code></td>
+                            </tr>
+                            <tr>
+                                <td>标签总览</td>
+                                <td><code>?view=tags</code></td>
+                                <td>每个标签一张卡片，点进去是 <code>/tags/&lt;标签&gt;/</code> 独立页</td>
+                            </tr>
+                            <tr>
+                                <td>歌单</td>
+                                <td><code>?view=music</code></td>
+                                <td>曲目列表和播放模式，曲目在 <code>music/tracks.js</code>（见 6.10）</td>
+                            </tr>
+                            <tr>
+                                <td>关于</td>
+                                <td><code>?view=about</code></td>
+                                <td>内置在 <code>index.html</code> 的关于视图（见 6.13）</td>
+                            </tr>
+                            <tr>
+                                <td>问题反馈</td>
+                                <td><code>?view=feedback</code></td>
+                                <td>按需加载的独立视图；可带 <code>&amp;fa=&lt;文章 id&gt;&amp;ft=&lt;标题&gt;</code> 标明反馈哪一篇</td>
+                            </tr>
+                            <tr>
+                                <td>提交成功</td>
+                                <td><code>?view=thanks</code></td>
+                                <td>反馈提交成功后进入，倒计时结束自动回首页</td>
+                            </tr>
+                            <tr>
+                                <td>评论</td>
+                                <td><code>?view=comments</code></td>
+                                <td>评论视图，讨论串按文章 ID 区分（卡片「⋯」里的「查看评论」切到这里）</td>
+                            </tr>
+                            <tr>
+                                <td>电影</td>
+                                <td>导航栏「电影」</td>
+                                <td>整屏播放的独立页 <code>movie.html</code>，不显示信息卡</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>不存在的 <code>?view=</code> 名字会被忽略并回到首页。站内点文章、切视图、按浏览器返回都走同一套路由，不用记这些参数，上面只是告诉你想分享某一页时该写什么。</p>
+
+                <h3 class="guide-subtitle">
+                    <i class="ri-layout-bottom-line"></i>
+                    10.2 桌面两侧信息卡（宽屏）
+                </h3>
+                <p>窗口宽度 <strong>≥1500px</strong>、高度 <strong>≥740px</strong>，并且是带精确指针的鼠标设备（<code>hover: hover</code> 与 <code>pointer: fine</code>，触屏笔记本可能不满足）时，正文左右两侧会出现两列卡片。卡片宽度会随留白伸缩，但封顶 280px；两列各自在剩余视口高度里上下滚动，滚动条隐藏，靠上下边缘的渐隐提示还有内容。</p>
+                <div class="guide-table-wrap">
+                    <table class="guide-table">
+                        <thead>
+                            <tr>
+                                <th>位置</th>
+                                <th>卡片顺序（从上到下）</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>首页左栏</td>
+                                <td>天气 → 欢迎卡 → 随机一篇 → 最近足迹 → 最近折腾</td>
+                            </tr>
+                            <tr>
+                                <td>首页右栏</td>
+                                <td>最近更新 → 精选置顶 → 今日一句 → 小站一览 → 站点年轮 → 标签 → 快捷入口</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>切到其它页面时，左右栏会换成对应这个页面的上下文卡片（顺序同上：先左栏、再右栏）：</p>
+                <div class="guide-table-wrap">
+                    <table class="guide-table">
+                        <thead>
+                            <tr>
+                                <th>页面</th>
+                                <th>两侧卡片</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>文章列表</td><td>找文章、随机一篇｜站点年轮、标签、快捷入口</td></tr>
+                            <tr><td>归档</td><td>归档速览、随机一篇｜站点年轮、精选置顶、快捷入口</td></tr>
+                            <tr><td>最近折腾</td><td>折腾速览、随机一篇｜最近更新、今日一句、快捷入口</td></tr>
+                            <tr><td>标签总览</td><td>热门标签、随机一篇｜今日一句、站点年轮、快捷入口</td></tr>
+                            <tr><td>关于</td><td>小站名片、随机一篇｜小站一览、站点年轮、快捷入口</td></tr>
+                            <tr><td>歌单</td><td>歌单速览、随机一篇｜今日一句、站点年轮、快捷入口</td></tr>
+                            <tr><td>文章详情</td><td>本文速览、精选置顶、相关文章、站点年轮、快捷入口</td></tr>
+                            <tr><td>问题反馈</td><td>反馈小贴士、随机一篇｜今日一句、快捷入口</td></tr>
+                            <tr><td>提交成功</td><td>谢谢你、随机一篇｜站点年轮、快捷入口</td></tr>
+                            <tr><td>评论</td><td>留言提示、随机一篇、相关文章、今日一句、快捷入口</td></tr>
+                            <tr><td>电影</td><td>不显示两侧卡片</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>卡片上的按钮和链接都是真的：找文章会打开全站搜索，归档速览里的年份会跳到归档页对应年份，折腾速览会跳到对应小记，歌单速览的按钮打开播放页，快捷入口直接切站内页面，随机一篇可以「换一篇」。在卡片上点<strong>右键</strong>会弹出专属菜单：随机一篇可换一篇 / 复制链接，今日一句可换一句，最近足迹可清空最近在读，本站其它卡片也能复制链接或回到首页。</p>
+                <div class="guide-tip">
+                    <div class="guide-tip-title">
+                        <i class="ri-music-2-line"></i>
+                        迷你播放条出现时不会压住卡片
+                    </div>
+                    <p>右下角迷你播放条出现时，右栏底部会多留 112px 的空白；把右栏滚到底，最后一张卡片（通常是快捷入口）也能完整停在播放条上方，不会被浮层挡住。</p>
+                </div>
+
+                <h3 class="guide-subtitle">
+                    <i class="ri-smartphone-line"></i>
+                    10.3 手机端卡片（≤720px）
+                </h3>
+                <p>手机上没有左右两列（<code>≤720px</code> 时桌面卡片整块不生成），卡片按文档流排在正文里：</p>
+                <ul>
+                    <li><strong>首页</strong>：英雄区 → 天气摘要卡 → 欢迎卡 → 最新文章等正文区块 → 标签云 → 站点年轮 → 最近足迹 → 快捷入口 → 随机一篇（四张都在页面最末尾，和桌面左栏一样往下排）。</li>
+                    <li><strong>其它页面</strong>：照搬桌面那一页的卡片，用更紧凑的 <code>.m-card</code> 样式追加在当前视图的正文末尾（顺序见 10.2 的表）；反馈 / 感谢这两个按需注入的视图也会自动补上。</li>
+                    <li><strong>交互和桌面一致</strong>：换一篇、换一句、归档年份定位、折腾定位、打开播放页、快捷入口都在；手机上长按卡片也能弹出对应菜单。</li>
+                    <li><strong>不占首屏</strong>：卡片在整页内容之后，不会把文章列表往下挤；滚到卡片时它们才渐显（见 10.7）。</li>
+                </ul>
+                <p>手机端改文字同样改 <code>js/desktop-cards.js</code> 里的各个 <code>*CardHtml</code> 函数（例如搜「随机一篇」「最近足迹」），样式改 <code>css/desktop-cards.css</code> 里 <code>.m-card</code> 那几段；不用另外维护一份移动端文案。</p>
+
+                <h3 class="guide-subtitle">
+                    <i class="ri-sun-line"></i>
+                    10.4 天气与定位
+                </h3>
+                <p>天气卡显示当前天气图标、温度、天气现象，点一下可以展开体感温度、湿度、风等详情；卡片上的地点按钮会打开位置面板，有三种换地方的用法：</p>
+                <ul>
+                    <li><strong>网络自动定位</strong>：按访客的出口 IP 判断所在省市，每次打开页面都会重新测一次，适合大多数访客。</li>
+                    <li><strong>精确定位</strong>：调用浏览器 GPS / 系统定位，第一次会弹权限询问；拒绝或不可用时会给出提示，可点「点此选择位置」手动选。</li>
+                    <li><strong>搜索城市</strong>：在面板输入中文或拼音搜索城市，点结果即可切换天气地点；区县一级会用坐标反查补全。</li>
+                </ul>
+                <p>数据来源都是公开接口：天气来自 Open-Meteo（<code>api.open-meteo.com</code>），IP 城市来自 GeoCN（<code>ipv4.netart.cn</code> / <code>ip.netart.cn</code>，同一个离线库），城市搜索用 Open-Meteo Geocoding，区县补全用 Photon，坐标反查用 BigDataCloud。所有请求失败时卡片会显示失败原因和「重试」，不会拿假天气糊弄。</p>
+                <div class="guide-tip">
+                    <div class="guide-tip-title">
+                        <i class="ri-information-line"></i>
+                        刷新和有效期
+                    </div>
+                    <p>天气每 10 分钟自动刷新一次，刷新时点卡片上的刷新按钮会立刻重拉；浏览器标签页切到后台再回来时，如果数据已经超过 10 分钟会补一次。手动选中或精确定位的位置只保留 <strong>10 分钟</strong>，过期后自动回到网络定位；上次的天气快照最多复用 2 小时。手动选城市和精确定位会记在浏览器 localStorage 里；想立刻清除就清站点数据，或过期等它自动回去。</p>
+                    <p>手机上如果用的是 IP 定位，天气卡下面会有一行提示「IP 定位信息可能不准确，建议使用精确定位」，点「精确定位」可直接切 GPS，点末尾的 × 会在当前地点这次页面内不再显示。</p>
+                </div>
+                <p>想让默认显示的地点变成别处：最简单是打开位置面板手动选一次城市（10 分钟内有效）。首页自我介绍里的所在地文字（<code>index.html</code> 里 hero 的 <code>辽宁</code>）只是文字，不会改变天气定位；想改默认定位逻辑或刷新频率，见 10.8 的表。</p>
+
+                <h3 class="guide-subtitle">
+                    <i class="ri-file-text-line"></i>
+                    10.5 各张卡片的数据从哪来、怎么改
+                </h3>
+                <p>除了天气和定位，其它卡片都不发额外请求，数据全部来自站内已有文件和浏览器本地记录：</p>
+                <div class="guide-table-wrap">
+                    <table class="guide-table">
+                        <thead>
+                            <tr>
+                                <th>卡片</th>
+                                <th>数据来源 / 改法</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>随机一篇</td>
+                                <td>从公开文章里随机抽一篇（排除 <code>isPublic: false</code> 和独立外链页）；改文章即可，换一篇是随机的。</td>
+                            </tr>
+                            <tr>
+                                <td>最近更新</td>
+                                <td>按更新日期取最新的一篇公开文章，自动更新。</td>
+                            </tr>
+                            <tr>
+                                <td>精选置顶</td>
+                                <td>取 <code>posts/*.md</code> 里写了 <code>pinned: true</code> 的公开文章（最多两篇），改文章元信息即可。</td>
+                            </tr>
+                            <tr>
+                                <td>最近折腾</td>
+                                <td>取 <code>js/tweaks-data.js</code> 最前面两条；首页「最近折腾」和折腾视图共用这份数据。</td>
+                            </tr>
+                            <tr>
+                                <td>今日一句</td>
+                                <td>写在 <code>js/desktop-cards.js</code> 顶部的 <code>QUOTES</code> 数组：每条有 <code>text</code>（句子）、<code>note</code>（小注）、<code>source</code>（出处）、<code>keys</code>（关键词）。默认 36 条，一天换一句、36 天不重复；卡片右键 / 长按「换一句」在同一天内往后轮换。</td>
+                            </tr>
+                            <tr>
+                                <td>站点年轮</td>
+                                <td>由公开文章日期自动算：最近 7 个月的柱状图 + 总篇数、约多少字、最近更新月份，不用手动维护。</td>
+                            </tr>
+                            <tr>
+                                <td>小站一览 / 小站名片</td>
+                                <td>自动统计文章篇数、标签数、总字数，名片还带 RSS 订阅和标签总览入口。</td>
+                            </tr>
+                            <tr>
+                                <td>标签 / 热门标签</td>
+                                <td>由文章 <code>tags</code> 自动统计（只统计至少两篇的标签），排序按篇数多少。</td>
+                            </tr>
+                            <tr>
+                                <td>最近读 / 最近常听</td>
+                                <td>记在访客浏览器里：<code>annie-recent-read-v1</code> 存最近点开的文章 id（最多 3 篇），<code>annie-recent-listen-v1</code> 存最近播放 / 切换的曲目。没有记录时「最近常听」会回退显示歌单最前面两首；卡片菜单里的「清空最近在读」可以清掉阅读记录。</td>
+                            </tr>
+                            <tr>
+                                <td>快捷入口</td>
+                                <td>在 <code>js/desktop-cards.js</code> 的 <code>linksCardHtml</code> 里：默认 6 个入口「归档 / 标签 / 折腾 / 歌单 / 反馈 / 关于」，想换入口或顺序改那个数组。</td>
+                            </tr>
+                            <tr>
+                                <td>歌单速览</td>
+                                <td>读 <code>music/tracks.js</code> 和当前播放状态（曲名、歌手、播放模式、曲目数）。</td>
+                            </tr>
+                            <tr>
+                                <td>本文速览 / 相关文章</td>
+                                <td>本文速览由当前文章自动算字数（约）、阅读分钟数和标签；相关文章按标签重合度推荐最多 3 篇，没有重合就换成最新几篇并改叫「继续阅读」。</td>
+                            </tr>
+                            <tr>
+                                <td>标签卡（文章列表右栏）</td>
+                                <td>把全部达标标签排成胶囊，点每个标签进对应的标签页。</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h3 class="guide-subtitle">
+                    <i class="ri-speed-line"></i>
+                    10.6 加载：先骨架、后真卡
+                </h3>
+                <p>卡片样式和脚本体积不小，站点把它们做成<strong>懒加载</strong>：不占首屏，页面先显示内容，浏览器空闲后再补卡片。负责这件事的是 <code>js/page-scroll-guard.js</code>：</p>
+                <ul>
+                    <li>等首屏加载完成（图片等最多等 1.6 秒），并且当前页面是支持卡片的视图、浏览器空闲时，才插入 <code>css/desktop-cards.css</code> 和 <code>js/desktop-cards.js</code>；先插样式，样式好了再插脚本，避免出现裸卡片。</li>
+                    <li>宽屏（≥1500px 且 ≥740px 高、鼠标精确指针）挂载桌面两侧栏；手机（≤720px）挂载天气、欢迎卡和所有精简卡片；<strong>721–1499px 的中间窄屏不下载这两个文件</strong>。</li>
+                    <li>浏览器开了省流量模式（Save-Data）时整块跳过，并把骨架一起收掉，只保留正文。</li>
+                    <li>脚本或样式加载失败时会安静失败，不会影响正文阅读，也不会把骨架永远留在页面上。</li>
+                </ul>
+                <p><strong>骨架屏</strong>就是真实卡片挂载前先占位的灰块加 2.1 秒扫光：</p>
+                <ul>
+                    <li><strong>首页</strong>：手机天气摘要、欢迎卡、标签云后的四张卡骨架，以及桌面两侧栏的天气 / 欢迎 / 随机 / 足迹 / 最近更新 / 精选置顶 / 今日一句 / 小站一览 / 站点年轮 / 标签 / 快捷入口骨架，都直接写在 <code>index.html</code> 里；页面第一帧就出现，和文章骨架同一套扫光。窗口不够宽或不满足条件时 CSS 不显示。</li>
+                    <li><strong>直接打开其它页面</strong>（例如 <code>?view=archive</code>）：门卫在页面解析时就按该页面的卡片顺序和数量注入对应骨架（<code>.m-route-skel</code>），位置、间距和真实卡片一样；该页面的首页骨架会被提前压掉，不会闪一下。反馈 / 感谢这类按需注入的页面，出现时门卫也会自动补骨架。</li>
+                    <li><strong>替换</strong>：真实卡片挂载后，同一帧把骨架摘掉；数据加载失败或省流量时骨架也会被摘掉，不会一直闪。</li>
+                </ul>
+                <div class="guide-tip">
+                    <div class="guide-tip-title">
+                        <i class="ri-terminal-line"></i>
+                        以后要加新页面时
+                    </div>
+                    <p>如果新增了一个带卡片的视图，要同步改四处：<code>js/page-scroll-guard.js</code> 的 <code>CARD_VIEW_IDS</code>、<code>MOBILE_SKELETON_VIEWS</code>，<code>js/desktop-cards.js</code> 的 <code>MOBILE_ROUTE_VIEWS</code> 与 <code>mobileRouteCardsHtml</code> / <code>buildRouteRailHtml</code>，以及 <code>js/script.js</code> 的 <code>REVEAL_TARGETS</code>（想让新页面支持滚动渐显时）。文件名和目录也要按「新建页面」里的规则加进构建白名单。</p>
+                </div>
+
+                <h3 class="guide-subtitle">
+                    <i class="ri-eye-line"></i>
+                    10.7 滚进视口才渐显（滚动出现）
+                </h3>
+                <p>页面元素不会一次性全冒出来：<strong>整个元素还在视口下方时</strong>先保持透明，等它滚进视口才淡入并轻轻上移。首次进入就在屏幕里的元素不会先藏起来（首屏永远立刻可读）；出现过一次之后来回滚动不会重播；用键盘 Tab 聚焦到还没显形的元素会立刻显示。</p>
+                <ul>
+                    <li><strong>首页</strong>用较慢的节奏：从 40% 透明加一点毛玻璃开始，1000ms 慢慢变清晰（低性能设备收短），多个元素依次错开 90ms。</li>
+                    <li><strong>其它页面</strong>用「弹出」节奏：从全透明上移 18px，520ms 淡入，依次错开 60ms；一次滚进超过 9 个元素时会直接全部出现，不让人对着空白等。</li>
+                    <li><strong>系统设置里开了「减少动态效果」</strong>时，所有内容都直接显示，不播动画。</li>
+                </ul>
+                <p>已经覆盖的地方：首页的文章卡片、时间线、标签云、折腾卡片、移动端底部四张卡；文章列表、归档、关于、文章正文逐段、相关文章、折腾列表、标签总览、歌单、反馈与评论页的区块；以及所有移动端照搬的卡片。卡片自己的「插入时一次性入场动画」在接入滚动渐显后会自动关掉，避免在屏幕外提前播完、滚到眼前反而不动。</p>
+                <p>独立页面（如本指南 <code>project_subpage/blog/guide.html</code>）不加载 <code>script.js</code>，用的是独立脚本 <code>js/scroll-reveal.js</code>，用法见 6.8 与「新建页面」里的说明；在 <code>script.js</code> 管的页面里想加新的渐显目标，往 <code>REVEAL_TARGETS</code> 里加选择器即可，<code>.is-reveal-hidden</code> 这个隐藏类只由脚本添加，不要手写进 HTML / CSS。</p>
+
+                <h3 class="guide-subtitle">
+                    <i class="ri-file-text-line"></i>
+                    10.8 想改时去哪找（速查表）
+                </h3>
+                <div class="guide-table-wrap">
+                    <table class="guide-table">
+                        <thead>
+                            <tr>
+                                <th>想改什么</th>
+                                <th>改哪里</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>卡片外框、间距、字号、圆角、深浅色</td><td><code>css/desktop-cards.css</code>（桌面卡片在文件前半，移动端紧凑样式搜 <code>.m-card</code>）</td></tr>
+                            <tr><td>某张卡片的标题、说明文字、按钮文字</td><td><code>js/desktop-cards.js</code> 里对应的 <code>*CardHtml</code> 函数（搜卡片名即可）</td></tr>
+                            <tr><td>首页 / 各页显示哪些卡片、顺序</td><td><code>js/desktop-cards.js</code> 的 <code>mount()</code>（首页桌面左栏 / 右栏）、<code>buildRouteRailHtml()</code>（桌面各页）、<code>mobileRouteCardsHtml()</code>（手机各页）</td></tr>
+                            <tr><td>今日一句文案</td><td><code>js/desktop-cards.js</code> 顶部的 <code>QUOTES</code> 数组（约 36 条，字段 <code>text</code> / <code>note</code> / <code>source</code> / <code>keys</code>）</td></tr>
+                            <tr><td>快捷入口有哪些</td><td><code>js/desktop-cards.js</code> 的 <code>linksCardHtml()</code> 里的 <code>items</code> 数组</td></tr>
+                            <tr><td>天气刷新频率、接口地址</td><td><code>js/desktop-cards.js</code> 顶部的 <code>WEATHER_REFRESH</code>、<code>WEATHER_ENDPOINT</code>、<code>GEOCN_URLS</code> 等常量</td></tr>
+                            <tr><td>手动位置保留多久</td><td><code>js/desktop-cards.js</code> 顶部的 <code>PLACE_SAVED_TTL</code>（默认 10 分钟）</td></tr>
+                            <tr><td>最近足迹记几条 / 显示几条</td><td><code>rememberRead()</code>、<code>readRecentListen()</code> 等函数里的 <code>slice(0, 3)</code>（记录）和列表函数里的 <code>slice(0, 2)</code>（显示）</td></tr>
+                            <tr><td>桌面 / 手机断点</td><td><code>js/page-scroll-guard.js</code> 的 <code>desktopMedia</code>、<code>mobileMedia</code>，以及 <code>css/desktop-cards.css</code>、<code>css/style.css</code> 里同值的 <code>@media</code>（两处要一起改）</td></tr>
+                            <tr><td>骨架屏灰块与扫光</td><td><code>css/style.css</code> 里搜 <code>.dr-skel-</code>（通用骨架）和 <code>.m-route-skel</code>（非首页骨架）；首页静态骨架在 <code>index.html</code> 里搜 <code>placeholder</code> / <code>dr-skel-rail</code></td></tr>
+                            <tr><td>滚动渐显的时长 / 位移 / 错开</td><td><code>js/script.js</code> 里搜 <code>REVEAL_PROFILE</code>、<code>HOME_REVEAL_PROFILE</code>、<code>REVEAL_TARGETS</code></td></tr>
+                            <tr><td>懒加载时机</td><td><code>js/page-scroll-guard.js</code> 里搜 <code>loadDone</code> / <code>gateTimer</code> / <code>requestIdleCallback</code></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h3 class="guide-subtitle">
+                    <i class="ri-alert-line"></i>
+                    10.9 卡片问题排查
+                </h3>
+                <ul>
+                    <li><strong>桌面看不到两侧卡片</strong>：先确认窗口至少 1500×740，并且没有开手机模拟 / 触屏模式；电影视图按规定不显示卡片；中间窄屏（721–1499px）不会加载这两个文件。再按 <span class="guide-kbd">F12</span> 看 Console 有没有 <code>desktop-cards.js</code> 的报错、Network 里有没有 404。</li>
+                    <li><strong>手机看不到卡片</strong>：确认宽度 ≤720px；卡片是懒加载的，等页面加载完、网络空闲后才会出现；首屏骨架会先占位。找不到就按 <span class="guide-kbd">F12</span> 切手机视图刷新一次，查 <code>css/desktop-cards.css</code> 与 <code>js/desktop-cards.js</code> 是否加载成功。</li>
+                    <li><strong>滚动时卡片不渐显</strong>：首屏里已经露出来的元素按设计直接显示；确认系统没有开「减少动态效果」；再确认该元素在 <code>script.js</code> 的 <code>REVEAL_TARGETS</code> 里（移动端卡片对应 <code>.m-route-cards &gt; .m-card</code> 与首页的 <code>.m-extra-bottom &gt; .m-card</code>）。</li>
+                    <li><strong>最近常听没有内容</strong>：它就在「最近足迹」卡的右半栏（桌面左栏，需要的话在左栏里往下滚）；没有播放记录时会显示歌单前两首；浏览器禁用了本地存储的话换一台设备或允许站点数据后再试。</li>
+                            <li><strong>改了天气 / 卡片设置没变化</strong>：改完源码要先重新构建并强制刷新（<span class="guide-kbd">Ctrl</span> + <span class="guide-kbd">F5</span>）。想重置访客状态可以清站点数据，相关本地键有：<code>annie-weather-v3</code>（天气快照）、<code>annie-weather-place-v1</code>（手动 / GPS 位置）、<code>annie-weather-auto-v6</code>（上次自动位置）、<code>annie-recent-read-v1</code>、<code>annie-recent-listen-v1</code>、<code>annie-quote-shift-v1</code>（今日一句轮换），主题和音乐还各有自己的键。</li>
+                </ul>
+            </div>
+        </section>
+
+        <!-- ==================== 11. FAQ ==================== -->
         <section class="guide-section">
             <h2 class="guide-section-title">
                 <i class="ri-question-line"></i>
@@ -2171,7 +2548,7 @@ rm -rf "$TMP"</code></pre>
             </div>
         </section>
 
-        <!-- ==================== 11. 清单 ==================== -->
+        <!-- ==================== 12. 清单 ==================== -->
         <section class="guide-section">
             <h2 class="guide-section-title">
                 <i class="ri-list-check"></i>

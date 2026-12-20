@@ -445,6 +445,14 @@
         return ERROR_TEXT[state.error] || '';
     }
 
+    /* 播放条信息区只有一百来像素宽：用 WORD JOINER 把「已用完」「请明天再来」连住，
+       长错误句优先断在「已用完」前 / 逗号后，不会把「用完」拆到两行。 */
+    function dockErrorText(text) {
+        return String(text || '')
+            .replace('已用完', '已\u2060用\u2060完')
+            .replace('请明天再来', '请\u2060明\u2060天\u2060再\u2060来');
+    }
+
     /* 音乐页的列表和卡片读的是同一份数据，所以没有单独的 renderView：
        renderCard 里顺手把页头的按钮文案、模式、行状态一起刷了。 */
     function renderAll() {
@@ -1659,7 +1667,7 @@
         var percent = duration ? Math.min(100, (state.currentTime / duration) * 100) : 0;
 
         dockEl.title.textContent = track.title || '';
-        dockEl.artist.textContent = error || subTitle(track);
+        dockEl.artist.textContent = error ? dockErrorText(error) : subTitle(track);
         dock.classList.toggle('is-playing', state.playing);
         dock.classList.toggle('has-error', !!error);
         dockEl.toggle.innerHTML = state.playing ? ICONS.pause : ICONS.play;
@@ -1728,6 +1736,12 @@
         if (!visible && dock.classList.contains('is-expanded')) collapseDock();
         dock.classList.toggle('is-visible', visible);
         dock.setAttribute('aria-hidden', visible ? 'false' : 'true');
+        /* 桌面右栏据此在底部留出播放条净空（见 desktop-cards.css），
+           滚到底时末尾卡片能完整露在播放条上方，不被浮层压住 */
+        var root = document.documentElement;
+        if (root.classList.contains('has-music-dock') !== visible) {
+            root.classList.toggle('has-music-dock', visible);
+        }
     }
 
     /* ---------------- 播放页（对话框） ----------------

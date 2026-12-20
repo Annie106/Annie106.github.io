@@ -1,10 +1,13 @@
 /* ==================== 桌面端两侧信息卡（懒加载，仅宽屏） ====================
    由 js/page-scroll-guard.js 末尾的加载门卫在首屏 load（最迟 1.6s）后按需插入
    css/desktop-cards.css 与 js/desktop-cards.js，不写进 index.html，也不动 script.js：
-   移动端和中间窄屏都没有阻塞请求；≤720px 首页只在文档流里显示天气摘要卡，
-   721–1499px 不下载资源。宽屏模式仍只服务精确指针 + 窗口够高（1500×740）的首页：
-   固定定位在 1080 正文两侧，不进文档流；切到文章 / 归档 / 音乐等视图时
-   html 去掉 .dr-home-visible 整块隐藏。
+   移动端和中间窄屏都没有阻塞请求；≤720px 首页在文档流里显示天气摘要卡、欢迎卡，
+   标签云之后依次放「站点年轮 / 最近足迹 / 快捷入口 / 随机一篇」；其余视图末尾
+   照搬桌面侧栏的上下文卡片（每视图 3–5 张），721–1499px 不下载资源。宽屏模式服务精确指针 + 窗口够高（1500×740）的页面：
+   固定定位在 1080 正文两侧，不进文档流。首页显示天气 / 欢迎 / 站点动态卡片；
+   非首页视图（文章列表、归档、折腾、标签、关于、歌单、文章详情、反馈、感谢、
+   评论）换一套按视图切换的上下文卡片，由 html[data-dr-view] 控制显隐；
+   电影视图整屏播放，不显示侧栏。
 
    宽度：封顶 280px（最小 178px），卡片贴屏幕边缘一侧（距屏幕约 18–64px）、
    与正文之间留出随窗口增大的空隙（约 44px 起步，大屏更宽）；窗口再宽也不无限放大。
@@ -13,9 +16,12 @@
    层级：音乐播放列表直接盖在侧栏卡片上面（首页整层 z-index:3，侧栏 2），
    不隐藏卡片，也不做避让。
 
-   卡片：左栏天气 + 欢迎 + 最近折腾（≥920 高）；右栏最近更新 + 今日一句 +
-   小站一览 + 标签（≥1000 高）。功能性卡片的专属操作挂在全站右键菜单里
-   （context-menu.js 调 window.AnnieDesktopCards.buildContextMenu），不放三点按钮。
+   卡片：首页左栏天气 + 欢迎 + 随机一篇 + 最近足迹 + 最近折腾（足迹双栏并排：最近在读 / 最近常听）；右栏最近更新 +
+   精选置顶 + 今日一句 + 小站一览 + 站点年轮 + 标签 + 快捷入口。功能性卡片的专属操作
+   挂在全站右键菜单里（context-menu.js 调 window.AnnieDesktopCards.buildContextMenu），
+   不放三点按钮。卡片不再按窗口高度隐藏：内容总高度超过视口时，左右侧栏各自在
+   max-height 内纵向滚动（隐藏原生滚动条，顶部/底部渐隐提示还有内容，滚轮 / 触控板 /
+   键盘都能滚到底），窗口高度不足 740px 时仍整体不显示侧栏。
    ========================================================================== */
 
 .desktop-aside {
@@ -48,7 +54,7 @@
 }
 
 @media (min-width: 1500px) and (min-height: 740px) and (hover: hover) and (pointer: fine) {
-    html.dr-home-visible .desktop-aside {
+    html.dr-rail-visible .desktop-aside {
         --dr-side: calc((var(--dr-vw, 100vw) - var(--max-width)) / 2);
         /* 卡片居中：左右两栏各占一半留白，卡片在栏内居中，与正文留 24px 空隙 */
         --dr-w: clamp(178px, calc(var(--dr-side) - 24px), 280px);
@@ -59,22 +65,47 @@
         display: flex;
         flex-direction: column;
         gap: 12px;
-        pointer-events: none;
+        /* 侧栏比视口高时自己纵向滚动；滚动条隐藏，靠上下渐隐提示还有卡片 */
+        max-height: calc(100vh - var(--header-h) - 48px);
+        max-height: calc(100dvh - var(--header-h) - 48px);
+        padding-bottom: 4px;
+        overflow-y: auto;
+        overflow-x: hidden;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+        pointer-events: auto;
     }
-    html.dr-home-visible .desktop-aside--left {
+    html.dr-rail-visible .desktop-aside.can-scroll-up {
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 100%);
+        mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 100%);
+    }
+    html.dr-rail-visible .desktop-aside.can-scroll-down {
+        -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 28px), transparent 100%);
+        mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 28px), transparent 100%);
+    }
+    html.dr-rail-visible .desktop-aside.can-scroll-up.can-scroll-down {
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 28px), transparent 100%);
+        mask-image: linear-gradient(to bottom, transparent 0, #000 18px, #000 calc(100% - 28px), transparent 100%);
+    }
+    html.dr-rail-visible .desktop-aside--left {
         left: 0;
         width: calc(var(--dr-side) - 24px);
         align-items: center;
         --dr-card-w: var(--dr-w);
     }
-    html.dr-home-visible .desktop-aside--right {
+    html.dr-rail-visible .desktop-aside--right {
         right: 0;
         width: calc(var(--dr-side) - 24px);
         align-items: center;
         --dr-card-w: var(--dr-w);
     }
+    /* 右下角迷你播放条出现时给右栏底部留净空：滚到底也能把末尾卡片滚到播放条上方，
+       不被浮层挡住；左上位置、卡片宽度和间距都不变 */
+    html.has-music-dock .desktop-aside--right {
+        padding-bottom: 112px;
+    }
     /* 卡片本体宽度改成用 --dr-card-w（等于 --dr-w），保持封顶 280 不变 */
-    html.dr-home-visible .desktop-aside .dr-card {
+    html.dr-rail-visible .desktop-aside .dr-card {
         width: var(--dr-card-w, var(--dr-w));
         flex: none;
     }
@@ -89,7 +120,7 @@
 }
 
 @media (min-width: 1900px) {
-    html.dr-home-visible .desktop-aside {
+    html.dr-rail-visible .desktop-aside {
         gap: 14px;
     }
 }
@@ -125,22 +156,26 @@
     }
 }
 
-/* 「最近折腾」与「标签」只在够高的窗口出现，避免多张卡挤出视口 */
-.desktop-aside .dr-tweaks,
-.desktop-aside .dr-tags-card {
+/* ==================== 子页上下文卡片：显隐 ==================== */
+/* 首页卡片（dr-home-only）只在首页显示；子页卡片只在 data-dr-view 命中的视图显示 */
+html:not(.dr-home-visible) .desktop-aside .dr-card.dr-home-only {
+    display: none !important;
+}
+.desktop-aside .dr-route {
     display: none;
 }
-@media (min-width: 1500px) and (min-height: 920px) and (hover: hover) and (pointer: fine) {
-    html.dr-home-visible .desktop-aside .dr-tweaks {
-        display: block;
-    }
+html[data-dr-view="blog"] .desktop-aside .dr-route[data-dr-views~="blog"],
+html[data-dr-view="archive"] .desktop-aside .dr-route[data-dr-views~="archive"],
+html[data-dr-view="tweaks"] .desktop-aside .dr-route[data-dr-views~="tweaks"],
+html[data-dr-view="tags"] .desktop-aside .dr-route[data-dr-views~="tags"],
+html[data-dr-view="about"] .desktop-aside .dr-route[data-dr-views~="about"],
+html[data-dr-view="music"] .desktop-aside .dr-route[data-dr-views~="music"],
+html[data-dr-view="article"] .desktop-aside .dr-route[data-dr-views~="article"],
+html[data-dr-view="feedback"] .desktop-aside .dr-route[data-dr-views~="feedback"],
+html[data-dr-view="thanks"] .desktop-aside .dr-route[data-dr-views~="thanks"],
+html[data-dr-view="comments"] .desktop-aside .dr-route[data-dr-views~="comments"] {
+    display: block;
 }
-@media (min-width: 1500px) and (min-height: 1000px) and (hover: hover) and (pointer: fine) {
-    html.dr-home-visible .desktop-aside .dr-tags-card {
-        display: block;
-    }
-}
-
 /* ==================== 卡片通用头部 ==================== */
 .desktop-aside .dr-card-head {
     display: flex;
@@ -170,7 +205,7 @@
     font-size: 1rem;
     line-height: 1;
 }
-/* 天气卡的「辽宁 · 沈阳」：地点比栏目名更需要读得清，字距收一点 */
+/* 天气卡的地点文字比栏目名更需要读得清，字距收一点 */
 .desktop-aside .dr-weather-label {
     letter-spacing: 0.02em;
     color: var(--color-text-secondary);
@@ -269,9 +304,13 @@ html[data-theme="dark"] .desktop-aside .dr-locate[aria-expanded="true"] {
     box-shadow: var(--menu-shadow);
     color: var(--color-text-primary);
     cursor: default;
+    transform-origin: top center;
 }
 .desktop-aside .dr-loc-panel[hidden] {
     display: none;
+}
+.desktop-aside .dr-loc-panel.is-closing {
+    pointer-events: none;
 }
 .desktop-aside .dr-loc-head {
     display: flex;
@@ -400,8 +439,12 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-loc-action:hover
     opacity: 1;
 }
 .desktop-aside .dr-loc-input:focus {
-    outline: 2px solid var(--card-accent);
+    /* 搜索框聚焦用适配博客黑白主题的浅灰描边，不用卡片玫瑰强调色 */
+    outline: 2px solid rgba(17, 17, 17, 0.16);
     outline-offset: 1px;
+}
+html[data-theme="dark"] .desktop-aside .dr-loc-input:focus {
+    outline-color: rgba(255, 255, 255, 0.18);
 }
 .desktop-aside .dr-loc-submit {
     flex: none;
@@ -1028,8 +1071,93 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
     .mobile-weather.is-stale .dr-weather-updated::after { content: " · 未刷新"; }
     .mobile-weather.is-loading .dr-weather-updated { color: var(--color-text-secondary); }
 
+    /* IP 网络定位提示：只在手机天气摘要卡里、且当前位置来源为 ip 时显示 */
+    .mobile-weather .dr-ip-hint {
+        position: relative;
+        grid-column: 1 / -1;
+        grid-row: 2;
+        margin: 7px 0 0;
+        padding: 7px 28px 0 0;
+        border-top: 1px solid var(--color-divider);
+        color: var(--color-text-tertiary);
+        font-size: 0.7rem;
+        line-height: 1.55;
+    }
+    .mobile-weather .dr-ip-hint[hidden] { display: none; }
+    .mobile-weather .dr-ip-hint.is-closing {
+        overflow: hidden;
+        pointer-events: none;
+    }
+    .mobile-weather .dr-ip-hint-close {
+        position: absolute;
+        top: 5px;
+        right: 3px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--color-text-tertiary);
+        font-size: 0.95rem;
+        line-height: 1;
+        cursor: pointer;
+    }
+    .mobile-weather .dr-ip-hint-close::before {
+        content: '';
+        position: absolute;
+        inset: -8px;
+    }
+    html:not(.is-touch-input) .mobile-weather .dr-ip-hint-close:hover {
+        background: var(--color-tag-bg);
+        color: var(--color-text-primary);
+    }
+    .mobile-weather .dr-ip-hint-close:focus-visible {
+        outline: 2px solid rgba(17, 17, 17, 0.16);
+        outline-offset: 1px;
+    }
+    [data-theme="dark"] .mobile-weather .dr-ip-hint-close:focus-visible {
+        outline-color: rgba(255, 255, 255, 0.18);
+    }
+    .mobile-weather .dr-ip-hint-status {
+        display: block;
+        margin-top: 3px;
+        color: var(--color-text-secondary);
+    }
+    .mobile-weather .dr-ip-hint-status[hidden] { display: none; }
+    .mobile-weather .dr-ip-precise:disabled {
+        opacity: 0.55;
+        cursor: default;
+    }
+    .mobile-weather .dr-ip-precise {
+        display: inline;
+        margin: -5px -2px;
+        padding: 5px 2px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--color-text-primary);
+        font: inherit;
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        cursor: pointer;
+    }
+    .mobile-weather .dr-ip-precise:focus-visible {
+        outline: 2px solid rgba(17, 17, 17, 0.16);
+        outline-offset: 1px;
+    }
+    [data-theme="dark"] .mobile-weather .dr-ip-precise:focus-visible {
+        outline-color: rgba(255, 255, 255, 0.18);
+    }
+
     /* 位置设置也在文档流内展开；输入框 16px，避免 iOS 聚焦自动放大。
-       弹出时给一个淡入 + 轻微上移的入场动画（hidden 是属性硬切，退场即时关闭） */
+       展开 / 收起的高度与透明度过渡由 desktop-cards.js 的 WAAPI 动画驱动
+       （收起结束后才写 hidden，期间 overflow 裁掉内容、不响应点击）。 */
     .mobile-weather .dr-loc-panel {
         grid-column: 1 / -1;
         grid-row: 5;
@@ -1038,9 +1166,14 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
         padding: 11px 2px 3px;
         border-top: 1px solid var(--color-divider);
         color: var(--color-text-primary);
-        animation: dr-mobile-panel-in var(--dur-3) var(--ease-out) backwards;
+        transform-origin: top center;
     }
     .mobile-weather .dr-loc-panel[hidden] { display: none; }
+    .mobile-weather .dr-loc-panel.is-animating,
+    .mobile-weather .dr-loc-panel.is-closing {
+        overflow: hidden;
+        pointer-events: none;
+    }
     .mobile-weather .dr-loc-head {
         display: flex;
         align-items: center;
@@ -1138,8 +1271,11 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
         opacity: 1;
     }
     .mobile-weather .dr-loc-input:focus {
-        outline: 2px solid var(--card-accent);
+        outline: 2px solid rgba(17, 17, 17, 0.16);
         outline-offset: 1px;
+    }
+    [data-theme="dark"] .mobile-weather .dr-loc-input:focus {
+        outline-color: rgba(255, 255, 255, 0.18);
     }
     .mobile-weather .dr-loc-submit {
         flex: none;
@@ -1243,7 +1379,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
     .mobile-weather .dr-sk-src { width: 54px; height: 9px; }
     .mobile-weather .dr-weather-error {
         grid-column: 1 / -1;
-        grid-row: 2;
+        grid-row: 6;
         display: flex;
         align-items: center;
         gap: 8px;
@@ -1390,14 +1526,1208 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
     }
 }
 
+/* ==================== 移动端欢迎卡（≤720px，正常文档流） ====================
+   和桌面左栏的欢迎卡共用 welcomeCardHtml，不占宽屏；内容与天气卡一起挂载，
+   放在手机天气摘要卡和「最新文章」之间。 */
+.mobile-welcome {
+    --dr-border: rgba(17, 17, 17, 0.07);
+    --dr-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 10px 24px -16px rgba(15, 23, 42, 0.10);
+    display: none;
+}
+[data-theme="dark"] .mobile-welcome {
+    --dr-border: rgba(255, 255, 255, 0.08);
+    --dr-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 28px -18px rgba(0, 0, 0, 0.55);
+}
+@media (max-width: 720px) {
+    .mobile-welcome {
+        display: block;
+        margin: 0 0 16px;
+        padding: 12px 14px 13px;
+        border: 1px solid var(--dr-border);
+        border-radius: calc(var(--radius-card) + 2px);
+        background: var(--color-bg);
+        box-shadow: var(--dr-shadow);
+        color: var(--color-text-primary);
+        animation: dr-card-in calc(var(--dur-3) + 0.12s) var(--ease-out) backwards;
+    }
+    .mobile-welcome .dr-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 24px;
+        margin-bottom: 8px;
+    }
+    .mobile-welcome .dr-card-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        color: var(--color-text-tertiary);
+        font-size: 0.72rem;
+        font-weight: 500;
+        line-height: 1.5;
+        letter-spacing: 0.07em;
+        white-space: nowrap;
+    }
+    .mobile-welcome .dr-card-label i {
+        flex: none;
+        color: var(--card-accent);
+        font-size: 1rem;
+        line-height: 1;
+    }
+    .mobile-welcome .dr-card-side {
+        flex: none;
+        color: var(--color-text-tertiary);
+        font-size: 0.7rem;
+        font-weight: 500;
+        line-height: 1.5;
+        font-variant-numeric: tabular-nums;
+    }
+    .mobile-welcome .dr-welcome-title {
+        margin-bottom: 6px;
+        color: var(--color-text-primary);
+        font-size: 1.02rem;
+        font-weight: 700;
+        line-height: 1.5;
+        letter-spacing: 0.005em;
+        text-wrap: balance;
+    }
+    .mobile-welcome .dr-welcome-text {
+        margin-bottom: 10px;
+        color: var(--color-text-secondary);
+        font-size: 0.85rem;
+        line-height: 1.75;
+        text-wrap: pretty;
+    }
+    .mobile-welcome .dr-welcome-sign {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--color-text-tertiary);
+        font-size: 0.7rem;
+        font-weight: 500;
+        line-height: 1.5;
+        letter-spacing: 0.04em;
+    }
+    .mobile-welcome .dr-welcome-sign span:first-child {
+        color: var(--card-accent);
+        font-weight: 600;
+        letter-spacing: 0.02em;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .mobile-welcome { animation: none; }
+}
+
+/* ==================== 移动端精简卡片（≤720px，文档流） ====================
+   首页标签云之后依次放「站点年轮 / 最近足迹 / 快捷入口 / 随机一篇」；
+   其余视图照搬桌面侧栏的卡片，由 desktop-cards.js 在视图末尾追加 .m-route-cards
+   容器（每视图 3–5 张，顺序同桌面左右栏）。HTML 直接复用桌面卡片（同一套数据、
+   更新逻辑和右键菜单钩子），这里只加 .m-card 换紧凑尺寸与内边距，保留各卡原本的
+   头部 / 主体 / 脚部结构。 */
+.m-card {
+    --dr-border: rgba(17, 17, 17, 0.07);
+    --dr-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 10px 24px -16px rgba(15, 23, 42, 0.10);
+    --dr-soft: rgba(17, 17, 17, 0.045);
+    display: none;
+}
+[data-theme="dark"] .m-card {
+    --dr-border: rgba(255, 255, 255, 0.08);
+    --dr-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 28px -18px rgba(0, 0, 0, 0.55);
+    --dr-soft: rgba(255, 255, 255, 0.06);
+}
+/* 交给 script.js 的滚动渐显（data-reveal）后就不再播一次性 dr-card-in：
+   否则卡片在屏幕外先把动画播完，滚到眼前反而不会渐显，两者还会抢 opacity/transform */
+.m-card[data-reveal] {
+    animation: none !important;
+}
+.m-extra-bottom { display: none; }
+
+@media (max-width: 720px) {
+    .m-card {
+        display: block;
+        margin: 0 0 16px;
+        padding: 12px 14px 12px;
+        border: 1px solid var(--dr-border);
+        border-radius: calc(var(--radius-card) + 2px);
+        background: var(--color-bg);
+        box-shadow: var(--dr-shadow);
+        color: var(--color-text-primary);
+        animation: dr-card-in calc(var(--dur-3) + 0.12s) var(--ease-out) backwards;
+    }
+    .m-extra-bottom {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        margin-top: 46px;
+    }
+    .m-extra-bottom > .m-card { margin: 0; }
+
+    .m-card .dr-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 22px;
+        margin-bottom: 7px;
+    }
+    .m-card .dr-card-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        color: var(--color-text-tertiary);
+        font-size: 0.72rem;
+        font-weight: 500;
+        line-height: 1.5;
+        letter-spacing: 0.07em;
+        white-space: nowrap;
+    }
+    .m-card .dr-card-label i {
+        flex: none;
+        color: var(--card-accent);
+        font-size: 1rem;
+        line-height: 1;
+    }
+    .m-card .dr-card-side {
+        flex: none;
+        color: var(--color-text-tertiary);
+        font-size: 0.7rem;
+        font-weight: 500;
+        line-height: 1.5;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+
+    /* 随机一篇：头部 + 单行标题 / 标签 + 底部换一篇 / 全部文章。
+       固定最小高度与骨架齐平：无标签文章 / 换一篇时卡片高度也不跳 */
+    .m-card.dr-random { min-height: 150px; }
+    .m-card.dr-random .dr-random-link {
+        display: block;
+        color: inherit;
+        text-decoration: none;
+    }
+    .m-card.dr-random .dr-random-title {
+        margin: 0 0 4px;
+        overflow: hidden;
+        color: var(--color-text-primary);
+        font-size: 0.9rem;
+        font-weight: 700;
+        line-height: 1.5;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    .m-card.dr-random .dr-random-tag {
+        display: inline-block;
+        color: var(--color-text-tertiary);
+        font-size: 0.68rem;
+        font-weight: 500;
+        line-height: 1.4;
+    }
+    .m-card.dr-random .dr-random-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid var(--color-divider);
+    }
+    .m-card.dr-random .dr-random-shuffle {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 9px 4px 7px;
+        border: 1px solid var(--color-border);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--color-text-secondary);
+        font: inherit;
+        font-size: 0.68rem;
+        font-weight: 500;
+        line-height: 1.4;
+        cursor: pointer;
+        transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+    }
+    .m-card.dr-random .dr-random-shuffle i {
+        font-size: 0.8rem;
+        line-height: 1;
+        transition: transform var(--dur-3) var(--ease-out);
+    }
+    .m-card.dr-random .dr-random-shuffle:active i { transform: rotate(90deg); }
+    .m-card.dr-random .dr-random-all {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        color: var(--color-text-tertiary);
+        font-size: 0.68rem;
+        font-weight: 500;
+        line-height: 1.4;
+        text-decoration: none;
+    }
+    .m-card.dr-random .dr-random-all i {
+        font-size: 0.82rem;
+        line-height: 1;
+    }
+
+    /* 站点年轮：7 个月柱子 + 三栏统计 */
+    .m-card.dr-yearbook .dr-yb-bars {
+        display: flex;
+        align-items: flex-end;
+        gap: 5px;
+        height: 34px;
+        margin-bottom: 7px;
+        padding: 0 1px;
+    }
+    .m-card.dr-yearbook .dr-yb-col {
+        flex: 1 1 0;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 3px;
+        height: 100%;
+    }
+    .m-card.dr-yearbook .dr-yb-bar {
+        display: block;
+        width: 100%;
+        min-height: 2px;
+        border-radius: 3px 3px 2px 2px;
+        background: var(--color-border);
+    }
+    .m-card.dr-yearbook .dr-yb-bar.is-last { background: var(--color-text-tertiary); }
+    .m-card.dr-yearbook .dr-yb-mon {
+        color: var(--color-text-tertiary);
+        font-size: 0.58rem;
+        font-weight: 500;
+        line-height: 1.1;
+        white-space: nowrap;
+    }
+    .m-card.dr-yearbook .dr-yb-stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px;
+        padding-top: 7px;
+        border-top: 1px solid var(--color-divider);
+        color: var(--color-text-tertiary);
+        font-size: 0.64rem;
+        font-weight: 500;
+        line-height: 1.4;
+        text-align: center;
+        white-space: nowrap;
+    }
+    .m-card.dr-yearbook .dr-yb-stats strong {
+        color: var(--color-text-primary);
+        font-size: 0.78rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* 最近足迹：两个分区并排，保留「最近在读 / 最近常听」的标签与列表 */
+    .m-card.dr-footprint {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        column-gap: 14px;
+    }
+    .m-card.dr-footprint .dr-card-head { grid-column: 1 / -1; }
+    .m-card.dr-footprint .dr-foot-sec { min-width: 0; }
+    .m-card.dr-footprint .dr-foot-sec + .dr-foot-sec {
+        margin-top: 0;
+        padding-top: 0;
+        padding-left: 14px;
+        border-top: 0;
+        border-left: 1px solid var(--color-divider);
+    }
+    .m-card.dr-footprint .dr-foot-label {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        margin-bottom: 5px;
+        color: var(--color-text-tertiary);
+        font-size: 0.66rem;
+        font-weight: 500;
+        line-height: 1.4;
+    }
+    .m-card.dr-footprint .dr-foot-label i {
+        color: var(--card-accent);
+        font-size: 0.86rem;
+        line-height: 1;
+    }
+    .m-card.dr-footprint .dr-foot-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+    }
+    .m-card.dr-footprint .dr-foot-item {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 1px 0;
+        color: inherit;
+        text-decoration: none;
+    }
+    .m-card.dr-footprint .dr-foot-item-title {
+        min-width: 0;
+        overflow: hidden;
+        color: var(--color-text-primary);
+        font-size: 0.74rem;
+        font-weight: 500;
+        line-height: 1.5;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    .m-card.dr-footprint .dr-foot-item-meta {
+        flex: none;
+        max-width: 44%;
+        overflow: hidden;
+        color: var(--color-text-tertiary);
+        font-size: 0.62rem;
+        font-weight: 500;
+        line-height: 1.5;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    .m-card.dr-footprint .dr-foot-empty {
+        color: var(--color-text-tertiary);
+        font-size: 0.68rem;
+        line-height: 1.55;
+    }
+
+    /* 快捷入口：保持 3 列 × 2 行的图标网格 */
+    .m-card.dr-links .dr-links-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+    }
+    .m-card.dr-links .dr-quick-link {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        min-width: 0;
+        min-height: 42px;
+        padding: 5px 3px;
+        border: 1px solid var(--color-divider);
+        border-radius: 9px;
+        background: var(--color-surface);
+        color: var(--color-text-secondary);
+        font-size: 0.67rem;
+        font-weight: 500;
+        line-height: 1.3;
+        text-align: center;
+        text-decoration: none;
+        transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+    }
+    .m-card.dr-links .dr-quick-link i {
+        color: var(--color-text-tertiary);
+        font-size: 1rem;
+        line-height: 1;
+        transition: color var(--transition-fast);
+    }
+
+    html:not(.is-touch-input) .m-card.dr-random .dr-random-link:hover .dr-random-title,
+    html:not(.is-touch-input) .m-card.dr-footprint .dr-foot-item:hover .dr-foot-item-title {
+        color: var(--card-accent);
+    }
+    html:not(.is-touch-input) .m-card.dr-random .dr-random-shuffle:hover,
+    html:not(.is-touch-input) .m-card.dr-links .dr-quick-link:hover {
+        background: var(--color-tag-bg);
+        border-color: var(--color-border);
+        color: var(--color-text-primary);
+        text-decoration: none;
+    }
+    html:not(.is-touch-input) .m-card.dr-links .dr-quick-link:hover i {
+        color: var(--card-accent);
+    }
+    html:not(.is-touch-input)[data-theme="dark"] .m-card.dr-random .dr-random-shuffle:hover,
+    html:not(.is-touch-input)[data-theme="dark"] .m-card.dr-links .dr-quick-link:hover {
+        background: var(--card-control-bg-hover);
+        border-color: rgba(255, 255, 255, 0.10);
+        color: var(--color-text-primary);
+    }
+    .m-card.dr-random .dr-random-shuffle:focus-visible,
+    .m-card.dr-random .dr-random-all:focus-visible,
+    .m-card.dr-random .dr-random-link:focus-visible,
+    .m-card.dr-footprint .dr-foot-item:focus-visible,
+    .m-card.dr-links .dr-quick-link:focus-visible {
+        outline: 2px solid var(--card-accent);
+        outline-offset: 2px;
+        border-radius: 6px;
+        text-decoration: none;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .m-card { animation: none !important; }
+    .m-card.dr-random .dr-random-shuffle i,
+    .m-card.dr-random .dr-random-shuffle,
+    .m-card.dr-links .dr-quick-link,
+    .m-card.dr-links .dr-quick-link i { transition: none; }
+}
+
+/* ==================== 移动端非首页上下文卡片（≤720px，文档流） ====================
+   照搬桌面侧栏：每个非首页视图末尾追加 .m-route-cards，容器里的卡片同时带
+   .dr-card / .m-card，外框沿用上面的紧凑卡片；这里补子页卡片（找文章 / 归档速览 /
+   折腾速览 / 热门标签 / 小站名片 / 歌单速览 / 本文速览 / 相关文章 / 提示卡）和
+   被复用到子页的通用卡（最近更新 / 精选置顶 / 今日一句 / 小站一览 / 标签）的样式。
+   不改变桌面端 .desktop-aside 下的任何规则。 */
+.m-route-cards { display: none; }
+
+@media (max-width: 720px) {
+    .m-route-cards {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        margin-top: 40px;
+    }
+    .m-route-cards > .m-card {
+        margin: 0;
+        min-height: 0;
+    }
+
+    /* 通用：说明 / 指标 / 按钮 / 焦点 */
+    .m-route-cards .dr-route-desc {
+        margin: 0 0 10px;
+        color: var(--color-text-secondary);
+        font-size: 0.78rem;
+        line-height: 1.7;
+        text-wrap: pretty;
+    }
+    .m-route-cards .dr-route-desc:last-child { margin-bottom: 0; }
+    .m-route-cards .dr-route-metrics + .dr-route-desc { margin-top: 10px; }
+    .m-route-cards .dr-route-metrics {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px 12px;
+        padding-top: 10px;
+        border-top: 1px solid var(--color-divider);
+    }
+    .m-route-cards .dr-route-metrics[hidden] { display: none; }
+    .m-route-cards .dr-route-metric {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+    }
+    .m-route-cards .dr-route-metric strong {
+        overflow: hidden;
+        color: var(--color-text-primary);
+        font-size: 1rem;
+        font-weight: 700;
+        line-height: 1.35;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font-variant-numeric: tabular-nums;
+    }
+    .m-route-cards .dr-route-metric span {
+        color: var(--color-text-tertiary);
+        font-size: 0.66rem;
+        font-weight: 500;
+        line-height: 1.4;
+        white-space: nowrap;
+    }
+    .m-route-cards .dr-route-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .m-route-cards .dr-route-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        flex: 1 1 auto;
+        min-width: 0;
+        padding: 8px 12px;
+        border: 1px solid var(--color-border);
+        border-radius: 9px;
+        background: var(--color-surface);
+        color: var(--color-text-secondary);
+        font: inherit;
+        font-size: 0.74rem;
+        font-weight: 500;
+        line-height: 1.4;
+        text-align: center;
+        text-decoration: none;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+    }
+    .m-route-cards .dr-route-btn i {
+        flex: none;
+        color: var(--card-accent);
+        font-size: 0.9rem;
+        line-height: 1;
+    }
+    .m-route-cards .dr-route-btn:focus-visible,
+    .m-route-cards .dr-route-search-btn:focus-visible,
+    .m-route-cards .dr-route-year:focus-visible,
+    .m-route-cards .dr-route-ov-item:focus-visible,
+    .m-route-cards .dr-route-tagrow:focus-visible,
+    .m-route-cards .dr-route-related-link:focus-visible,
+    .m-route-cards .dr-latest-link:focus-visible,
+    .m-route-cards .dr-pin-link:focus-visible,
+    .m-route-cards .dr-tag-chip:focus-visible {
+        outline: 2px solid var(--card-accent);
+        outline-offset: 2px;
+        text-decoration: none;
+    }
+
+    /* 找文章 */
+    .m-route-cards .dr-route-search-btn {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        width: 100%;
+        padding: 9px 10px;
+        border: 1px solid var(--color-border);
+        border-radius: 9px;
+        background: var(--color-surface);
+        color: var(--color-text-secondary);
+        font: inherit;
+        font-size: 0.76rem;
+        font-weight: 500;
+        line-height: 1.4;
+        text-align: left;
+        cursor: pointer;
+        transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+    }
+    .m-route-cards .dr-route-search-btn i {
+        color: var(--card-accent);
+        font-size: 0.95rem;
+        line-height: 1;
+    }
+
+    /* 归档速览 */
+    .m-route-cards .dr-route-years {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+    .m-route-cards .dr-route-year {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 6px 4px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        transition: background-color var(--transition-fast);
+    }
+    .m-route-cards .dr-route-year-name {
+        flex: none;
+        width: 34px;
+        color: var(--color-text-primary);
+        font-size: 0.78rem;
+        font-weight: 600;
+        line-height: 1.5;
+        font-variant-numeric: tabular-nums;
+    }
+    .m-route-cards .dr-route-year-track {
+        flex: 1 1 auto;
+        min-width: 20px;
+        height: 4px;
+        border-radius: 999px;
+        background: var(--color-divider);
+        overflow: hidden;
+    }
+    .m-route-cards .dr-route-year-fill {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--color-text-tertiary);
+        opacity: 0.55;
+    }
+    .m-route-cards .dr-route-year-count {
+        flex: none;
+        width: 34px;
+        color: var(--color-text-tertiary);
+        font-size: 0.66rem;
+        font-weight: 500;
+        line-height: 1.5;
+        text-align: right;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* 折腾速览 */
+    .m-route-cards .dr-route-ov-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+    }
+    .m-route-cards .dr-route-ov-list li + li { border-top: 1px solid var(--color-divider); }
+    .m-route-cards .dr-route-ov-item {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        width: 100%;
+        padding: 7px 4px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        transition: background-color var(--transition-fast);
+    }
+    .m-route-cards .dr-route-ov-date {
+        flex: none;
+        width: 32px;
+        color: var(--color-text-tertiary);
+        font-size: 0.64rem;
+        font-weight: 500;
+        line-height: 1.5;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+    .m-route-cards .dr-route-ov-label {
+        min-width: 0;
+        overflow: hidden;
+        color: var(--color-text-primary);
+        font-size: 0.78rem;
+        font-weight: 500;
+        line-height: 1.5;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    .m-route-cards .dr-route-ov-emoji {
+        margin-right: 3px;
+        font-size: 0.78rem;
+        line-height: 1;
+    }
+
+    /* 热门标签 */
+    .m-route-cards .dr-route-tag-list {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+    }
+    .m-route-cards .dr-route-tagrow {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 4px;
+        border-radius: 6px;
+        color: inherit;
+        text-decoration: none;
+        transition: background-color var(--transition-fast);
+    }
+    .m-route-cards .dr-route-tag-name {
+        flex: 0 1 auto;
+        max-width: 48%;
+        overflow: hidden;
+        color: var(--color-text-primary);
+        font-size: 0.78rem;
+        font-weight: 500;
+        line-height: 1.5;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    .m-route-cards .dr-route-tag-track {
+        flex: 1 1 auto;
+        min-width: 20px;
+        height: 4px;
+        border-radius: 999px;
+        background: var(--color-divider);
+        overflow: hidden;
+    }
+    .m-route-cards .dr-route-tag-fill {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--card-accent);
+        opacity: 0.5;
+    }
+    .m-route-cards .dr-route-tag-n {
+        flex: none;
+        width: 18px;
+        color: var(--color-text-tertiary);
+        font-size: 0.66rem;
+        font-weight: 500;
+        line-height: 1.5;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* 本文速览 / 相关文章 */
+    .m-route-cards .dr-route-article-title {
+        margin: 0 0 6px;
+        color: var(--color-text-primary);
+        font-size: 0.88rem;
+        font-weight: 700;
+        line-height: 1.5;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        text-wrap: pretty;
+    }
+    .m-route-cards .dr-route-article-excerpt {
+        margin: 0 0 10px;
+        color: var(--color-text-secondary);
+        font-size: 0.78rem;
+        line-height: 1.7;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        text-wrap: pretty;
+    }
+    .m-route-cards .dr-route-article-excerpt[hidden],
+    .m-route-cards .dr-route-pills[hidden] { display: none; }
+    .m-route-cards .dr-route-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-top: 10px;
+    }
+    .m-route-cards .dr-route-pill {
+        display: inline-flex;
+        align-items: center;
+        max-width: 100%;
+        padding: 3px 8px;
+        border: 1px solid var(--color-border-light);
+        border-radius: 999px;
+        background: var(--color-surface);
+        color: var(--color-text-secondary);
+        font-size: 0.66rem;
+        font-weight: 500;
+        line-height: 1.4;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .m-route-cards .dr-route-related-list {
+        display: flex;
+        flex-direction: column;
+    }
+    .m-route-cards .dr-route-related-link {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 7px 0;
+        color: inherit;
+        text-decoration: none;
+    }
+    .m-route-cards .dr-route-related-link:first-child { padding-top: 0; }
+    .m-route-cards .dr-route-related-link:last-child { padding-bottom: 0; }
+    .m-route-cards .dr-route-related-link + .dr-route-related-link {
+        border-top: 1px solid var(--color-divider);
+    }
+    .m-route-cards .dr-route-related-title {
+        overflow: hidden;
+        color: var(--color-text-primary);
+        font-size: 0.8rem;
+        font-weight: 500;
+        line-height: 1.5;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        transition: color var(--transition-fast);
+    }
+    .m-route-cards .dr-route-related-meta {
+        overflow: hidden;
+        color: var(--color-text-tertiary);
+        font-size: 0.66rem;
+        font-weight: 500;
+        line-height: 1.45;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font-variant-numeric: tabular-nums;
+    }
+    .m-route-cards .dr-route-related-empty {
+        margin: 0;
+        color: var(--color-text-tertiary);
+        font-size: 0.74rem;
+        line-height: 1.6;
+    }
+
+    /* 歌单速览 */
+    .m-route-cards .dr-route-music-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 3px;
+    }
+    .m-route-cards .dr-route-music-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        color: var(--color-text-tertiary);
+        font-size: 0.66rem;
+        font-weight: 500;
+        line-height: 1.4;
+        white-space: nowrap;
+    }
+    .m-route-cards .dr-route-music-status i {
+        color: var(--card-accent);
+        font-size: 0.8rem;
+        line-height: 1;
+    }
+    .m-route-cards .dr-route-music-mode {
+        flex: none;
+        color: var(--color-text-tertiary);
+        font-size: 0.66rem;
+        font-weight: 500;
+        line-height: 1.4;
+        white-space: nowrap;
+    }
+    .m-route-cards .dr-route-music-title {
+        display: block;
+        margin-bottom: 2px;
+        overflow: hidden;
+        color: var(--color-text-primary);
+        font-size: 0.94rem;
+        font-weight: 700;
+        line-height: 1.45;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    .m-route-cards .dr-route-music-meta {
+        display: block;
+        margin-bottom: 11px;
+        overflow: hidden;
+        color: var(--color-text-secondary);
+        font-size: 0.74rem;
+        line-height: 1.5;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    .m-route-cards .dr-route-music .dr-route-btn { width: 100%; }
+
+    /* 提示卡 */
+    .m-route-cards .dr-route-tip-title {
+        margin: 0 0 5px;
+        color: var(--color-text-primary);
+        font-size: 0.88rem;
+        font-weight: 700;
+        line-height: 1.5;
+    }
+    .m-route-cards .dr-route-tip .dr-route-desc { margin-bottom: 10px; }
+
+    /* 最近更新 */
+    .m-route-cards .dr-latest-link {
+        display: block;
+        color: inherit;
+        text-decoration: none;
+        border-radius: 8px;
+    }
+    .m-route-cards .dr-latest-title {
+        margin: 0 0 9px;
+        color: var(--color-text-primary);
+        font-size: 1rem;
+        font-weight: 700;
+        line-height: 1.5;
+        letter-spacing: 0.005em;
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        transition: color var(--transition-fast);
+    }
+    .m-route-cards .dr-latest-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px 10px;
+        margin-bottom: 12px;
+        min-width: 0;
+    }
+    .m-route-cards .dr-latest-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 9px;
+        min-width: 0;
+        color: var(--color-text-tertiary);
+        font-size: 0.72rem;
+        font-weight: 500;
+        line-height: 1.5;
+    }
+    .m-route-cards .dr-latest-tags .is-cat {
+        color: var(--card-accent);
+        font-weight: 600;
+    }
+    .m-route-cards .dr-latest-date {
+        flex: none;
+        margin-left: auto;
+        color: var(--color-text-tertiary);
+        font-size: 0.68rem;
+        font-weight: 500;
+        line-height: 1.5;
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+    .m-route-cards .dr-latest-more {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--color-text-secondary);
+        font-size: 0.76rem;
+        font-weight: 600;
+        line-height: 1.5;
+    }
+    .m-route-cards .dr-latest-more i {
+        font-size: 0.98rem;
+        line-height: 1;
+        transition: transform var(--transition-fast);
+    }
+
+    /* 精选置顶 */
+    .m-route-cards .dr-pin-list {
+        display: flex;
+        flex-direction: column;
+    }
+    .m-route-cards .dr-pin-link {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 7px;
+        margin: 0 -4px;
+        padding: 8px 4px;
+        border-radius: 6px;
+        color: inherit;
+        text-decoration: none;
+        transition: background-color var(--transition-fast);
+    }
+    .m-route-cards .dr-pin-link + .dr-pin-link {
+        border-top: 1px solid var(--color-divider);
+        border-top-left-radius: 0;
+        border-top-right-radius: 0;
+    }
+    .m-route-cards .dr-pin-link:first-child { padding-top: 0; }
+    .m-route-cards .dr-pin-link:last-child { padding-bottom: 0; }
+    .m-route-cards .dr-pin-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        color: var(--color-text-primary);
+        font-size: 0.86rem;
+        font-weight: 600;
+        line-height: 1.5;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        transition: color var(--transition-fast);
+    }
+    .m-route-cards .dr-pin-meta {
+        flex: none;
+        max-width: 42%;
+        overflow: hidden;
+        color: var(--color-text-tertiary);
+        font-size: 0.66rem;
+        font-weight: 500;
+        line-height: 1.5;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* 今日一句 */
+    .m-route-cards .dr-quote-figure { margin: 0; }
+    .m-route-cards .dr-quote-text {
+        margin: 0;
+        color: var(--color-text-primary);
+        font-size: 0.96rem;
+        font-weight: 500;
+        line-height: 1.82;
+        letter-spacing: 0.01em;
+        text-wrap: pretty;
+    }
+    .m-route-cards .dr-quote-text p { margin: 0; }
+    .m-route-cards .dr-quote-note {
+        margin-top: 12px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: var(--dr-soft);
+        color: var(--color-text-secondary);
+        font-size: 0.8rem;
+        line-height: 1.75;
+        text-wrap: pretty;
+    }
+    .m-route-cards .dr-quote-note-tag {
+        margin-right: 5px;
+        color: var(--card-accent);
+        font-size: 0.68rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        white-space: nowrap;
+    }
+    .m-route-cards .dr-quote-source {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px 10px;
+        margin-top: 11px;
+        color: var(--color-text-tertiary);
+        font-size: 0.7rem;
+        font-weight: 500;
+        line-height: 1.6;
+    }
+    .m-route-cards .dr-quote-keys {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 3px 7px;
+        min-width: 0;
+    }
+    .m-route-cards .dr-quote-keys span {
+        color: var(--card-accent);
+        font-size: 0.68rem;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        line-height: 1.6;
+        white-space: nowrap;
+    }
+    .m-route-cards .dr-quote-ref {
+        margin-left: auto;
+        text-align: right;
+        font-size: inherit;
+        line-height: inherit;
+        overflow-wrap: anywhere;
+    }
+
+    /* 小站一览 */
+    .m-route-cards .dr-stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .m-route-cards .dr-stats > div {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+    }
+    .m-route-cards .dr-stats strong {
+        color: var(--color-text-primary);
+        font-size: 1.22rem;
+        font-weight: 700;
+        line-height: 1.25;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+    }
+    .m-route-cards .dr-stats span {
+        color: var(--color-text-tertiary);
+        font-size: 0.7rem;
+        font-weight: 500;
+        line-height: 1.5;
+        white-space: nowrap;
+    }
+
+    /* 标签卡 */
+    .m-route-cards .dr-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 7px;
+    }
+    .m-route-cards .dr-tag-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 10px;
+        border: 1px solid var(--color-border-light);
+        border-radius: 999px;
+        background: var(--color-surface);
+        color: var(--color-text-secondary);
+        font-size: 0.74rem;
+        font-weight: 500;
+        line-height: 1.45;
+        text-decoration: none;
+        white-space: nowrap;
+        transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+    }
+    .m-route-cards .dr-tag-count {
+        color: var(--color-text-tertiary);
+        font-size: 0.66rem;
+        font-weight: 500;
+        line-height: 1.4;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* 悬停：只给非触屏输入设备（深色只抬一档底色，不反色） */
+    html:not(.is-touch-input) .m-route-cards .dr-route-btn:hover,
+    html:not(.is-touch-input) .m-route-cards .dr-route-search-btn:hover {
+        background: var(--color-tag-bg);
+        border-color: var(--color-border);
+        color: var(--color-text-primary);
+        text-decoration: none;
+    }
+    html:not(.is-touch-input) .m-route-cards .dr-route-year:hover,
+    html:not(.is-touch-input) .m-route-cards .dr-route-ov-item:hover,
+    html:not(.is-touch-input) .m-route-cards .dr-route-tagrow:hover,
+    html:not(.is-touch-input) .m-route-cards .dr-pin-link:hover,
+    html:not(.is-touch-input) .m-route-cards .dr-tag-chip:hover {
+        background: var(--color-tag-bg);
+        color: var(--color-text-primary);
+        text-decoration: none;
+    }
+    html:not(.is-touch-input) .m-route-cards .dr-route-related-link:hover .dr-route-related-title,
+    html:not(.is-touch-input) .m-route-cards .dr-latest-link:hover .dr-latest-title,
+    html:not(.is-touch-input) .m-route-cards .dr-pin-link:hover .dr-pin-title {
+        color: var(--card-accent);
+    }
+    html:not(.is-touch-input) .m-route-cards .dr-latest-link:hover .dr-latest-more {
+        color: var(--color-text-primary);
+    }
+    html:not(.is-touch-input) .m-route-cards .dr-latest-link:hover .dr-latest-more i {
+        transform: translateX(2px);
+    }
+    html:not(.is-touch-input)[data-theme="dark"] .m-route-cards .dr-route-btn:hover,
+    html:not(.is-touch-input)[data-theme="dark"] .m-route-cards .dr-route-search-btn:hover,
+    html:not(.is-touch-input)[data-theme="dark"] .m-route-cards .dr-route-year:hover,
+    html:not(.is-touch-input)[data-theme="dark"] .m-route-cards .dr-route-ov-item:hover,
+    html:not(.is-touch-input)[data-theme="dark"] .m-route-cards .dr-route-tagrow:hover,
+    html:not(.is-touch-input)[data-theme="dark"] .m-route-cards .dr-pin-link:hover,
+    html:not(.is-touch-input)[data-theme="dark"] .m-route-cards .dr-tag-chip:hover {
+        background: var(--card-control-bg-hover);
+        border-color: rgba(255, 255, 255, 0.10);
+        color: var(--color-text-primary);
+    }
+    html:not(.is-touch-input)[data-theme="dark"] .m-route-cards .dr-route-search-btn:hover {
+        border-color: rgba(255, 255, 255, 0.10);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .m-route-cards .dr-route-btn,
+    .m-route-cards .dr-route-search-btn,
+    .m-route-cards .dr-route-year,
+    .m-route-cards .dr-route-ov-item,
+    .m-route-cards .dr-route-tagrow,
+    .m-route-cards .dr-route-related-title,
+    .m-route-cards .dr-latest-title,
+    .m-route-cards .dr-latest-more i,
+    .m-route-cards .dr-pin-link,
+    .m-route-cards .dr-pin-title,
+    .m-route-cards .dr-tag-chip {
+        transition: none;
+    }
+    html:not(.is-touch-input) .m-route-cards .dr-latest-link:hover .dr-latest-more i {
+        transform: none;
+    }
+}
+
 @media (max-width: 380px) {
     .mobile-weather .dr-weather-cond { display: none; }
     .mobile-weather .dr-loc-actions { grid-template-columns: minmax(0, 1fr); }
-}
-
-@keyframes dr-mobile-panel-in {
-    from { opacity: 0; transform: translateY(-6px); }
-    to { opacity: 1; transform: translateY(0); }
 }
 
 /* ==================== 欢迎卡 ==================== */
@@ -1637,7 +2967,12 @@ html:not(.is-touch-input) .desktop-aside .dr-latest-link:hover .dr-latest-more i
     overflow-wrap: anywhere;
 }
 
-/* ==================== 标签卡（仅 ≥1000px 高显示） ==================== */
+/* ==================== 标签卡 ==================== */
+/* 卡片本体 .dr-tags-card 是 JS（右键菜单）和压缩断言都认的类名，别只留内部 .dr-tags */
+.desktop-aside .dr-tags-card,
+.m-route-cards .dr-tags-card {
+    min-width: 0;
+}
 .desktop-aside .dr-tags {
     display: flex;
     flex-wrap: wrap;
@@ -1712,6 +3047,363 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-tag-chip:hover {
     font-weight: 500;
     line-height: 1.5;
     white-space: nowrap;
+}
+
+/* ==================== 随机一篇 ==================== */
+.desktop-aside .dr-random-link {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+    border-radius: 8px;
+}
+.desktop-aside .dr-random-link:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 4px;
+}
+.desktop-aside .dr-random-title {
+    margin-bottom: 7px;
+    color: var(--color-text-primary);
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.55;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-wrap: pretty;
+    transition: color var(--transition-fast);
+}
+html:not(.is-touch-input) .desktop-aside .dr-random-link:hover .dr-random-title {
+    color: var(--card-accent);
+}
+.desktop-aside .dr-random-tag {
+    display: inline-block;
+    color: var(--color-text-tertiary);
+    font-size: 0.7rem;
+    font-weight: 500;
+    line-height: 1.5;
+}
+.desktop-aside .dr-random-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 11px;
+    padding-top: 10px;
+    border-top: 1px solid var(--color-divider);
+}
+.desktop-aside .dr-random-shuffle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: -2px;
+    padding: 3px 8px 3px 6px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font: inherit;
+    font-size: 0.7rem;
+    font-weight: 500;
+    line-height: 1.5;
+    cursor: pointer;
+    transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+}
+.desktop-aside .dr-random-shuffle i {
+    font-size: 0.84rem;
+    line-height: 1;
+    transition: transform var(--dur-3) var(--ease-out);
+}
+html:not(.is-touch-input) .desktop-aside .dr-random-shuffle:hover {
+    background: var(--color-tag-bg);
+    color: var(--color-text-primary);
+}
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-random-shuffle:hover {
+    background: var(--card-control-bg-hover);
+    border-color: rgba(255, 255, 255, 0.10);
+    color: var(--color-text-primary);
+}
+.desktop-aside .dr-random-shuffle:active i {
+    transform: rotate(90deg);
+}
+.desktop-aside .dr-random-shuffle:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 2px;
+}
+.desktop-aside .dr-random-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--color-text-tertiary);
+    font-size: 0.7rem;
+    font-weight: 500;
+    line-height: 1.5;
+    text-decoration: none;
+    transition: color var(--transition-fast);
+}
+.desktop-aside .dr-random-all i {
+    font-size: 0.86rem;
+    line-height: 1;
+}
+html:not(.is-touch-input) .desktop-aside .dr-random-all:hover {
+    color: var(--color-text-primary);
+}
+.desktop-aside .dr-random-all:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+/* ==================== 精选置顶 ==================== */
+.desktop-aside .dr-pin-list {
+    display: flex;
+    flex-direction: column;
+}
+.desktop-aside .dr-pin-link {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 7px;
+    margin: 0 -4px;
+    padding: 7px 4px;
+    border-radius: 6px;
+    color: inherit;
+    text-decoration: none;
+    transition: background-color var(--transition-fast);
+}
+.desktop-aside .dr-pin-link + .dr-pin-link {
+    border-top: 1px solid var(--color-divider);
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+}
+.desktop-aside .dr-pin-link:first-child { padding-top: 0; }
+.desktop-aside .dr-pin-link:last-child { padding-bottom: 0; }
+.desktop-aside .dr-pin-link:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 2px;
+}
+.desktop-aside .dr-pin-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--color-text-primary);
+    font-size: 0.84rem;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    transition: color var(--transition-fast);
+}
+.desktop-aside .dr-pin-meta {
+    flex: none;
+    max-width: 42%;
+    overflow: hidden;
+    color: var(--color-text-tertiary);
+    font-size: 0.65rem;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+}
+html:not(.is-touch-input) .desktop-aside .dr-pin-link:hover {
+    background: var(--color-tag-bg);
+}
+html:not(.is-touch-input) .desktop-aside .dr-pin-link:hover .dr-pin-title {
+    color: var(--card-accent);
+}
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-pin-link:hover {
+    background: var(--card-control-bg-hover);
+}
+
+/* ==================== 站点年轮 ==================== */
+.desktop-aside .dr-yb-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 5px;
+    height: 44px;
+    margin-bottom: 9px;
+    padding: 0 1px;
+}
+.desktop-aside .dr-yb-col {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    height: 100%;
+}
+.desktop-aside .dr-yb-bar {
+    display: block;
+    width: 100%;
+    min-height: 2px;
+    border-radius: 4px 4px 2px 2px;
+    background: var(--color-border);
+}
+.desktop-aside .dr-yb-bar.is-last {
+    background: var(--color-text-tertiary);
+}
+.desktop-aside .dr-yb-mon {
+    color: var(--color-text-tertiary);
+    font-size: 0.6rem;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+.desktop-aside .dr-yb-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding-top: 9px;
+    border-top: 1px solid var(--color-divider);
+    color: var(--color-text-tertiary);
+    font-size: 0.63rem;
+    font-weight: 500;
+    line-height: 1.45;
+    text-align: center;
+    white-space: nowrap;
+}
+.desktop-aside .dr-yb-stats strong {
+    color: var(--color-text-primary);
+    font-size: 0.76rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ==================== 快捷入口 ==================== */
+.desktop-aside .dr-links-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+}
+.desktop-aside .dr-quick-link {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    min-height: 38px;
+    padding: 4px 3px;
+    border: 1px solid var(--color-divider);
+    border-radius: 9px;
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+    font-size: 0.66rem;
+    font-weight: 500;
+    line-height: 1.3;
+    text-align: center;
+    text-decoration: none;
+    transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+}
+.desktop-aside .dr-quick-link i {
+    color: var(--color-text-tertiary);
+    font-size: 1.02rem;
+    line-height: 1;
+    transition: color var(--transition-fast);
+}
+html:not(.is-touch-input) .desktop-aside .dr-quick-link:hover {
+    background: var(--color-tag-bg);
+    border-color: var(--color-border);
+    color: var(--color-text-primary);
+}
+html:not(.is-touch-input) .desktop-aside .dr-quick-link:hover i {
+    color: var(--card-accent);
+}
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-quick-link:hover {
+    background: var(--card-control-bg-hover);
+    border-color: rgba(255, 255, 255, 0.10);
+}
+.desktop-aside .dr-quick-link:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 2px;
+}
+
+/* ==================== 最近足迹 ==================== */
+/* 最近在读 / 最近常听并排两栏：既省高度（常见桌面视口下不再被推到侧栏视口外），
+   也让「最近常听」和「最近在读」同一行就能看到，不用滚隐藏滚动条的侧栏。 */
+.desktop-aside .dr-footprint {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 14px;
+}
+.desktop-aside .dr-footprint .dr-card-head { grid-column: 1 / -1; }
+.desktop-aside .dr-foot-sec { min-width: 0; }
+.desktop-aside .dr-foot-sec + .dr-foot-sec {
+    margin-top: 0;
+    padding-top: 0;
+    padding-left: 14px;
+    border-top: 0;
+    border-left: 1px solid var(--color-divider);
+}
+.desktop-aside .dr-foot-label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 5px;
+    color: var(--color-text-tertiary);
+    font-size: 0.66rem;
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: 0.02em;
+}
+.desktop-aside .dr-foot-label i {
+    color: var(--card-accent);
+    font-size: 0.86rem;
+    line-height: 1;
+}
+.desktop-aside .dr-foot-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+.desktop-aside .dr-foot-item {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 7px;
+    padding: 1px 0;
+    border-radius: 5px;
+    color: inherit;
+    text-decoration: none;
+}
+.desktop-aside .dr-foot-item-title {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--color-text-primary);
+    font-size: 0.76rem;
+    font-weight: 500;
+    line-height: 1.55;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    transition: color var(--transition-fast);
+}
+.desktop-aside .dr-foot-item-meta {
+    flex: none;
+    max-width: 46%;
+    overflow: hidden;
+    color: var(--color-text-tertiary);
+    font-size: 0.64rem;
+    font-weight: 500;
+    line-height: 1.55;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.desktop-aside .dr-foot-empty {
+    color: var(--color-text-tertiary);
+    font-size: 0.71rem;
+    line-height: 1.55;
+}
+html:not(.is-touch-input) .desktop-aside .dr-foot-item:hover .dr-foot-item-title {
+    color: var(--card-accent);
+}
+.desktop-aside .dr-foot-item:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 2px;
 }
 
 /* ==================== 容器 ≥250px：标准档（1920 宽卡片 280px 也停在这一档） ==================== */
@@ -1970,6 +3662,491 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-tag-chip:hover {
 }
 
 /* ==================== 动效 ==================== */
+/* ==================== 子页上下文卡片：通用件 ==================== */
+.desktop-aside .dr-route-desc {
+    margin: 0 0 10px;
+    color: var(--color-text-secondary);
+    font-size: 0.75rem;
+    line-height: 1.65;
+    text-wrap: pretty;
+}
+.desktop-aside .dr-route-desc:last-child { margin-bottom: 0; }
+.desktop-aside .dr-route-metrics + .dr-route-desc { margin-top: 10px; }
+.desktop-aside .dr-route-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--color-divider);
+}
+.desktop-aside .dr-route-metric {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+.desktop-aside .dr-route-metric strong {
+    overflow: hidden;
+    color: var(--color-text-primary);
+    font-size: 0.95rem;
+    font-weight: 700;
+    line-height: 1.35;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+}
+.desktop-aside .dr-route-metric span {
+    color: var(--color-text-tertiary);
+    font-size: 0.64rem;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+.desktop-aside .dr-route-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.desktop-aside .dr-route-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 7px 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 9px;
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 500;
+    line-height: 1.4;
+    text-align: center;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+}
+.desktop-aside .dr-route-btn i {
+    flex: none;
+    color: var(--card-accent);
+    font-size: 0.9rem;
+    line-height: 1;
+}
+html:not(.is-touch-input) .desktop-aside .dr-route-btn:hover {
+    background: var(--color-tag-bg);
+    border-color: var(--color-border);
+    color: var(--color-text-primary);
+    text-decoration: none;
+}
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-route-btn:hover {
+    background: var(--card-control-bg-hover);
+    border-color: rgba(255, 255, 255, 0.10);
+    color: var(--color-text-primary);
+}
+.desktop-aside .dr-route-btn:focus-visible,
+.desktop-aside .dr-route-search-btn:focus-visible,
+.desktop-aside .dr-route-year:focus-visible,
+.desktop-aside .dr-route-ov-item:focus-visible,
+.desktop-aside .dr-route-tagrow:focus-visible,
+.desktop-aside .dr-route-related-link:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 2px;
+    text-decoration: none;
+}
+
+/* ==================== 找文章（文章列表） ==================== */
+.desktop-aside .dr-route-search-btn {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 9px;
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.4;
+    text-align: left;
+    cursor: pointer;
+    transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+}
+.desktop-aside .dr-route-search-btn i {
+    color: var(--card-accent);
+    font-size: 0.95rem;
+    line-height: 1;
+}
+html:not(.is-touch-input) .desktop-aside .dr-route-search-btn:hover {
+    background: var(--color-tag-bg);
+    color: var(--color-text-primary);
+}
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-route-search-btn:hover {
+    background: var(--card-control-bg-hover);
+    border-color: rgba(255, 255, 255, 0.10);
+}
+
+/* ==================== 归档速览 ==================== */
+.desktop-aside .dr-route-years {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.desktop-aside .dr-route-year {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 4px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--transition-fast);
+}
+.desktop-aside .dr-route-year-name {
+    flex: none;
+    width: 34px;
+    color: var(--color-text-primary);
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+}
+.desktop-aside .dr-route-year-track {
+    flex: 1 1 auto;
+    min-width: 20px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--color-divider);
+    overflow: hidden;
+}
+.desktop-aside .dr-route-year-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--color-text-tertiary);
+    opacity: 0.55;
+}
+.desktop-aside .dr-route-year-count {
+    flex: none;
+    width: 34px;
+    color: var(--color-text-tertiary);
+    font-size: 0.66rem;
+    font-weight: 500;
+    line-height: 1.5;
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ==================== 折腾速览 ==================== */
+.desktop-aside .dr-route-ov-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+}
+.desktop-aside .dr-route-ov-list li + li { border-top: 1px solid var(--color-divider); }
+.desktop-aside .dr-route-ov-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    padding: 6px 4px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--transition-fast);
+}
+.desktop-aside .dr-route-ov-date {
+    flex: none;
+    width: 32px;
+    color: var(--color-text-tertiary);
+    font-size: 0.64rem;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.desktop-aside .dr-route-ov-label {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--color-text-primary);
+    font-size: 0.76rem;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.desktop-aside .dr-route-ov-emoji {
+    margin-right: 3px;
+    font-size: 0.76rem;
+    line-height: 1;
+}
+
+/* ==================== 热门标签 ==================== */
+.desktop-aside .dr-route-tag-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+.desktop-aside .dr-route-tagrow {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 4px;
+    border-radius: 6px;
+    color: inherit;
+    text-decoration: none;
+    transition: background-color var(--transition-fast);
+}
+.desktop-aside .dr-route-tag-name {
+    flex: 0 1 auto;
+    max-width: 48%;
+    overflow: hidden;
+    color: var(--color-text-primary);
+    font-size: 0.76rem;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.desktop-aside .dr-route-tag-track {
+    flex: 1 1 auto;
+    min-width: 20px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--color-divider);
+    overflow: hidden;
+}
+.desktop-aside .dr-route-tag-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--card-accent);
+    opacity: 0.5;
+}
+.desktop-aside .dr-route-tag-n {
+    flex: none;
+    width: 18px;
+    color: var(--color-text-tertiary);
+    font-size: 0.66rem;
+    font-weight: 500;
+    line-height: 1.5;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ==================== 本文速览 / 相关文章 ==================== */
+.desktop-aside .dr-route-article-title {
+    margin: 0 0 6px;
+    color: var(--color-text-primary);
+    font-size: 0.86rem;
+    font-weight: 700;
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-wrap: pretty;
+}
+.desktop-aside .dr-route-article-excerpt {
+    margin: 0 0 10px;
+    color: var(--color-text-secondary);
+    font-size: 0.75rem;
+    line-height: 1.65;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-wrap: pretty;
+}
+.desktop-aside .dr-route-article-excerpt[hidden],
+.desktop-aside .dr-route-metrics[hidden],
+.desktop-aside .dr-route-pills[hidden] { display: none; }
+.desktop-aside .dr-route-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 10px;
+}
+.desktop-aside .dr-route-pill {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 3px 8px;
+    border: 1px solid var(--color-border-light);
+    border-radius: 999px;
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+    font-size: 0.66rem;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.desktop-aside .dr-route-related-list {
+    display: flex;
+    flex-direction: column;
+}
+.desktop-aside .dr-route-related-link {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 0;
+    color: inherit;
+    text-decoration: none;
+}
+.desktop-aside .dr-route-related-link:first-child { padding-top: 0; }
+.desktop-aside .dr-route-related-link:last-child { padding-bottom: 0; }
+.desktop-aside .dr-route-related-link + .dr-route-related-link {
+    border-top: 1px solid var(--color-divider);
+}
+.desktop-aside .dr-route-related-title {
+    overflow: hidden;
+    color: var(--color-text-primary);
+    font-size: 0.78rem;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    transition: color var(--transition-fast);
+}
+.desktop-aside .dr-route-related-meta {
+    overflow: hidden;
+    color: var(--color-text-tertiary);
+    font-size: 0.64rem;
+    font-weight: 500;
+    line-height: 1.45;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+}
+html:not(.is-touch-input) .desktop-aside .dr-route-related-link:hover .dr-route-related-title {
+    color: var(--card-accent);
+}
+.desktop-aside .dr-route-related-empty {
+    margin: 0;
+    color: var(--color-text-tertiary);
+    font-size: 0.72rem;
+    line-height: 1.6;
+}
+
+/* ==================== 歌单速览 ==================== */
+.desktop-aside .dr-route-music-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 3px;
+}
+.desktop-aside .dr-route-music-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--color-text-tertiary);
+    font-size: 0.64rem;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+.desktop-aside .dr-route-music-status i {
+    color: var(--card-accent);
+    font-size: 0.8rem;
+    line-height: 1;
+}
+.desktop-aside .dr-route-music-mode {
+    flex: none;
+    color: var(--color-text-tertiary);
+    font-size: 0.64rem;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+.desktop-aside .dr-route-music-title {
+    display: block;
+    margin-bottom: 2px;
+    overflow: hidden;
+    color: var(--color-text-primary);
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.45;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.desktop-aside .dr-route-music-meta {
+    display: block;
+    margin-bottom: 11px;
+    overflow: hidden;
+    color: var(--color-text-secondary);
+    font-size: 0.72rem;
+    line-height: 1.5;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.desktop-aside .dr-route-music .dr-route-btn { width: 100%; }
+
+/* ==================== 提示卡 ==================== */
+.desktop-aside .dr-route-tip-title {
+    margin: 0 0 5px;
+    color: var(--color-text-primary);
+    font-size: 0.86rem;
+    font-weight: 700;
+    line-height: 1.5;
+}
+.desktop-aside .dr-route-tip .dr-route-desc { margin-bottom: 10px; }
+
+/* 行式按钮 / 链接的悬停底色 */
+html:not(.is-touch-input) .desktop-aside .dr-route-year:hover,
+html:not(.is-touch-input) .desktop-aside .dr-route-ov-item:hover,
+html:not(.is-touch-input) .desktop-aside .dr-route-tagrow:hover {
+    background: var(--color-tag-bg);
+    text-decoration: none;
+}
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-route-year:hover,
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-route-ov-item:hover,
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-route-tagrow:hover {
+    background: var(--card-control-bg-hover);
+}
+
+@container (max-width: 249px) {
+    /* 足迹卡双栏在窄档卡片里每栏只有约 70px：艺术家换到标题下方，避免标题被挤成省略号 */
+    .desktop-aside .dr-foot-item {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0;
+    }
+    .desktop-aside .dr-foot-item-meta {
+        max-width: 100%;
+    }
+    .desktop-aside .dr-footprint { column-gap: 10px; }
+    .desktop-aside .dr-foot-sec + .dr-foot-sec { padding-left: 10px; }
+    .desktop-aside .dr-route-actions { gap: 5px; }
+    .desktop-aside .dr-route-btn { padding: 6px 8px; font-size: 0.69rem; }
+    .desktop-aside .dr-route-article-title { font-size: 0.84rem; }
+    .desktop-aside .dr-route-metrics { gap: 5px 8px; }
+    .desktop-aside .dr-route-metric strong { font-size: 0.86rem; }
+}
+
 @keyframes dr-card-in {
     from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: translateY(0); }
@@ -2024,7 +4201,13 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-tag-chip:hover {
     .desktop-aside .dr-loc-action,
     .desktop-aside .dr-loc-submit,
     .desktop-aside .dr-loc-result,
-    .desktop-aside .dr-tag-chip {
+    .desktop-aside .dr-tag-chip,
+    .desktop-aside .dr-route-btn,
+    .desktop-aside .dr-route-search-btn,
+    .desktop-aside .dr-route-year,
+    .desktop-aside .dr-route-ov-item,
+    .desktop-aside .dr-route-tagrow,
+    .desktop-aside .dr-route-related-title {
         transition: none;
     }
     /* 移动端天气卡片的点击动效也一并关掉：按压缩放 / 旋转过渡都归零 */

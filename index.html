@@ -325,6 +325,34 @@
                 </div>
             </section>
 
+            <!-- 移动端天气摘要卡骨架（≤720px）：静态写在首屏里，和上面的文章骨架
+                 同一帧出现、同一套 2.1s 扫光，不再等 page-scroll-guard.js 运行时插入。
+                 真实天气卡挂载 / 加载失败 / 省流量时由脚本从 DOM 摘掉；
+                 >720px 隐藏，桌面端由下面的两侧信息卡骨架接管。 -->
+            <div class="weather-placeholder" aria-hidden="true">
+                <span class="wp-icon"></span>
+                <span class="wp-readings">
+                    <span class="wp-line wp-line--big"></span>
+                    <span class="wp-line wp-line--small"></span>
+                </span>
+                <span class="wp-arrow"></span>
+            </div>
+
+            <!-- 移动端欢迎卡骨架（≤720px）：真实欢迎卡由 desktop-cards.js 与手机天气卡
+                 一起挂载，先占住文档流高度，挂好同一帧摘掉，文章列表不会被顶下去。 -->
+            <div class="mobile-welcome-placeholder dr-skel-card dr-skel-welcome" aria-hidden="true">
+                <div class="dr-skel-head">
+                    <span class="dr-skel-block dr-skel-label"></span>
+                    <span class="dr-skel-block dr-skel-side"></span>
+                </div>
+                <span class="dr-skel-block dr-skel-wtitle"></span>
+                <div class="dr-skel-lines">
+                    <span class="dr-skel-block dr-skel-line"></span>
+                    <span class="dr-skel-block dr-skel-line dr-skel-line--short"></span>
+                </div>
+                <span class="dr-skel-block dr-skel-sign"></span>
+            </div>
+
             <!-- 最新文章 -->
             <div class="section-header">
                 <div class="home-section-head">
@@ -613,7 +641,274 @@
                     </div>
                 </div>
             </section>
+
+            <!-- 移动端精简卡片骨架（≤720px）：站点年轮 / 最近足迹 / 快捷入口 / 随机一篇，
+                 接在标签云后面；真实卡片由 desktop-cards.js 挂载后整体替换。 -->
+            <div class="mobile-extra-placeholder" aria-hidden="true">
+                <section class="dr-skel-card dr-skel-yearbook">
+                    <div class="dr-skel-head">
+                        <span class="dr-skel-block dr-skel-label"></span>
+                        <span class="dr-skel-block dr-skel-side"></span>
+                    </div>
+                    <div class="dr-skel-xbars" aria-hidden="true">
+                        <span style="height:42%"></span><span style="height:28%"></span><span style="height:26%"></span>
+                        <span style="height:58%"></span><span style="height:76%"></span><span style="height:86%"></span>
+                        <span style="height:100%"></span>
+                    </div>
+                    <div class="dr-skel-xstats">
+                        <span class="dr-skel-block"></span>
+                        <span class="dr-skel-block"></span>
+                        <span class="dr-skel-block"></span>
+                    </div>
+                </section>
+                <section class="dr-skel-card dr-skel-footprint">
+                    <div class="dr-skel-head">
+                        <span class="dr-skel-block dr-skel-label"></span>
+                    </div>
+                    <div class="dr-skel-xsec">
+                        <span class="dr-skel-block dr-skel-xmini"></span>
+                        <span class="dr-skel-block dr-skel-xline dr-skel-xline--short"></span>
+                        <span class="dr-skel-block dr-skel-xline dr-skel-xline--mid"></span>
+                    </div>
+                    <div class="dr-skel-xsec">
+                        <span class="dr-skel-block dr-skel-xmini"></span>
+                        <span class="dr-skel-block dr-skel-xline dr-skel-xline--short"></span>
+                        <span class="dr-skel-block dr-skel-xline dr-skel-xline--mid"></span>
+                    </div>
+                </section>
+                <section class="dr-skel-card dr-skel-links">
+                    <div class="dr-skel-head">
+                        <span class="dr-skel-block dr-skel-label"></span>
+                    </div>
+                    <div class="dr-skel-xgrid">
+                        <span></span><span></span><span></span>
+                        <span></span><span></span><span></span>
+                    </div>
+                </section>
+                <section class="dr-skel-card mobile-random-placeholder dr-skel-random">
+                    <div class="dr-skel-head">
+                        <span class="dr-skel-block dr-skel-label"></span>
+                        <span class="dr-skel-block dr-skel-side"></span>
+                    </div>
+                    <div class="dr-skel-xlines">
+                        <span class="dr-skel-block dr-skel-xline"></span>
+                        <span class="dr-skel-block dr-skel-xline dr-skel-xline--mid"></span>
+                    </div>
+                    <div class="dr-skel-xfoot">
+                        <span class="dr-skel-block dr-skel-xpill"></span>
+                        <span class="dr-skel-block dr-skel-xlink"></span>
+                    </div>
+                </section>
+            </div>
         </div>
+
+        <!-- ==================== 首页两侧信息卡骨架 ====================
+             桌面两侧信息卡（css/desktop-cards.css + js/desktop-cards.js）要等首屏
+             load 后才懒加载；这里先把左右两栏的占位骨架直接写进首屏，和首页文章骨架
+             同一帧出现、同一套 2.1s 扫光，不用等脚本插入，也不增加额外请求。
+             必须放在 #view-home 后面当兄弟（不能塞进去：首页视图的 fadeSlideIn 带动画
+             transform，会把 fixed 子元素当成自己的相对定位容器）；窗口不到 1500×740
+             或不是精确指针时 CSS 不显示。真实卡片挂载 / 加载失败 / 省流量时由
+             desktop-cards.js 或 page-scroll-guard.js 从 DOM 摘掉，不会一直扫下去。 -->
+        <aside class="dr-skel-rail dr-skel-rail--left" aria-hidden="true">
+            <section class="dr-skel-card dr-skel-weather">
+                <div class="dr-skel-head">
+                    <span class="dr-skel-block dr-skel-label"></span>
+                    <span class="dr-skel-round"></span>
+                </div>
+                <div class="dr-skel-main">
+                    <span class="dr-skel-block dr-skel-icon"></span>
+                    <span class="dr-skel-reading">
+                        <span class="dr-skel-block dr-skel-temp"></span>
+                        <span class="dr-skel-block dr-skel-cond"></span>
+                    </span>
+                </div>
+                <div class="dr-skel-facts">
+                    <div><span class="dr-skel-block dr-skel-flabel"></span><span class="dr-skel-block dr-skel-fval"></span></div>
+                    <div><span class="dr-skel-block dr-skel-flabel"></span><span class="dr-skel-block dr-skel-fval"></span></div>
+                    <div><span class="dr-skel-block dr-skel-flabel"></span><span class="dr-skel-block dr-skel-fval"></span></div>
+                    <div><span class="dr-skel-block dr-skel-flabel"></span><span class="dr-skel-block dr-skel-fval"></span></div>
+                </div>
+                <div class="dr-skel-foot">
+                    <span class="dr-skel-block dr-skel-ftime"></span>
+                    <span class="dr-skel-block dr-skel-fsrc"></span>
+                </div>
+            </section>
+            <section class="dr-skel-card dr-skel-welcome">
+                <div class="dr-skel-head">
+                    <span class="dr-skel-block dr-skel-label"></span>
+                    <span class="dr-skel-block dr-skel-side"></span>
+                </div>
+                <span class="dr-skel-block dr-skel-wtitle"></span>
+                <div class="dr-skel-lines">
+                    <span class="dr-skel-block dr-skel-line"></span>
+                    <span class="dr-skel-block dr-skel-line"></span>
+                    <span class="dr-skel-block dr-skel-line dr-skel-line--short"></span>
+                </div>
+                <span class="dr-skel-block dr-skel-sign"></span>
+            </section>
+            <section class="dr-skel-card dr-skel-random">
+                <div class="dr-skel-head">
+                    <span class="dr-skel-block dr-skel-label"></span>
+                    <span class="dr-skel-block dr-skel-side"></span>
+                </div>
+                <div class="dr-skel-xlines">
+                    <span class="dr-skel-block dr-skel-xline"></span>
+                    <span class="dr-skel-block dr-skel-xline dr-skel-xline--mid"></span>
+                </div>
+                <div class="dr-skel-xfoot">
+                    <span class="dr-skel-block dr-skel-xpill"></span>
+                    <span class="dr-skel-block dr-skel-xlink"></span>
+                </div>
+            </section>
+            <section class="dr-skel-card dr-skel-footprint">
+                <div class="dr-skel-head">
+                    <span class="dr-skel-block dr-skel-label"></span>
+                </div>
+                <div class="dr-skel-xsec">
+                    <span class="dr-skel-block dr-skel-xmini"></span>
+                    <span class="dr-skel-block dr-skel-xline dr-skel-xline--short"></span>
+                    <span class="dr-skel-block dr-skel-xline dr-skel-xline--mid"></span>
+                </div>
+                <div class="dr-skel-xsec">
+                    <span class="dr-skel-block dr-skel-xmini"></span>
+                    <span class="dr-skel-block dr-skel-xline dr-skel-xline--short"></span>
+                    <span class="dr-skel-block dr-skel-xline dr-skel-xline--mid"></span>
+                </div>
+            </section>
+            <section class="dr-skel-card dr-skel-tweaks">
+                <div class="dr-skel-head">
+                    <span class="dr-skel-block dr-skel-label"></span>
+                </div>
+                <div class="dr-skel-item">
+                    <div class="dr-skel-item-head">
+                        <span class="dr-skel-dot"></span>
+                        <span class="dr-skel-block dr-skel-name"></span>
+                        <span class="dr-skel-block dr-skel-item-date"></span>
+                    </div>
+                    <div class="dr-skel-lines">
+                        <span class="dr-skel-block dr-skel-line"></span>
+                        <span class="dr-skel-block dr-skel-line dr-skel-line--short"></span>
+                    </div>
+                </div>
+                <div class="dr-skel-item">
+                    <div class="dr-skel-item-head">
+                        <span class="dr-skel-dot"></span>
+                        <span class="dr-skel-block dr-skel-name"></span>
+                        <span class="dr-skel-block dr-skel-item-date"></span>
+                    </div>
+                    <div class="dr-skel-lines">
+                        <span class="dr-skel-block dr-skel-line"></span>
+                        <span class="dr-skel-block dr-skel-line dr-skel-line--short"></span>
+                    </div>
+                </div>
+            </section>
+        </aside>
+        <aside class="dr-skel-rail dr-skel-rail--right" aria-hidden="true">
+            <section class="dr-skel-card dr-skel-latest">
+                <div class="dr-skel-head">
+                    <span class="dr-skel-block dr-skel-label"></span>
+                </div>
+                <div class="dr-skel-title-lines">
+                    <span class="dr-skel-block dr-skel-tline"></span>
+                    <span class="dr-skel-block dr-skel-tline dr-skel-tline--mid"></span>
+                    <span class="dr-skel-block dr-skel-tline dr-skel-tline--short"></span>
+                </div>
+                <div class="dr-skel-meta">
+                    <span class="dr-skel-block dr-skel-tagsline"></span>
+                    <span class="dr-skel-block dr-skel-date"></span>
+                </div>
+                <span class="dr-skel-block dr-skel-more"></span>
+            </section>
+            <section class="dr-skel-card dr-skel-pinned">
+                <div class="dr-skel-head">
+                    <span class="dr-skel-block dr-skel-label"></span>
+                    <span class="dr-skel-block dr-skel-side"></span>
+                </div>
+                <div class="dr-skel-xrows">
+                    <div class="dr-skel-xrow">
+                        <span class="dr-skel-block dr-skel-xline"></span>
+                        <span class="dr-skel-block dr-skel-xmeta"></span>
+                    </div>
+                    <div class="dr-skel-xrow">
+                        <span class="dr-skel-block dr-skel-xline dr-skel-xline--mid"></span>
+                        <span class="dr-skel-block dr-skel-xmeta"></span>
+                    </div>
+                </div>
+            </section>
+            <section class="dr-skel-card dr-skel-quote">
+                <div class="dr-skel-head">
+                    <span class="dr-skel-block dr-skel-label"></span>
+                    <span class="dr-skel-block dr-skel-side"></span>
+                </div>
+                <div class="dr-skel-lines">
+                    <span class="dr-skel-block dr-skel-line dr-skel-line--a"></span>
+                    <span class="dr-skel-block dr-skel-line dr-skel-line--b"></span>
+                    <span class="dr-skel-block dr-skel-line dr-skel-line--c"></span>
+                    <span class="dr-skel-block dr-skel-line dr-skel-line--d"></span>
+                </div>
+                <div class="dr-skel-note">
+                    <span class="dr-skel-block dr-skel-note-line"></span>
+                    <span class="dr-skel-block dr-skel-note-line dr-skel-note-line--short"></span>
+                </div>
+                <div class="dr-skel-source">
+                    <span class="dr-skel-block dr-skel-keys"></span>
+                    <span class="dr-skel-block dr-skel-ref"></span>
+                </div>
+            </section>
+            <section class="dr-skel-card dr-skel-stats">
+                <div class="dr-skel-head">
+                    <span class="dr-skel-block dr-skel-label"></span>
+                </div>
+                <div class="dr-skel-cols">
+                    <span class="dr-skel-col"><span class="dr-skel-block dr-skel-num"></span><span class="dr-skel-block dr-skel-cap"></span></span>
+                    <span class="dr-skel-col"><span class="dr-skel-block dr-skel-num"></span><span class="dr-skel-block dr-skel-cap"></span></span>
+                    <span class="dr-skel-col"><span class="dr-skel-block dr-skel-num"></span><span class="dr-skel-block dr-skel-cap"></span></span>
+                </div>
+            </section>
+            <section class="dr-skel-card dr-skel-yearbook">
+                <div class="dr-skel-head">
+                    <span class="dr-skel-block dr-skel-label"></span>
+                    <span class="dr-skel-block dr-skel-side"></span>
+                </div>
+                <div class="dr-skel-xbars" aria-hidden="true">
+                    <span style="height:42%"></span><span style="height:28%"></span><span style="height:26%"></span>
+                    <span style="height:58%"></span><span style="height:76%"></span><span style="height:86%"></span>
+                    <span style="height:100%"></span>
+                </div>
+                <div class="dr-skel-xstats">
+                    <span class="dr-skel-block"></span>
+                    <span class="dr-skel-block"></span>
+                    <span class="dr-skel-block"></span>
+                </div>
+            </section>
+            <section class="dr-skel-card dr-skel-tags">
+                <div class="dr-skel-head">
+                    <span class="dr-skel-block dr-skel-label"></span>
+                    <span class="dr-skel-block dr-skel-side"></span>
+                </div>
+                <div class="dr-skel-chips">
+                    <span class="dr-skel-chip dr-skel-chip--a"></span>
+                    <span class="dr-skel-chip dr-skel-chip--b"></span>
+                    <span class="dr-skel-chip dr-skel-chip--c"></span>
+                    <span class="dr-skel-chip dr-skel-chip--d"></span>
+                    <span class="dr-skel-chip dr-skel-chip--e"></span>
+                    <span class="dr-skel-chip dr-skel-chip--f"></span>
+                    <span class="dr-skel-chip dr-skel-chip--g"></span>
+                    <span class="dr-skel-chip dr-skel-chip--h"></span>
+                    <span class="dr-skel-chip dr-skel-chip--i"></span>
+                </div>
+            </section>
+            <section class="dr-skel-card dr-skel-links">
+                <div class="dr-skel-head">
+                    <span class="dr-skel-block dr-skel-label"></span>
+                </div>
+                <div class="dr-skel-xgrid">
+                    <span></span><span></span><span></span>
+                    <span></span><span></span><span></span>
+                </div>
+            </section>
+        </aside>
 
         <!-- ==================== 文章列表视图 ==================== -->
         <div id="view-blog" class="view" style="display:none;">
@@ -795,7 +1090,7 @@
                 </dl>
             </div>
 
-            <!-- RH 工作室的介绍原来在页面最上方，现在挪到 Annie 的自我介绍之后，
+            <!-- RH 工作室的介绍原来在页面最上方，现在挪到关于页的自我介绍之后，
                  用一条分隔线和上面隔开，避免和上面「我是谁」混在一起 -->
             <section class="about-studio">
                 <h2>关于 RH 工作室</h2>

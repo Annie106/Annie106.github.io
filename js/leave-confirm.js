@@ -7,8 +7,8 @@
         index.html 里放在 script.js 之前就行。
 
      2. 给要拦的外链加属性：
-          <a href="https://github.com/Annie106" target="_blank" rel="noopener noreferrer"
-             data-confirm-leave="GitHub">GitHub</a>
+          <a href="https://example.com" target="_blank" rel="noopener noreferrer"
+             data-confirm-leave="外部网站">外部网站</a>
 
         data-confirm-leave 的值 = 弹窗里出现的站点名（省略就当「外部网站」）；
         data-confirm-title / data-confirm-desc 可选，用来覆盖整句文案。

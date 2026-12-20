@@ -52,7 +52,9 @@ images/icon-192.png         主屏图标 192×192（同上）
 images/icon-512.png         主屏图标 512×512（同上，兼作 maskable）
 share_cover.jpg             分享卡片封面，1080×1080
 images/manor_photos/        照图集
-css/style.css               全部样式与响应式
+css/style.css               全站样式与响应式（含首页骨架扫光）
+css/desktop-cards.css       桌面信息卡 / 手机卡片 / 骨架样式（懒加载，见 guide 第十步）
+css/feedback-view.css       反馈页 / 提交成功页样式（按需加载）
 fonts/icons.css             图标字体样式（由 style.css 引入的生成物）
 fonts/remixicon.woff2       图标字体子集，约 7 KB（只含用到的图标）
 open-md.bat                 双击写新文章：问标题和标签，建好 posts/<id>-<标题>.md 并打开
@@ -85,7 +87,10 @@ AGENTS.md                   给 AI 工具的项目约定，跨工具生效
 posts/                      文章本体：每篇一个 Markdown 文件（前置元信息 + 正文）
 js/posts-data.js            由 posts/*.md 生成的文章数据（**不要手改**）
 js/markdown.js              正文的 Markdown 渲染器，浏览器和构建脚本共用这一份
-js/script.js                筛选、搜索、路由、页面状态
+js/script.js                筛选、搜索、路由、页面状态、滚动渐显
+js/desktop-cards.js         桌面两侧信息卡、手机卡片、天气与定位（懒加载）
+js/page-scroll-guard.js     懒加载门卫：按视口插入卡片资源 + 锁背景滚动
+js/context-menu.js          全站右键 / 触屏长按菜单
 js/page-loader.js           顶部加载条：首屏 / 整页跳转 / 懒加载视图共用（独立页由构建注入）
 js/feedback-view.js         反馈页 / 提交成功页的标记与表单逻辑（按需加载）
 css/feedback-view.css       反馈页 / 提交成功页样式（按需加载）
@@ -121,7 +126,11 @@ archive/                    留档的旧文件，不进产物（构建白名单�
 - 支持「添加到主屏」：manifest + 三张 PNG 图标，安卓和 iOS 各有对应的图标尺寸
 - 正文链接加 `class="gated-link"` 后点击弹出「链接已停止访问」提示
 - 外链确认：`<a data-confirm-leave="站点名">` 点击先问「即将前往…」，可再用 `data-confirm-title` / `data-confirm-desc` 换整句文案；逻辑在 `js/leave-confirm.js`，不引 script.js 的独立页要自己引一行
-- 滚动出现：首页、文章列表、文章页、归档、关于的元素滚进视口才淡入；独立页用 `js/scroll-reveal.js` + `data-reveal-targets`，可选 `data-reveal-stagger` / `-distance` / `-duration` / `-inset`，隐藏态只由脚本添加
+- 桌面两侧信息卡（≥1500×740 且精确指针）：首页左栏天气 / 欢迎 / 随机一篇 / 最近足迹 / 最近折腾，右栏最近更新 / 精选置顶 / 今日一句 / 小站一览 / 站点年轮 / 标签 / 快捷入口；其它视图按当前页面换一套卡片（找文章、归档速览、本文速览、相关文章等），两侧栏各自滚动、上下渐隐，播放条出现时右栏底部留净空，卡片带专属右键菜单
+- 手机端信息卡（≤720px）：首页英雄区后是天气摘要与欢迎卡，标签云后依次是站点年轮 / 最近足迹 / 快捷入口 / 随机一篇；其它视图照搬桌面卡片（紧凑 `.m-card` 样式）排在正文末尾；懒加载 + 2.1s 扫光骨架占位，挂载 / 失败 / 省流量时自动摘掉
+- 天气与定位：Open-Meteo 天气（10 分钟刷新）、GeoCN 自动 IP 定位、浏览器精确定位、城市搜索（Open-Meteo Geocoding + Photon + BigDataCloud 反查）；手动 / GPS 位置保留 10 分钟；手机 IP 定位提示可点「精确定位」或关闭；失败给原因与重试
+- 滚动出现：首页、文章列表、文章页、归档、关于的元素以及桌面 / 手机信息卡滚进视口才淡入（首页用 1000ms 毛玻璃化开、子页用 520ms 上移弹入）；独立页用 `js/scroll-reveal.js` + `data-reveal-targets`，可选 `data-reveal-stagger` / `-distance` / `-duration` / `-inset`，隐藏态只由脚本添加；系统开启减少动态效果时一律直接可见
+- 懒加载门卫：`js/page-scroll-guard.js` 在首屏 load（最迟 1.6s）+ 空闲 + 当前视图可用时才插 `css/desktop-cards.css` 与 `js/desktop-cards.js`（桌面宽屏或手机 ≤720px；中间窄屏与 Save-Data 不下载）；直开非首页时门卫首屏注入对应骨架
 - 独立视频页：侧边播放列表、加载动画、水印，附验证码 / 地区限制 / 解码失败等错误提示
 - 点击图标复制微信号、QQ 号、邮箱
 - 反馈表单：文章问题、Bug、功能建议、排版样式、其他；和电影投稿一起提交到 Web3Forms（两处共用同一把 `access_key`，收件人就是申请 key 的邮箱）。key 位置、换 key、整块删功能的步骤见 `forms/README.md`
@@ -137,7 +146,10 @@ archive/                    留档的旧文件，不进产物（构建白名单�
 | 文章 | `posts/*.md`（正文和元信息都在这里，改完跑 `npm run build`） |
 | 置顶 | 改那篇 md 里的 `pinned`（默认 `false`，改成 `true` 即可） |
 | 外链确认 | 给链接加 `data-confirm-leave`，并确认页面引了 `js/leave-confirm.js` |
-| 滚动出现 | 独立页引 `js/scroll-reveal.js`，选择器写在 `data-reveal-targets` |
+| 滚动出现 | 独立页引 `js/scroll-reveal.js`，选择器写在 `data-reveal-targets`；站内页面目标在 `js/script.js` 的 `REVEAL_TARGETS` |
+| 桌面 / 手机信息卡 | `js/desktop-cards.js`（卡片内容与顺序、天气定位）+ `css/desktop-cards.css`（样式、断点）；详见 `guide.html` 第十步 |
+| 今日一句 / 快捷入口 | `js/desktop-cards.js` 顶部的 `QUOTES` / `linksCardHtml()` 里的 `items` |
+| 卡片骨架与懒加载 | `js/page-scroll-guard.js`（加载时机与骨架注入）、`css/style.css` 的 `.dr-skel-*` / `.m-route-skel`、`index.html` 首页静态骨架 |
 | 文章不可用提示 / 原因页 | `project_subpage/blog/article_unavailable.html` / `article_unavailable_reasons.html` |
 | 表单收件 / 删掉反馈与投稿 | `forms/README.md`（key 在哪、怎么换、怎么整块删）；`node forms/find-form-refs.js` 出位置清单 |
 | 文章卡片菜单 | `js/script.js` 的 `articleMenus`（按文章 id） |

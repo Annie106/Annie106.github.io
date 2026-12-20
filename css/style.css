@@ -2751,6 +2751,605 @@
             border-radius: 20px;
         }
 
+        /* ==================== 首页两侧信息卡骨架 / 移动端天气骨架 ====================
+           桌面两侧卡片和手机天气摘要卡都是首屏后才懒加载的真实模块；它们的位置先由
+           index.html 里写死的骨架占住，与首页文章骨架同一帧出现、同一套 2.1s 扫光，
+           不用等脚本插入、也不产生额外请求。真实卡片挂载 / 加载失败 / 省流量时由
+           js/desktop-cards.js 与 js/page-scroll-guard.js 从 DOM 摘掉。 */
+        .dr-skel-rail {
+            --sk-fill: rgba(17, 17, 17, 0.09);
+            --sk-fill-soft: rgba(17, 17, 17, 0.07);
+            --sk-sheen: rgba(255, 255, 255, 0.95);
+            --sk-card-bg: var(--color-bg);
+            --sk-card-border: rgba(17, 17, 17, 0.07);
+            display: none;
+            container-type: inline-size;
+        }
+        [data-theme='dark'] .dr-skel-rail {
+            --sk-fill: rgba(255, 255, 255, 0.075);
+            --sk-fill-soft: rgba(255, 255, 255, 0.05);
+            --sk-sheen: rgba(255, 255, 255, 0.09);
+            --sk-card-bg: rgba(255, 255, 255, 0.035);
+            --sk-card-border: rgba(255, 255, 255, 0.09);
+        }
+        /* 直接打开非首页视图（?view=…）或已切离首页时，两侧骨架不出现；切回首页
+           且真实卡片还没挂好时会重新露出来。 */
+        html.no-home-skeleton .dr-skel-rail,
+        #view-home:not(.active-view) ~ .dr-skel-rail {
+            display: none;
+        }
+
+        .weather-placeholder {
+            --sk-fill: rgba(17, 17, 17, 0.09);
+            --sk-fill-soft: rgba(17, 17, 17, 0.07);
+            --sk-sheen: rgba(255, 255, 255, 0.95);
+            display: none;
+            position: relative;
+            overflow: hidden;
+            align-items: center;
+            gap: 12px;
+            min-height: 72px;
+            margin: 0 0 16px;
+            padding: 9px 12px;
+            border: 1px solid rgba(17, 17, 17, 0.07);
+            border-radius: calc(var(--radius-card) + 2px);
+            background: var(--color-bg);
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 10px 24px -16px rgba(15, 23, 42, 0.10);
+            animation: wpIn 0.34s var(--ease-out) backwards;
+        }
+        [data-theme='dark'] .weather-placeholder {
+            --sk-fill: rgba(255, 255, 255, 0.075);
+            --sk-fill-soft: rgba(255, 255, 255, 0.05);
+            --sk-sheen: rgba(255, 255, 255, 0.09);
+            border-color: rgba(255, 255, 255, 0.08);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 28px -18px rgba(0, 0, 0, 0.55);
+        }
+        html.no-home-skeleton .weather-placeholder {
+            display: none;
+        }
+        @media (max-width: 720px) {
+            .weather-placeholder { display: flex; }
+        }
+        .weather-placeholder .wp-icon {
+            flex: none;
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            background: var(--sk-fill);
+        }
+        .weather-placeholder .wp-readings {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            flex: 1 1 auto;
+        }
+        .weather-placeholder .wp-line {
+            display: block;
+            border-radius: 5px;
+            background: var(--sk-fill);
+        }
+        .weather-placeholder .wp-line--big { width: 64px; height: 24px; }
+        .weather-placeholder .wp-line--small { width: 46px; height: 11px; }
+        .weather-placeholder .wp-arrow {
+            flex: none;
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: var(--sk-fill-soft);
+        }
+        .weather-placeholder::after,
+        .dr-skel-card::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            background: linear-gradient(100deg, transparent 36%, var(--sk-sheen) 50%, transparent 64%);
+            transform: translate3d(-100%, 0, 0);
+            animation: homeSkeletonSweep 2.1s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+            pointer-events: none;
+            will-change: transform;
+        }
+        @keyframes wpIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @media (min-width: 1500px) and (min-height: 740px) and (hover: hover) and (pointer: fine) {
+            .dr-skel-rail {
+                --dr-side: calc((var(--dr-vw, 100vw) - var(--max-width)) / 2);
+                --dr-w: clamp(178px, calc(var(--dr-side) - 24px), 280px);
+                position: fixed;
+                top: calc(var(--header-h) + 24px);
+                z-index: 2;
+                width: calc(var(--dr-side) - 24px);
+                max-height: calc(100vh - var(--header-h) - 48px);
+                max-height: calc(100dvh - var(--header-h) - 48px);
+                overflow: hidden;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                gap: 12px;
+                pointer-events: none;
+            }
+            .dr-skel-rail--left { left: 0; }
+            .dr-skel-rail--right { right: 0; }
+        }
+        @media (min-width: 1900px) {
+            .dr-skel-rail { gap: 14px; }
+        }
+        .dr-skel-card {
+            position: relative;
+            overflow: hidden;
+            flex: none;
+            width: var(--dr-w);
+            padding: 14px 14px 13px;
+            border: 1px solid var(--sk-card-border);
+            border-radius: calc(var(--radius-card) + 2px);
+            background: var(--sk-card-bg);
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 10px 24px -16px rgba(15, 23, 42, 0.10);
+        }
+        [data-theme='dark'] .dr-skel-card {
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 28px -18px rgba(0, 0, 0, 0.55);
+        }
+        .dr-skel-block {
+            display: block;
+            border-radius: 5px;
+            background: var(--sk-fill);
+        }
+        .dr-skel-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            height: 24px;
+            margin-bottom: 10px;
+        }
+        .dr-skel-label { width: 52px; height: 10px; }
+        .dr-skel-side { width: 42px; height: 9px; }
+        .dr-skel-round {
+            flex: none;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: var(--sk-fill-soft);
+        }
+
+        .dr-skel-weather .dr-skel-main {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .dr-skel-weather .dr-skel-icon {
+            flex: none;
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+        }
+        .dr-skel-weather .dr-skel-reading {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            min-width: 0;
+            flex: 1 1 auto;
+        }
+        .dr-skel-weather .dr-skel-temp { width: 64px; height: 32px; border-radius: 6px; }
+        .dr-skel-weather .dr-skel-cond { width: 46px; height: 12px; }
+        .dr-skel-weather .dr-skel-facts {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+            padding-top: 15px;
+            border-top: 1px solid var(--sk-card-border);
+        }
+        .dr-skel-weather .dr-skel-facts > div {
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+            min-width: 0;
+        }
+        .dr-skel-weather .dr-skel-flabel { width: 26px; height: 9px; }
+        .dr-skel-weather .dr-skel-fval { width: 60px; height: 12px; }
+        .dr-skel-weather .dr-skel-foot {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            margin-top: 15px;
+        }
+        .dr-skel-weather .dr-skel-ftime { width: 62px; height: 9px; }
+        .dr-skel-weather .dr-skel-fsrc { width: 54px; height: 9px; }
+
+        .dr-skel-welcome .dr-skel-wtitle {
+            width: 68%;
+            height: 17px;
+            margin-bottom: 15px;
+        }
+        .dr-skel-welcome .dr-skel-lines {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            margin-bottom: 17px;
+        }
+        .dr-skel-welcome .dr-skel-line { width: 100%; height: 12px; }
+        .dr-skel-welcome .dr-skel-line--short { width: 72%; }
+        .dr-skel-welcome .dr-skel-sign { width: 56%; height: 11px; }
+
+        .dr-skel-tweaks .dr-skel-item + .dr-skel-item {
+            margin-top: 14px;
+            padding-top: 14px;
+            border-top: 1px solid var(--sk-card-border);
+        }
+        .dr-skel-tweaks .dr-skel-item-head {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            margin-bottom: 8px;
+        }
+        .dr-skel-tweaks .dr-skel-dot {
+            flex: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--sk-fill-soft);
+        }
+        .dr-skel-tweaks .dr-skel-name { width: 44%; height: 11px; }
+        .dr-skel-tweaks .dr-skel-item-date { flex: none; width: 36px; height: 10px; margin-left: auto; }
+        .dr-skel-tweaks .dr-skel-lines { display: flex; flex-direction: column; gap: 16px; }
+        .dr-skel-tweaks .dr-skel-line { width: 100%; height: 12px; }
+        .dr-skel-tweaks .dr-skel-line--short { width: 78%; }
+
+        .dr-skel-latest .dr-skel-title-lines {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+        .dr-skel-latest .dr-skel-tline { width: 100%; height: 16px; }
+        .dr-skel-latest .dr-skel-tline--mid { width: 86%; }
+        .dr-skel-latest .dr-skel-tline--short { width: 58%; }
+        .dr-skel-latest .dr-skel-meta {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 17px;
+        }
+        .dr-skel-latest .dr-skel-tagsline { width: 74px; height: 11px; }
+        .dr-skel-latest .dr-skel-date { flex: none; width: 44px; height: 11px; }
+        .dr-skel-latest .dr-skel-more { width: 52px; height: 11px; }
+
+        .dr-skel-quote .dr-skel-lines {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .dr-skel-quote .dr-skel-line { height: 12px; }
+        .dr-skel-quote .dr-skel-line--a { width: 96%; }
+        .dr-skel-quote .dr-skel-line--b { width: 88%; }
+        .dr-skel-quote .dr-skel-line--c { width: 100%; }
+        .dr-skel-quote .dr-skel-line--d { width: 64%; }
+        .dr-skel-quote .dr-skel-note {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: 12px;
+            padding: 10px 11px;
+            border-radius: 10px;
+            background: var(--sk-fill-soft);
+        }
+        .dr-skel-quote .dr-skel-note-line { height: 9px; }
+        .dr-skel-quote .dr-skel-note-line--short { width: 70%; }
+        .dr-skel-quote .dr-skel-source {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-top: 11px;
+        }
+        .dr-skel-quote .dr-skel-keys { width: 64px; height: 9px; }
+        .dr-skel-quote .dr-skel-ref { flex: none; width: 48px; height: 9px; }
+
+        .dr-skel-stats .dr-skel-cols {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 8px;
+        }
+        .dr-skel-stats .dr-skel-col {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            min-width: 0;
+        }
+        .dr-skel-stats .dr-skel-num { width: 34px; height: 21px; }
+        .dr-skel-stats .dr-skel-cap { width: 40px; height: 9px; }
+
+        .dr-skel-tags .dr-skel-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px 7px;
+        }
+        .dr-skel-tags .dr-skel-chip {
+            display: block;
+            height: 26px;
+            border-radius: 999px;
+            background: var(--sk-fill-soft);
+        }
+        .dr-skel-tags .dr-skel-chip--a { width: 54px; }
+        .dr-skel-tags .dr-skel-chip--b { width: 64px; }
+        .dr-skel-tags .dr-skel-chip--c { width: 48px; }
+        .dr-skel-tags .dr-skel-chip--d { width: 58px; }
+        .dr-skel-tags .dr-skel-chip--e { width: 52px; }
+        .dr-skel-tags .dr-skel-chip--f { width: 60px; }
+        .dr-skel-tags .dr-skel-chip--g { width: 62px; }
+        .dr-skel-tags .dr-skel-chip--h { width: 50px; }
+        .dr-skel-tags .dr-skel-chip--i { width: 56px; }
+
+        /* 新增卡片骨架：随机 / 足迹 / 置顶 / 年轮 / 快捷入口，用基础灰块占位 */
+        .dr-skel-xlines {
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+            margin-bottom: 12px;
+        }
+        .dr-skel-xline { display: block; width: 100%; height: 11px; }
+        .dr-skel-xline--mid { width: 74%; }
+        .dr-skel-xline--short { width: 52%; }
+        .dr-skel-xfoot {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-top: 11px;
+            padding-top: 10px;
+            border-top: 1px solid var(--sk-card-border);
+        }
+        .dr-skel-xpill {
+            display: block;
+            width: 62px;
+            height: 22px;
+            border-radius: 999px;
+            background: var(--sk-fill-soft);
+        }
+        .dr-skel-xlink { display: block; width: 48px; height: 9px; }
+        .dr-skel-xsec { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+        .dr-skel-xsec + .dr-skel-xsec {
+            margin-top: 10px;
+            padding-top: 9px;
+            border-top: 1px solid var(--sk-card-border);
+        }
+        /* 足迹卡骨架：和真实卡片一样并排两栏（最近在读 / 最近常听） */
+        .dr-skel-footprint {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            column-gap: 14px;
+        }
+        .dr-skel-footprint .dr-skel-head { grid-column: 1 / -1; }
+        .dr-skel-footprint .dr-skel-xsec + .dr-skel-xsec {
+            margin-top: 0;
+            padding-top: 0;
+            padding-left: 14px;
+            border-top: 0;
+            border-left: 1px solid var(--sk-card-border);
+        }
+        .dr-skel-xmini {
+            display: block;
+            width: 44px;
+            height: 8px;
+            margin-bottom: 2px;
+            background: var(--sk-fill-soft);
+        }
+        .dr-skel-xrows { display: flex; flex-direction: column; gap: 8px; }
+        .dr-skel-xrow {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            padding: 8px 9px;
+            border: 1px solid var(--sk-card-border);
+            border-radius: 9px;
+        }
+        .dr-skel-xmeta { display: block; width: 36%; height: 8px; }
+        .dr-skel-xbars {
+            display: flex;
+            align-items: flex-end;
+            gap: 5px;
+            height: 44px;
+            margin-bottom: 9px;
+        }
+        .dr-skel-xbars span {
+            flex: 1;
+            display: block;
+            border-radius: 4px 4px 2px 2px;
+            background: var(--sk-fill-soft);
+        }
+        .dr-skel-xstats {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 4px;
+            padding-top: 9px;
+            border-top: 1px solid var(--sk-card-border);
+        }
+        .dr-skel-xstats .dr-skel-block {
+            display: block;
+            height: 9px;
+            width: 46px;
+            max-width: 100%;
+            margin: 0 auto;
+        }
+        .dr-skel-xgrid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 6px;
+        }
+        .dr-skel-xgrid span {
+            display: block;
+            height: 38px;
+            border-radius: 9px;
+            background: var(--sk-fill-soft);
+        }
+
+        /* 移动端欢迎卡骨架：复用桌面骨架的白卡 + 2.1s 扫光，只占 ≤720px 的文档流 */
+        .mobile-welcome-placeholder.dr-skel-card {
+            --sk-fill: rgba(17, 17, 17, 0.09);
+            --sk-fill-soft: rgba(17, 17, 17, 0.07);
+            --sk-sheen: rgba(255, 255, 255, 0.95);
+            --sk-card-bg: var(--color-bg);
+            --sk-card-border: rgba(17, 17, 17, 0.07);
+            display: none;
+            width: 100%;
+            margin: 0 0 16px;
+        }
+        [data-theme='dark'] .mobile-welcome-placeholder.dr-skel-card {
+            --sk-fill: rgba(255, 255, 255, 0.075);
+            --sk-fill-soft: rgba(255, 255, 255, 0.05);
+            --sk-sheen: rgba(255, 255, 255, 0.09);
+            --sk-card-bg: rgba(255, 255, 255, 0.035);
+            --sk-card-border: rgba(255, 255, 255, 0.09);
+        }
+        html.no-home-skeleton .mobile-welcome-placeholder.dr-skel-card {
+            display: none;
+        }
+        @media (max-width: 720px) {
+            .mobile-welcome-placeholder.dr-skel-card { display: block; }
+        }
+
+        /* 移动端精简卡片骨架：站点年轮 / 最近足迹 / 快捷入口 / 随机一篇（标签云之后） */
+        .mobile-extra-placeholder .dr-skel-card {
+            --sk-fill: rgba(17, 17, 17, 0.09);
+            --sk-fill-soft: rgba(17, 17, 17, 0.07);
+            --sk-sheen: rgba(255, 255, 255, 0.95);
+            --sk-card-bg: var(--color-bg);
+            --sk-card-border: rgba(17, 17, 17, 0.07);
+            width: 100%;
+            margin: 0;
+            padding: 12px 14px 12px;
+        }
+        [data-theme='dark'] .mobile-extra-placeholder .dr-skel-card {
+            --sk-fill: rgba(255, 255, 255, 0.075);
+            --sk-fill-soft: rgba(255, 255, 255, 0.05);
+            --sk-sheen: rgba(255, 255, 255, 0.09);
+            --sk-card-bg: rgba(255, 255, 255, 0.035);
+            --sk-card-border: rgba(255, 255, 255, 0.09);
+        }
+        .mobile-extra-placeholder { display: none; margin-top: 46px; }
+        .mobile-extra-placeholder .dr-skel-xbars { height: 34px; margin-bottom: 8px; }
+        .mobile-extra-placeholder .dr-skel-xstats { padding-top: 7px; }
+        .mobile-extra-placeholder .dr-skel-footprint {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            column-gap: 14px;
+            min-height: 117px;
+        }
+        .mobile-extra-placeholder .dr-skel-footprint .dr-skel-head { grid-column: 1 / -1; }
+        .mobile-extra-placeholder .dr-skel-footprint .dr-skel-xsec + .dr-skel-xsec {
+            margin-top: 0;
+            padding-top: 0;
+            padding-left: 14px;
+            border-top: 0;
+            border-left: 1px solid var(--sk-card-border);
+        }
+        .mobile-extra-placeholder .dr-skel-links .dr-skel-xgrid span { height: 42px; }
+        .mobile-extra-placeholder .dr-skel-random { min-height: 150px; }
+        html.no-home-skeleton .mobile-extra-placeholder {
+            display: none;
+        }
+        @media (max-width: 720px) {
+            .mobile-extra-placeholder {
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+            }
+        }
+
+        /* ==================== 移动端非首页卡片骨架（≤720px） ====================
+           由 js/page-scroll-guard.js 在首屏解析时注入到各视图末尾（与真实 .m-route-cards
+           同位置、同间距），沿用首页同一套 .dr-skel-card 白卡 + 2.1s 扫光；真实卡片挂载 /
+           加载失败 / 省流量时由 desktop-cards.js 与门卫一起摘掉。只有非首页直接用
+           ?view=… 打开时才可见（no-home-skeleton 只压首页那几块，不压这里）。 */
+        .m-route-skel { display: none; }
+        @media (max-width: 720px) {
+            .m-route-skel {
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+                margin-top: 40px;
+                width: 100%;
+            }
+            .m-route-skel .dr-skel-card {
+                --sk-fill: rgba(17, 17, 17, 0.09);
+                --sk-fill-soft: rgba(17, 17, 17, 0.07);
+                --sk-sheen: rgba(255, 255, 255, 0.95);
+                --sk-card-bg: var(--color-bg);
+                --sk-card-border: rgba(17, 17, 17, 0.07);
+                width: 100%;
+                flex: none;
+                padding: 12px 14px 12px;
+            }
+            [data-theme='dark'] .m-route-skel .dr-skel-card {
+                --sk-fill: rgba(255, 255, 255, 0.075);
+                --sk-fill-soft: rgba(255, 255, 255, 0.05);
+                --sk-sheen: rgba(255, 255, 255, 0.09);
+                --sk-card-bg: rgba(255, 255, 255, 0.035);
+                --sk-card-border: rgba(255, 255, 255, 0.09);
+            }
+            .m-route-skel .dr-skel-xbars { height: 34px; margin-bottom: 8px; }
+            .m-route-skel .dr-skel-xstats { padding-top: 7px; }
+            .m-route-skel .dr-skel-random { min-height: 150px; }
+            .m-route-skel .dr-skel-links .dr-skel-xgrid span { height: 42px; }
+            /* 最近更新 / 今日一句骨架略收一档，贴近移动端紧凑卡片的真实高度 */
+            .m-route-skel .dr-skel-latest .dr-skel-title-lines { gap: 10px; margin-bottom: 10px; }
+            .m-route-skel .dr-skel-latest .dr-skel-tline { height: 14px; }
+            .m-route-skel .dr-skel-latest .dr-skel-meta { margin-bottom: 12px; }
+            .m-route-skel .dr-skel-quote .dr-skel-lines { gap: 8px; }
+            .m-route-skel .dr-skel-quote .dr-skel-line { height: 11px; }
+            .m-route-skel .dr-skel-quote .dr-skel-note { gap: 6px; margin-top: 9px; padding: 8px 10px; }
+            .m-route-skel .dr-skel-quote .dr-skel-source { margin-top: 9px; }
+            .m-route-skel .dr-skel-xbtn {
+                display: block;
+                width: 100%;
+                height: 34px;
+                margin-top: 2px;
+                border-radius: 9px;
+                background: var(--sk-fill-soft);
+            }
+            .m-route-skel .dr-skel-xpillrow {
+                display: flex;
+                gap: 6px;
+                margin-top: 10px;
+            }
+            .m-route-skel .dr-skel-xpillrow span {
+                display: block;
+                height: 22px;
+                border-radius: 999px;
+                background: var(--sk-fill-soft);
+            }
+        }
+
+        /* 和真实卡片同一档容器查询：侧栏 ≥250px 时字号 / 内边距放大一档 */
+        @container (min-width: 250px) {
+            .dr-skel-card { padding: 17px 17px 16px; }
+            .dr-skel-head { height: 26px; margin-bottom: 12px; }
+            .dr-skel-weather .dr-skel-main { gap: 14px; margin-bottom: 16px; }
+            .dr-skel-weather .dr-skel-icon { width: 56px; height: 56px; }
+            .dr-skel-weather .dr-skel-reading { gap: 8px; }
+            .dr-skel-weather .dr-skel-temp { width: 74px; height: 36px; }
+            .dr-skel-weather .dr-skel-cond { width: 52px; height: 12px; }
+            .dr-skel-weather .dr-skel-facts { gap: 12px 14px; padding-top: 15px; }
+            .dr-skel-weather .dr-skel-fval { width: 68px; height: 13px; }
+            .dr-skel-weather .dr-skel-foot { margin-top: 14px; }
+            .dr-skel-weather .dr-skel-ftime { width: 72px; height: 10px; }
+            .dr-skel-weather .dr-skel-fsrc { width: 62px; height: 10px; }
+            .dr-skel-welcome .dr-skel-wtitle { height: 19px; margin-bottom: 16px; }
+            .dr-skel-welcome .dr-skel-lines { gap: 15px; margin-bottom: 18px; }
+            .dr-skel-welcome .dr-skel-line { height: 13px; }
+            .dr-skel-latest .dr-skel-title-lines { gap: 11px; margin-bottom: 14px; }
+            .dr-skel-latest .dr-skel-tline { height: 18px; }
+            .dr-skel-latest .dr-skel-meta { margin-bottom: 16px; }
+            .dr-skel-quote .dr-skel-lines { gap: 11px; }
+            .dr-skel-quote .dr-skel-line { height: 14px; }
+            .dr-skel-stats .dr-skel-num { width: 38px; height: 23px; }
+        }
         @media (max-width: 860px) {
             .sk-tweak-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
@@ -2773,9 +3372,14 @@
         }
         @media (prefers-reduced-motion: reduce) {
             /* 关掉扫光，留静态灰块——加载状态还在，只是不跑了 */
-            .home-skeleton::after {
+            .home-skeleton::after,
+            .dr-skel-card::after,
+            .weather-placeholder::after {
                 animation: none;
                 opacity: 0;
+            }
+            .weather-placeholder {
+                animation: none;
             }
             .home-skeleton--ghost {
                 transition: none;

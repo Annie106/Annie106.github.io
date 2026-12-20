@@ -17,11 +17,15 @@
  * 由 index.html 引一行，文章页从 index.html 的产物里继承。
  * 类名和 CSS 那 4 处锁滚动的类一一对应，改了要一起改。
  *
- * 文件末尾还兼一个很小的「首页信息卡」加载门卫：
- * 首屏 load（或最迟 1.6 秒兜底）+ 首页 active-view + 空闲时，宽屏精确指针加载
- * 桌面两侧卡，≤720px 加载手机天气摘要卡；其余窄屏不下载。业务代码全在
- * css/desktop-cards.css 与 js/desktop-cards.js，不往 script.js / index.html 写。
- * 桌面断点 1500×740 与桌面信息卡样式里的媒体查询保持一致。 */
+ * 文件末尾还兼一个很小的「信息卡」加载门卫：
+ * 首屏 load（或最迟 1.6 秒兜底）+ 当前视图可见 + 空闲时，宽屏精确指针加载
+ * 桌面两侧卡（首页与文章列表 / 归档 / 折腾 / 标签 / 关于 / 歌单 / 文章详情 /
+ * 反馈 / 感谢 / 评论等子页各有卡片），≤720px 加载手机天气、欢迎与精简卡片
+ * （首页末尾年轮 / 足迹 / 快捷入口 / 随机一篇；其余视图照搬桌面卡片）；中间窄屏不下载。
+ * 业务代码全在 css/desktop-cards.css 与 js/desktop-cards.js；
+ * 首页两处占位骨架静态写在 index.html 里（和首页文章骨架同一帧出现），
+ * 真实卡片挂载 / 加载失败 / 省流量时由这里和 desktop-cards.js 从 DOM 摘掉，
+ * 扫光不会一直留在页面上。桌面断点 1500×740 与桌面信息卡样式里的媒体查询保持一致。 */
 (function () {
     'use strict';
 
@@ -114,15 +118,16 @@
 })();
 
 /* ==================== 首页信息卡：加载门卫 ====================
-   不把卡片写进 index.html，也不往已经很长的 script.js 里塞代码：
-   这里只做一件事 —— 等首屏 load（慢图最多等 1.6 秒）、首页可见，并且浏览器空闲时，
+   卡片本体不写进 index.html，也不往已经很长的 script.js 里塞代码：
+   这里只做一件事 —— 等首屏 load（慢图最多等 1.6 秒）、当前视图可用，并且浏览器空闲时，
    才插入 css/desktop-cards.css 和 js/desktop-cards.js（先样式后脚本，
-   样式失败就连脚本也不请求，免得出现无样式的裸卡片）。
+   样式失败就连脚本也不请求，免得出现无样式的裸卡片）。首屏只有静态骨架占位
+   （index.html 里的 .dr-skel-rail 与 .weather-placeholder），和文章骨架同时出现。
 
-   · 宽屏精确指针：挂载桌面两侧卡；≤720px：挂载手机天气摘要卡；
+   · 宽屏精确指针：挂载桌面两侧卡；≤720px：挂载手机天气 / 欢迎 / 精简卡片；
    · 721–1499px 的中间窄屏：两个资源一个字节都不下载；
    · 直接打开文章页：首页没激活，先只挂 MutationObserver，等回到首页再排空闲；
-   · 省流量模式（Save-Data）：整块跳过；
+   · 省流量模式（Save-Data）：整块跳过，并把静态骨架摘掉；
    · 资源地址按本脚本自己的 src 推站点根，文章页 / 子路径 / file:// 都能用。 */
 (function () {
     'use strict';
@@ -140,47 +145,112 @@
         : null;
     const mobileMedia = window.matchMedia ? window.matchMedia('(max-width: 720px)') : null;
     const home = document.getElementById('view-home');
+    const article = document.getElementById('view-article');
     if (!desktopMedia || !mobileMedia || !home) return;
 
-    function wanted() { return desktopMedia.matches || mobileMedia.matches; }
+    /* 桌面两侧卡支持的视图（首页 + 子页）；电影视图整屏播放，不加载侧栏卡片 */
+    const CARD_VIEW_IDS = ['view-home', 'view-blog', 'view-archive', 'view-tweaks', 'view-tags',
+        'view-about', 'view-music', 'view-comments', 'view-feedback', 'view-thanks'];
+
+    function wantedView() {
+        var active = false;
+        if (article && article.classList.contains('active')) active = true;
+        if (!active) {
+            for (let i = 0; i < CARD_VIEW_IDS.length; i += 1) {
+                const el = document.getElementById(CARD_VIEW_IDS[i]);
+                if (el && el.classList.contains('active-view')) { active = true; break; }
+            }
+        }
+        if (!active) return false;
+        if (desktopMedia && desktopMedia.matches) return true;
+        if (mobileMedia && mobileMedia.matches) return true;
+        return false;
+    }
+
+    /* ==================== 移动端非首页卡片骨架（≤720px） ====================
+       和首页天气 / 欢迎 / 精简卡片同一套 .dr-skel-card + 2.1s 扫光：按各视图照搬的
+       卡片顺序先占住文档流，真实卡片挂载 / 加载失败 / 省流量时摘掉。
+       静态写进 index.html 的只有首页骨架；非首页视图由这里在首屏解析时就注入。 */
+    const MOBILE_SKELETON_VIEWS = {
+        blog: ['search', 'random', 'yearbook', 'tags', 'links'],
+        archive: ['archive', 'random', 'yearbook', 'pinned', 'links'],
+        tweaks: ['tweaks', 'random', 'latest', 'quote', 'links'],
+        tags: ['tagRank', 'random', 'quote', 'yearbook', 'links'],
+        about: ['about', 'random', 'stats', 'yearbook', 'links'],
+        music: ['music', 'random', 'quote', 'yearbook', 'links'],
+        article: ['article', 'pinned', 'related', 'yearbook', 'links'],
+        feedback: ['tip', 'random', 'quote', 'links'],
+        thanks: ['tip', 'random', 'yearbook', 'links'],
+        comments: ['tip', 'random', 'related', 'quote', 'links'],
+    };
+    const SK_HEAD = '<div class="dr-skel-head"><span class="dr-skel-block dr-skel-label"></span></div>';
+    const SK_HEAD_SIDE = '<div class="dr-skel-head"><span class="dr-skel-block dr-skel-label"></span><span class="dr-skel-block dr-skel-side"></span></div>';
+    const SK_STATS = '<div class="dr-skel-xstats"><span class="dr-skel-block"></span><span class="dr-skel-block"></span><span class="dr-skel-block"></span></div>';
+    function skLines(mods) {
+        let out = '<div class="dr-skel-xlines">';
+        for (let i = 0; i < mods.length; i += 1) {
+            out += '<span class="dr-skel-block dr-skel-xline' + (mods[i] ? ' ' + mods[i] : '') + '"></span>';
+        }
+        return out + '</div>';
+    }
+    const MOBILE_SKELETON_CARDS = {
+        search: '<section class="dr-skel-card dr-skel-search">' + SK_HEAD_SIDE + skLines(['', 'dr-skel-xline--short']) + '<span class="dr-skel-block dr-skel-xbtn"></span></section>',
+        archive: '<section class="dr-skel-card dr-skel-archive">' + SK_HEAD_SIDE + skLines(['']) + '</section>',
+        tweaks: '<section class="dr-skel-card dr-skel-tweaks-route">' + SK_HEAD + skLines(['', 'dr-skel-xline--mid', '', 'dr-skel-xline--short']) + '</section>',
+        tagRank: '<section class="dr-skel-card dr-skel-tag-rank">' + SK_HEAD_SIDE + skLines(['', 'dr-skel-xline--short', '', 'dr-skel-xline--mid', '', 'dr-skel-xline--short', '', 'dr-skel-xline--mid', '']) + '</section>',
+        about: '<section class="dr-skel-card dr-skel-about">' + SK_HEAD_SIDE + '<div class="dr-skel-xstats"><span class="dr-skel-block" style="height:22px"></span><span class="dr-skel-block" style="height:22px"></span></div>' + skLines(['', 'dr-skel-xline--mid', 'dr-skel-xline--short']) + '<div class="dr-skel-xpillrow"><span style="flex:1 1 0;height:34px"></span><span style="flex:1 1 0;height:34px"></span></div></section>',
+        music: '<section class="dr-skel-card dr-skel-music-card">' + SK_HEAD_SIDE + skLines(['dr-skel-xline--short', '', 'dr-skel-xline--mid']) + '<span class="dr-skel-block dr-skel-xbtn"></span></section>',
+        article: '<section class="dr-skel-card dr-skel-article-card">' + SK_HEAD_SIDE + skLines(['', 'dr-skel-xline--mid']) + SK_STATS + '<div class="dr-skel-xpillrow"><span style="width:44px"></span><span style="width:54px"></span></div></section>',
+        related: '<section class="dr-skel-card dr-skel-related">' + SK_HEAD_SIDE + skLines(['', 'dr-skel-xline--mid', '', 'dr-skel-xline--short']) + '</section>',
+        tip: '<section class="dr-skel-card dr-skel-tip">' + SK_HEAD + skLines(['', 'dr-skel-xline--short']) + '<span class="dr-skel-block dr-skel-xbtn"></span></section>',
+        random: '<section class="dr-skel-card dr-skel-random">' + SK_HEAD_SIDE + '<div class="dr-skel-xlines"><span class="dr-skel-block dr-skel-xline"></span><span class="dr-skel-block dr-skel-xline dr-skel-xline--mid"></span></div><div class="dr-skel-xfoot"><span class="dr-skel-block dr-skel-xpill"></span><span class="dr-skel-block dr-skel-xlink"></span></div></section>',
+        yearbook: '<section class="dr-skel-card dr-skel-yearbook">' + SK_HEAD_SIDE + '<div class="dr-skel-xbars" aria-hidden="true"><span style="height:42%"></span><span style="height:28%"></span><span style="height:26%"></span><span style="height:58%"></span><span style="height:76%"></span><span style="height:86%"></span><span style="height:100%"></span></div>' + SK_STATS + '</section>',
+        tags: '<section class="dr-skel-card dr-skel-tags">' + SK_HEAD_SIDE + '<div class="dr-skel-chips"><span class="dr-skel-chip dr-skel-chip--a"></span><span class="dr-skel-chip dr-skel-chip--b"></span><span class="dr-skel-chip dr-skel-chip--c"></span><span class="dr-skel-chip dr-skel-chip--d"></span><span class="dr-skel-chip dr-skel-chip--e"></span><span class="dr-skel-chip dr-skel-chip--f"></span><span class="dr-skel-chip dr-skel-chip--g"></span><span class="dr-skel-chip dr-skel-chip--h"></span><span class="dr-skel-chip dr-skel-chip--i"></span></div></section>',
+        links: '<section class="dr-skel-card dr-skel-links">' + SK_HEAD + '<div class="dr-skel-xgrid"><span></span><span></span><span></span><span></span><span></span><span></span></div></section>',
+        latest: '<section class="dr-skel-card dr-skel-latest">' + SK_HEAD + '<div class="dr-skel-title-lines"><span class="dr-skel-block dr-skel-tline"></span><span class="dr-skel-block dr-skel-tline dr-skel-tline--mid"></span><span class="dr-skel-block dr-skel-tline dr-skel-tline--short"></span></div><div class="dr-skel-meta"><span class="dr-skel-block dr-skel-tagsline"></span><span class="dr-skel-block dr-skel-date"></span></div><span class="dr-skel-block dr-skel-more"></span></section>',
+        pinned: '<section class="dr-skel-card dr-skel-pinned">' + SK_HEAD_SIDE + skLines(['', 'dr-skel-xline--mid']) + '</section>',
+        quote: '<section class="dr-skel-card dr-skel-quote">' + SK_HEAD_SIDE + '<div class="dr-skel-lines"><span class="dr-skel-block dr-skel-line dr-skel-line--a"></span><span class="dr-skel-block dr-skel-line dr-skel-line--b"></span><span class="dr-skel-block dr-skel-line dr-skel-line--c"></span><span class="dr-skel-block dr-skel-line dr-skel-line--d"></span></div><div class="dr-skel-note"><span class="dr-skel-block dr-skel-note-line"></span><span class="dr-skel-block dr-skel-note-line dr-skel-note-line--short"></span></div><div class="dr-skel-source"><span class="dr-skel-block dr-skel-keys"></span><span class="dr-skel-block dr-skel-ref"></span></div></section>',
+        stats: '<section class="dr-skel-card dr-skel-stats">' + SK_HEAD + '<div class="dr-skel-cols"><span class="dr-skel-col"><span class="dr-skel-block dr-skel-num"></span><span class="dr-skel-block dr-skel-cap"></span></span><span class="dr-skel-col"><span class="dr-skel-block dr-skel-num"></span><span class="dr-skel-block dr-skel-cap"></span></span><span class="dr-skel-col"><span class="dr-skel-block dr-skel-num"></span><span class="dr-skel-block dr-skel-cap"></span></span></div></section>',
+    };
+
+    function injectMobileRouteSkeletons() {
+        if (!mobileMedia || !mobileMedia.matches || saveData()) return;
+        const views = Object.keys(MOBILE_SKELETON_VIEWS);
+        for (let i = 0; i < views.length; i += 1) {
+            const view = views[i];
+            const host = document.getElementById('view-' + view);
+            if (!host) continue;
+            let done = false;
+            for (let c = 0; c < host.children.length; c += 1) {
+                const cls = host.children[c].classList;
+                if (cls && (cls.contains('m-route-cards') || cls.contains('m-route-skel'))) { done = true; break; }
+            }
+            if (done) continue;
+            const wrap = document.createElement('div');
+            wrap.className = 'm-route-skel';
+            wrap.setAttribute('data-m-route-skel', view);
+            wrap.setAttribute('aria-hidden', 'true');
+            wrap.innerHTML = MOBILE_SKELETON_VIEWS[view].map(function (type) { return MOBILE_SKELETON_CARDS[type]; }).join('');
+            host.appendChild(wrap);
+        }
+    }
 
     let ready = false;       // 卡片已挂载
     let loading = null;      // 样式 + 脚本的加载 Promise
     let idle = 0;            // requestIdleCallback / setTimeout 句柄
-    let watch = null;        // 首页 active-view 监听（挂载后断开）
+    let watch = null;        // 视图切换 / 节点注入监听（挂载后断开）
     let loadDone = document.readyState === 'complete';
     let gateTimer = 0;
 
-    function homeActive() { return home.classList.contains('active-view'); }
     function saveData() { return !!(navigator.connection && navigator.connection.saveData); }
 
-    /* 移动端天气摘要卡：挂载前先放一个占位骨架，等真实卡片 mount 时再替换。
-       桌面侧栏是固定定位、不占文档流，不需要占位；这里只服务 ≤720px 的首页。
-       占位样式内联注入（首屏同步、零额外请求），不写进 index.html 也不进
-       desktop-cards.css（那两份资源要等 load 后才下载，占位就失去意义了）。 */
-    let weatherPlaceholder = null;
-    function ensureWeatherPlaceholder() {
-        if (weatherPlaceholder || ready || !mobileMedia.matches || !homeActive() || saveData()) return;
-        const host = home.querySelector('.section-header');
-        if (!host) return;
-        const ph = document.createElement('div');
-        ph.className = 'weather-placeholder';
-        ph.setAttribute('aria-hidden', 'true');
-        ph.innerHTML = ''
-            + '<span class="wp-icon"></span>'
-            + '<span class="wp-readings"><span class="wp-line wp-line--big"></span><span class="wp-line wp-line--small"></span></span>'
-            + '<span class="wp-arrow"></span>';
-        home.insertBefore(ph, host);
-        weatherPlaceholder = ph;
-    }
-    function releaseWeatherPlaceholder() {
-        /* 同步移除：真实卡片自带 dr-card-in 淡入动画，视觉过渡由它承接。
-           不做 opacity 淡出——占位淡出期间仍占文档流、和已插入的真实卡片
-           高度叠加，正文会被顶下去再弹回来，反而更跳。 */
-        if (!weatherPlaceholder) return;
-        const el = weatherPlaceholder;
-        weatherPlaceholder = null;
-        if (el.parentNode) el.parentNode.removeChild(el);
+    /* index.html 里写死的首屏骨架（两侧信息卡 / 移动端天气卡）：真实卡片挂载后、
+       加载失败、省流量或放弃时都要摘掉，别让扫光一直留在页面上。 */
+    function removeSkeletons() {
+        const nodes = document.querySelectorAll('.dr-skel-rail, .weather-placeholder, .mobile-welcome-placeholder, .mobile-extra-placeholder, .m-route-skel');
+        for (let i = 0; i < nodes.length; i += 1) {
+            if (nodes[i].parentNode) nodes[i].parentNode.removeChild(nodes[i]);
+        }
     }
 
     function loadCards() {
@@ -230,29 +300,47 @@
         if (ready || loading || saveData()) return;
         loadCards().then(function (api) {
             if (ready || !api || typeof api.mount !== 'function') return;
-            try { api.mount(); } catch (error) { loading = null; return; }
+            try { api.mount(); } catch (error) {
+                loading = null;
+                removeSkeletons();
+                return;
+            }
             ready = true;
-            releaseWeatherPlaceholder();
+            removeSkeletons();
             if (watch) { watch.disconnect(); watch = null; }
-        }).catch(function () { /* 旁栏信息加载失败就安静不显示，不影响正文 */ releaseWeatherPlaceholder(); });
+        }).catch(function () {
+            /* 旁栏信息加载失败就安静不显示，并把首屏骨架收掉，不影响正文 */
+            removeSkeletons();
+        });
     }
 
     function scheduleWhenIdle() {
-        if (!loadDone || ready || idle || loading || !wanted() || !homeActive() || saveData()) return;
-        const run = function () { idle = 0; if (wanted() && homeActive()) ensureCards(); };
+        if (!loadDone || ready || idle || loading || !wantedView() || saveData()) return;
+        const run = function () { idle = 0; if (wantedView()) ensureCards(); };
         idle = 'requestIdleCallback' in window
             ? window.requestIdleCallback(run, { timeout: 1800 })
             : window.setTimeout(run, 900);
     }
 
+    const onMobileMediaChange = function () { injectMobileRouteSkeletons(); scheduleWhenIdle(); };
     if (desktopMedia.addEventListener) desktopMedia.addEventListener('change', scheduleWhenIdle);
     else if (desktopMedia.addListener) desktopMedia.addListener(scheduleWhenIdle);
-    if (mobileMedia.addEventListener) mobileMedia.addEventListener('change', scheduleWhenIdle);
-    else if (mobileMedia.addListener) mobileMedia.addListener(scheduleWhenIdle);
+    if (mobileMedia.addEventListener) mobileMedia.addEventListener('change', onMobileMediaChange);
+    else if (mobileMedia.addListener) mobileMedia.addListener(onMobileMediaChange);
     if (typeof MutationObserver === 'function') {
-        watch = new MutationObserver(scheduleWhenIdle);
-        watch.observe(home, { attributes: true, attributeFilter: ['class'] });
+        watch = new MutationObserver(function () { injectMobileRouteSkeletons(); scheduleWhenIdle(); });
+        /* 子页视图切换、反馈 / 感谢视图按需注入都会落到 #app 子树里：
+           监听 class 与新增节点，等想要的视图出现后再排空闲加载 */
+        watch.observe(document.getElementById('app') || document.body, {
+            attributes: true,
+            attributeFilter: ['class'],
+            subtree: true,
+            childList: true,
+        });
     }
+
+    /* 移动端首屏就把非首页各视图的卡片骨架占好位（只注入 DOM，不发请求） */
+    injectMobileRouteSkeletons();
 
     /* 首屏 load 之前不发请求；慢图最多拖到 1.6 秒就放行 */
     if (loadDone) scheduleWhenIdle();
@@ -267,44 +355,6 @@
         gateTimer = window.setTimeout(release, 1600);
     }
 
-    /* 占位骨架的样式：内联注入，首屏同步生效。色值跟站内 home-skeleton 扫光
-       同一套（浅底淡灰 + 白光，深底低亮度白），只做移动端（≤720px）一档。
-       高度贴近真实天气摘要卡（72px 内容 + 上下内边距 + 底边距），
-       替换时正文几乎不跳。 */
-    const phStyle = document.createElement('style');
-    phStyle.setAttribute('data-weather-placeholder-style', '');
-    phStyle.textContent = ''
-        + '.weather-placeholder{display:none;position:relative;overflow:hidden;'
-        + 'align-items:center;gap:12px;min-height:72px;margin:0 0 16px;'
-        + 'padding:9px 12px;border:1px solid rgba(17,17,17,.07);'
-        + 'border-radius:16px;background:var(--color-bg);'
-        + 'box-shadow:0 1px 2px rgba(15,23,42,.03),0 10px 24px -16px rgba(15,23,42,.10);'
-        + 'animation:wpIn .34s cubic-bezier(.22,1,.36,1) backwards}'
-        + '[data-theme="dark"] .weather-placeholder{border-color:rgba(255,255,255,.08);'
-        + 'box-shadow:0 1px 2px rgba(0,0,0,.35),0 12px 28px -18px rgba(0,0,0,.55)}'
-        + '@media (max-width:720px){.weather-placeholder{display:flex}}'
-        + '.weather-placeholder .wp-icon{flex:none;width:38px;height:38px;border-radius:50%;'
-        + 'background:rgba(17,17,17,.09)}'
-        + '[data-theme="dark"] .weather-placeholder .wp-icon{background:rgba(255,255,255,.075)}'
-        + '.weather-placeholder .wp-readings{display:flex;flex-direction:column;gap:8px;flex:1 1 auto}'
-        + '.weather-placeholder .wp-line{display:block;border-radius:5px;background:rgba(17,17,17,.09)}'
-        + '[data-theme="dark"] .weather-placeholder .wp-line{background:rgba(255,255,255,.075)}'
-        + '.weather-placeholder .wp-line--big{width:64px;height:24px}'
-        + '.weather-placeholder .wp-line--small{width:46px;height:11px}'
-        + '.weather-placeholder .wp-arrow{flex:none;width:28px;height:28px;border-radius:50%;'
-        + 'background:rgba(17,17,17,.07)}'
-        + '[data-theme="dark"] .weather-placeholder .wp-arrow{background:rgba(255,255,255,.05)}'
-        + '.weather-placeholder::after{content:"";position:absolute;top:0;bottom:0;left:0;width:100%;'
-        + 'background:linear-gradient(100deg,transparent 36%,rgba(255,255,255,.95) 50%,transparent 64%);'
-        + 'transform:translate3d(-100%,0,0);animation:wpSweep 2.1s cubic-bezier(.45,.05,.55,.95) infinite;'
-        + 'pointer-events:none;will-change:transform}'
-        + '[data-theme="dark"] .weather-placeholder::after{'
-        + 'background:linear-gradient(100deg,transparent 36%,rgba(255,255,255,.09) 50%,transparent 64%)}'
-        + '@keyframes wpSweep{0%{transform:translate3d(-100%,0,0)}60%,100%{transform:translate3d(100%,0,0)}}'
-        + '@keyframes wpIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}'
-        + '@media (prefers-reduced-motion:reduce){.weather-placeholder::after{animation:none}.weather-placeholder{animation:none}}';
-    document.head.appendChild(phStyle);
-
-    /* 脚本执行到这里 DOM 已就绪：移动端首页先占位，真实卡片挂载后再淡出替换 */
-    if (mobileMedia.matches && homeActive()) ensureWeatherPlaceholder();
+    /* 省流量模式：整块跳过，静态骨架也别一直扫下去 */
+    if (saveData()) removeSkeletons();
 })();

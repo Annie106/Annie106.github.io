@@ -5128,6 +5128,11 @@
                 '#view-home .tl-month-head',
                 '#view-home .tl-post',
                 '#view-home .tag-cloud .tag-pill',
+                /* —— 移动端精简卡片（首页底部四张 + 非首页照搬卡片）——
+                   desktop-cards.js 懒加载插入，插完会派发 annie:scroll-reveal-refresh
+                   让下面 refreshScrollReveal 再登记一次；桌面端 .m-card 不渲染，不命中。 */
+                '#view-home .m-extra-bottom > .m-card',
+                '.m-route-cards > .m-card',
                 // —— 文章列表（导航「文章」） ——
                 '#view-blog .section-header',
                 '#view-blog .post-card',
@@ -5385,6 +5390,13 @@
                     observer.observe(el);
                 }
             }
+
+            /* 移动端精简卡片是 desktop-cards.js 异步插入 / 替换骨架的：
+               插入后派发 annie:scroll-reveal-refresh，这里按 root（不传则整页）补登记。 */
+            document.addEventListener('annie:scroll-reveal-refresh', function (event) {
+                const root = event && event.detail && event.detail.root;
+                refreshScrollReveal(root && typeof root.querySelectorAll === 'function' ? root : document);
+            });
 
             /* 展开折叠块之前，把里面「待出现」的行退回未登记态：
                展开动画期间内容必须是完全可见的，不能滑出一片透明行。
