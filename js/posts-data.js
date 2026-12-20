@@ -81,8 +81,12 @@ window.BLOG_POSTS = [{
 **规则一：不竞速，按顺序请求，优先 IPv6。**
 
 \`\`\`js
-// ip.netart.cn 双栈（有 IPv6 时浏览器走 v6）；ipv4.netart.cn 只有 A 记录
-var GEOCN_URLS = ['https://ip.netart.cn/', 'https://ipv4.netart.cn/'];
+// ip.netart.cn 双栈：有 IPv6 时浏览器走 v6
+// ipv4.netart.cn 只有 A 记录
+var GEOCN_URLS = [
+    'https://ip.netart.cn/',
+    'https://ipv4.netart.cn/'
+];
 \`\`\`
 
 前一个入口失败才试下一个；不再因为结果是 IPv6 就拒绝，v4 和 v6 都正常采信。有 IPv6 的网络下每次固定拿 IPv6 的结果，首次加载和手动重测一致；没有 IPv6 或第一个入口挂了，自动退到 IPv4。

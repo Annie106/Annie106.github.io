@@ -4827,6 +4827,35 @@
             border-radius: 4px;
             font-size: 0.9em;
             font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
+            overflow-wrap: anywhere;
+        }
+        /* 代码块：之前只有行内 code 有样式，pre 保持浏览器默认的 nowrap，
+           长行会把整个文章页撑宽（手机上表现为整页左右被裁、能横向拖）。
+           这里给 pre 自己的横向滚动，绝不把页面宽度撑破。 */
+        .article-content pre {
+            max-width: 100%;
+            margin: 1.4em 0;
+            padding: 14px 16px;
+            border: 1px solid var(--color-border-light);
+            border-radius: calc(var(--radius-card) - 2px);
+            background: var(--color-surface);
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            font-size: 0.84rem;
+            line-height: 1.7;
+            tab-size: 2;
+        }
+        .article-content pre code {
+            display: block;
+            width: max-content;
+            min-width: 100%;
+            padding: 0;
+            border-radius: 0;
+            background: transparent;
+            font-size: inherit;
+            line-height: inherit;
+            white-space: pre;
+            overflow-wrap: normal;
         }
         /* 正文图片：之前文章都是纯文字或内嵌页，没有图片样式，
            直接塞 <img> 会按原图尺寸撑破 860px 的正文列。
