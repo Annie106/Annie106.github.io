@@ -12,8 +12,10 @@
    - 天气：每次打开/回到页面都请求一次最新数据（Open-Meteo 无密钥、无跨域问题），
      localStorage 里的上次结果只用于先画出旧值、断网兜底，绝不拦截网络请求；
      页面开着时每 10 分钟自动再刷新一次，手动刷新按钮随时可用。
-   - 位置：每次打开都重新请求定位。主链 GeoCN（`ipv4.netart.cn` → `ip.netart.cn`，与本地
-      GeoCN.mmdb 同库，含区县，显示到区县）；坐标：同地点沿用上次
+   - 位置：每次打开都重新请求定位。主链 GeoCN（`ip.netart.cn` → `ipv4.netart.cn`，与本地
+     GeoCN.mmdb 同库，含区县，显示到区县；按顺序优先双栈入口拿 IPv6 出口结果，没有 IPv6
+     才退 IPv4；两个入口不能并行竞速，否则 v4 / v6 各赢一次结果会来回变；有 GPS 精确定位
+     记录时先对比两族：任一与 GPS 一致就信 GPS 记录，都不一致才 v6 优先、v4 兜底）；坐标：同地点沿用上次
       坐标（含 GPS），首次 / 换城市才用 Photon 查区县中心 → 市中心（全程只查 OSM，不借用
       别的 IP 库坐标）。GeoCN 全挂：有上次位置就保留；无则请求浏览器精确定位（拒绝 / 超时 /
       不可用才显示「点此选择位置」+ 重试，绝不回退到固定城市）。结果存 annie-weather-auto-v6；
@@ -45,9 +47,16 @@
     var PLACE_STORE_KEY = 'annie-weather-place-v1';
     var PLACE_SAVED_TTL = 10 * 60 * 1000;
     var AUTO_STORE_KEY = 'annie-weather-auto-v6';
-    /* GeoCN 唯一 IP 定位来源（ipv4 入口优先，两个入口同一离线库，与本地 GeoCN.mmdb 同源）。
-       不再接入 ip.sb / ipinfo / DB-IP 等备用库：它们对同一出口会给出不同城市。 */
-    var GEOCN_URLS = ['https://ipv4.netart.cn/', 'https://ip.netart.cn/'];
+    /* 上次浏览器精确定位（GPS）记录：长期保留，只在精确定位成功时覆盖；
+       网络定位拿它当真值参考（v6 / v4 谁和它一致就信 GPS 记录）。 */
+    var GPS_STORE_KEY = 'annie-weather-gps-v1';
+    /* GeoCN 唯一 IP 定位来源（两个入口同一离线库，与本地 GeoCN.mmdb 同源）。
+       不再接入 ip.sb / ipinfo / DB-IP 等备用库：它们对同一出口会给出不同城市。
+       ip.netart.cn 是双栈入口（有 AAAA，IPv6 网络下浏览器优先走 v6，拿到 IPv6 出口结果）；
+       没有 IPv6 / 该入口失败才退 ipv4.netart.cn（只有 A 记录，必为 IPv4 出口）。
+       按顺序请求，不能并行竞速：v4 与 v6 在 GeoCN 里可能落到不同区县，竞速会让
+       首次加载和手动重测结果随机在两者之间跳。 */
+    var GEOCN_URLS = ['https://ip.netart.cn/', 'https://ipv4.netart.cn/'];
     var PHOTON_URL = 'https://photon.komoot.io/api/';
     var REVERSE_GEO_URL = 'https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=zh-Hans';
     var GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -409,9 +418,65 @@
         return !!(a && b && String(a.name || '') === String(b.name || ''));
     }
 
+    function writeGpsRecord(place) {
+        if (!place || !validCoords(place.latitude, place.longitude)) return;
+        try {
+            localStorage.setItem(GPS_STORE_KEY, JSON.stringify({
+                ts: Date.now(),
+                place: {
+                    name: String(place.name || '').slice(0, 30),
+                    latitude: place.latitude,
+                    longitude: place.longitude,
+                    key: String(place.key || ('gps:' + place.latitude.toFixed(3) + ',' + place.longitude.toFixed(3))),
+                    source: 'gps',
+                },
+            }));
+        } catch (error) {}
+    }
+
+    function readGpsRecord() {
+        try {
+            var raw = JSON.parse(localStorage.getItem(GPS_STORE_KEY) || 'null');
+            var place = raw ? normalizePlace(raw.place, 'gps') : null;
+            if (place) {
+                place.source = 'gps';
+                return place;
+            }
+        } catch (error) {}
+        /* 兼容旧数据：auto 缓存里的 GPS 结果 / place-v1 里保存的 gps 位置 */
+        var auto = readAutoCache();
+        if (auto && auto.place && auto.place.source === 'gps') {
+            writeGpsRecord(auto.place);
+            return auto.place;
+        }
+        var stored = readPlacePrefs();
+        if (stored.mode === 'gps' && stored.saved) {
+            writeGpsRecord(stored.saved);
+            return stored.saved;
+        }
+        return null;
+    }
+
+    /* 「辽宁 · 营口 · 盖州」与「辽宁 · 营口」这类前缀一致（省 / 市 / 区县逐级）算同一地点 */
+    function gpsNameMatches(placeName, gpsName) {
+        var a = String(placeName || '').split(' · ').map(function (s) { return s.trim(); }).filter(Boolean);
+        var b = String(gpsName || '').split(' · ').map(function (s) { return s.trim(); }).filter(Boolean);
+        if (!a.length || !b.length) return false;
+        var longer = a.length >= b.length ? a : b;
+        var shorter = a.length >= b.length ? b : a;
+        for (var i = 0; i < shorter.length; i++) {
+            if (longer[i] !== shorter[i]) return false;
+        }
+        return true;
+    }
+
     /* ==================== 自动定位来源链 ====================
-       只走 GeoCN（ipv4.netart.cn → ip.netart.cn，同一个离线库、与本地 GeoCN.mmdb 同源，
+       只走 GeoCN（ip.netart.cn → ipv4.netart.cn，同一个离线库、与本地 GeoCN.mmdb 同源，
        返回访客 IP + 省 / 市 / 区县全称，CORS *、无需 key）。GeoCN 有区县就显示到区县。
+       入口按顺序试：优先双栈入口走 IPv6 出口（v6 地址前缀按区县分配，通常比省池 NAT 的
+       v4 更贴近实际位置），没有 IPv6 或失败才退 IPv4 入口；不并行竞速，避免两族结果来回跳。
+       有 GPS 精确定位记录（annie-weather-gps-v1）时改为同时对比两族：任一与 GPS 记录
+       同名 / 同省市就信 GPS 记录（坐标用 GPS 的）；都不一致才按 v6 优先、没有 v6 再退 v4。
        坐标：GeoCN 只给行政区名，不含经纬度 —— 同名地点沿用上次坐标（含 GPS），
        首次 / 换城市用 Photon 查区县中心 → 市中心（全程只查 OSM，不借用别的 IP 库坐标）。
        GeoCN 或 Photon 失败即定位失败：上层有上次位置就保留，没有才请求浏览器精确定位。 */
@@ -530,71 +595,107 @@
         return geocodeByPhoton(queries);
     }
 
-    /* GeoCN 两个同库入口并行请求：任一成功即返回，避免单个入口抖动拖垮整次定位 */
+    /* GeoCN 两个入口：ip.netart.cn 是双栈（有 IPv6 时浏览器走 v6，拿到 IPv6 出口结果），
+       ipv4.netart.cn 只有 A 记录（必为 IPv4 出口）。没有 GPS 记录时按顺序请求：
+       先 v6 入口，失败 / 无 IPv6 才退 v4 入口；不能并行竞速，否则 v4 / v6 谁先回谁赢，
+       首次加载和手动重测结果会在两套区县之间随机跳。 */
+    function fetchGeoCNUrl(url) {
+        return fetchJson(url, 5000).then(function (data) {
+            if (!data || !data.ip) throw new Error('GeoCN 无结果');
+            return data;
+        });
+    }
+
     function fetchGeoCNRaw() {
-        return new Promise(function (resolve, reject) {
-            var pending = GEOCN_URLS.length;
-            var settled = false;
-            var lastError = null;
-            GEOCN_URLS.forEach(function (url) {
-                fetchJson(url, 6000).then(function (data) {
-                    if (!data || !data.ip) throw new Error('GeoCN 无结果');
-                    if (settled) return;
-                    settled = true;
-                    resolve(data);
-                }).catch(function (error) {
-                    lastError = error;
-                    pending -= 1;
-                    if (!settled && pending === 0) {
-                        settled = true;
-                        reject(lastError || new Error('GeoCN 不可用'));
-                    }
-                });
+        var index = 0;
+        var lastError = null;
+        function next() {
+            if (index >= GEOCN_URLS.length) {
+                return Promise.reject(lastError || new Error('GeoCN 不可用'));
+            }
+            var url = GEOCN_URLS[index++];
+            return fetchGeoCNUrl(url).catch(function (error) {
+                lastError = error;
+                return next();
             });
+        }
+        return next();
+    }
+
+    function geocnInfo(data) {
+        var cc = data.country && data.country.code ? String(data.country.code).toUpperCase() : '';
+        if (cc && cc !== 'CN') throw new Error('GeoCN 仅覆盖中国大陆');
+        var div = data.geo_cn && data.geo_cn.division ? data.geo_cn.division : null;
+        var full = div && Array.isArray(div.full) ? div.full : [];
+        var short = div && Array.isArray(div.short) ? div.short : [];
+        var parts = {
+            province: String(full[0] || short[0] || data.subdivision || '').trim(),
+            city: String(full[1] || short[1] || data.city || '').trim(),
+            district: String(full[2] || short[2] || data.area || '').trim(),
+        };
+        var name = joinCnPlace(parts.province, parts.city, parts.district);
+        if (!name) throw new Error('GeoCN 无行政区');
+        return { name: name, ip: String(data.ip || ''), parts: parts };
+    }
+
+    function probeGeoCN(url) {
+        return fetchGeoCNUrl(url).then(geocnInfo).catch(function () { return null; });
+    }
+
+    function placeFromGeocnInfo(info, lastPlace) {
+        var name = info.name;
+        /* 同名沿用上次坐标（含 GPS）。GeoCN 偶尔只少报区县：新名称与上次同省市、
+           且只是更粗一级时也沿用上次更细的位置，避免无谓重查坐标甚至定位失败。 */
+        var canReuseLast = lastPlace && validCoords(lastPlace.latitude, lastPlace.longitude)
+            && sameAutoPlace(lastPlace, { name: name });
+        if (!canReuseLast && lastPlace && validCoords(lastPlace.latitude, lastPlace.longitude)) {
+            var lastParts = String(lastPlace.name || '').split(' · ');
+            var nextParts = String(name).split(' · ');
+            if (nextParts.length >= 2 && nextParts.length < lastParts.length) {
+                canReuseLast = nextParts.every(function (part, index) { return lastParts[index] === part; });
+            }
+        }
+        if (canReuseLast) return Promise.resolve({ place: lastPlace, ip: info.ip, provider: 'geocn' });
+        return geocodeGeoParts(info.parts).then(function (coords) {
+            return {
+                place: resultFromCoords(name, coords.latitude, coords.longitude),
+                ip: info.ip,
+                provider: 'geocn',
+            };
         });
     }
 
     function fetchGeoCNPlace(lastPlace) {
         return fetchGeoCNRaw().then(function (data) {
-            var cc = data.country && data.country.code ? String(data.country.code).toUpperCase() : '';
-            if (cc && cc !== 'CN') throw new Error('GeoCN 仅覆盖中国大陆');
-            var div = data.geo_cn && data.geo_cn.division ? data.geo_cn.division : null;
-            var full = div && Array.isArray(div.full) ? div.full : [];
-            var short = div && Array.isArray(div.short) ? div.short : [];
-            var parts = {
-                province: String(full[0] || short[0] || data.subdivision || '').trim(),
-                city: String(full[1] || short[1] || data.city || '').trim(),
-                district: String(full[2] || short[2] || data.area || '').trim(),
-            };
-            var name = joinCnPlace(parts.province, parts.city, parts.district);
-            if (!name) throw new Error('GeoCN 无行政区');
-            var ip = String(data.ip || '');
-            /* 同名沿用上次坐标（含 GPS）。GeoCN 偶尔只少报区县：新名称与上次同省市、
-               且只是更粗一级时也沿用上次更细的位置，避免无谓重查坐标甚至定位失败。 */
-            var canReuseLast = lastPlace && validCoords(lastPlace.latitude, lastPlace.longitude)
-                && sameAutoPlace(lastPlace, { name: name });
-            if (!canReuseLast && lastPlace && validCoords(lastPlace.latitude, lastPlace.longitude)) {
-                var lastParts = String(lastPlace.name || '').split(' · ');
-                var nextParts = String(name).split(' · ');
-                if (nextParts.length >= 2 && nextParts.length < lastParts.length) {
-                    canReuseLast = nextParts.every(function (part, index) { return lastParts[index] === part; });
-                }
-            }
-            if (canReuseLast) return { place: lastPlace, ip: ip, provider: 'geocn' };
-            return geocodeGeoParts(parts).then(function (coords) {
-                return {
-                    place: resultFromCoords(name, coords.latitude, coords.longitude),
-                    ip: ip,
-                    provider: 'geocn',
-                };
-            });
+            return placeFromGeocnInfo(geocnInfo(data), lastPlace);
         });
     }
 
     /* 只信 GeoCN；失败直接抛错，由上层决定保留上次位置或请求精确定位。
-       绝不退到 ip.sb / ipinfo / DB-IP：同一出口它们会给出不同城市。 */
+       绝不退到 ip.sb / ipinfo / DB-IP：同一出口它们会给出不同城市。
+       有 GPS 历史记录时，同时取 v6（ip.netart.cn）与 v4（ipv4.netart.cn）两份候选：
+       任一与 GPS 记录一致（同名或同省同市）就信 GPS 记录（坐标最准）；
+       都不一致才按 v6 优先，没有 v6 或 v6 失败再退 v4。 */
     function detectIpPlace(lastPlace) {
-        return fetchGeoCNPlace(lastPlace);
+        var gps = readGpsRecord();
+        if (!gps) return fetchGeoCNPlace(lastPlace);
+        return Promise.all([
+            probeGeoCN(GEOCN_URLS[0]),
+            probeGeoCN(GEOCN_URLS[1]),
+        ]).then(function (list) {
+            var first = list[0];
+            var second = list[1];
+            var v6 = first && String(first.ip).indexOf(':') >= 0 ? first : null;
+            /* ip.netart.cn 在无 IPv6 的网络下返回的就是 IPv4，可当作 v4 候选的兜底 */
+            var v4 = second || (first && !v6 ? first : null);
+            if (!v6 && !v4) throw new Error('GeoCN 不可用');
+            var v6Match = !!(v6 && gpsNameMatches(v6.name, gps.name));
+            var v4Match = !!(v4 && gpsNameMatches(v4.name, gps.name));
+            if (v6Match || v4Match) {
+                return { place: gps, ip: (v6Match ? v6.ip : v4.ip), provider: 'geocn' };
+            }
+            return placeFromGeocnInfo(v6 || v4, lastPlace);
+        });
     }
 
     function reversePlaceInfo(lat, lon) {
@@ -1464,8 +1565,9 @@
         function applyDetected(result) {
             if (!mounted || seq !== autoSeq) return;
             var place = result.place;
-            /* 同名（精确到区县）沿用上次对象，保留 GPS 精确坐标与已有天气缓存 */
-            if (hasLast && sameAutoPlace(lastAuto.place, place)) place = lastAuto.place;
+            /* 同名（精确到区县）沿用上次对象，保留 GPS 精确坐标与已有天气缓存；
+               但检测结果本身是 GPS 记录时不再替换，GPS 坐标优先 */
+            if (hasLast && place.source !== 'gps' && sameAutoPlace(lastAuto.place, place)) place = lastAuto.place;
             writeAutoCache(place, result.ip);
             writePlacePrefs({ mode: 'auto', saved: null, lastAuto: place });
             /* 位置没变：之前的天气刷新已经用这个地点在跑，别再取消重来 */
@@ -1545,6 +1647,7 @@
                     key: 'gps:' + lat.toFixed(3) + ',' + lon.toFixed(3),
                     source: 'gps',
                 };
+                writeGpsRecord(place);
                 writeAutoCache(place, '');
                 writePlacePrefs({ mode: 'auto', saved: null, lastAuto: place });
                 applyPlace(place);
@@ -1593,6 +1696,7 @@
                     key: 'gps:' + lat.toFixed(3) + ',' + lon.toFixed(3),
                     source: 'gps',
                 };
+                writeGpsRecord(place);
                 writePlacePrefs({ mode: 'gps', saved: place, lastAuto: prefs.lastAuto });
                 applyPlace(place);
             });

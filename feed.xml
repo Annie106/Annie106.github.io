@@ -7,9 +7,19 @@
     <link>https://annie106.github.io/</link>
     <description>思考 · 记录 · 创造 —— 记录阅读、成长和日常灵感。</description>
     <language>zh-cn</language>
-    <lastBuildDate>Sat, 28 Nov 2026 00:00:00 +0800</lastBuildDate>
+    <lastBuildDate>Sun, 20 Dec 2026 00:00:00 +0800</lastBuildDate>
     <generator>tools/build-feed.js</generator>
     <atom:link href="https://annie106.github.io/feed.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>让天气卡片「无感」知道你在哪，到底有多难</title>
+      <link>https://annie106.github.io/posts/20/</link>
+      <guid isPermaLink="true">https://annie106.github.io/?article=20</guid>
+      <pubDate>Sun, 20 Dec 2026 00:00:00 +0800</pubDate>
+      <description>从一次「首次加载城市不准、重新定位又好了」的怪事说起：IPv4 与 IPv6 的分岔、GPS 权限的取舍，以及这轮信息卡改版里踩过的坑和还没解决的问题。</description>
+      <category>网站</category>
+      <category>教程</category>
+      <media:thumbnail url="https://annie106.github.io/share_cover.jpg"/>
+    </item>
     <item>
       <title>Win10解决PS授权限制“This unlicensed Adobe app has been disabled”</title>
       <link>https://annie106.github.io/posts/19/</link>
