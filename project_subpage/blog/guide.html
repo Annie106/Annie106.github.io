@@ -2301,7 +2301,7 @@ rm -rf "$TMP"</code></pre>
                             </tr>
                             <tr>
                                 <td>首页右栏</td>
-                                <td>最近更新 → 精选置顶 → 今日一句 → 小站一览 → 站点年轮 → 标签 → 快捷入口</td>
+                                <td>日历与时间 → 最近更新 → 精选置顶 → 今日一句 → 小站一览 → 站点年轮 → 标签 → 快捷入口</td>
                             </tr>
                         </tbody>
                     </table>
@@ -2330,7 +2330,9 @@ rm -rf "$TMP"</code></pre>
                         </tbody>
                     </table>
                 </div>
-                <p>卡片上的按钮和链接都是真的：找文章会打开全站搜索，归档速览里的年份会跳到归档页对应年份，折腾速览会跳到对应小记，歌单速览的按钮打开播放页，快捷入口直接切站内页面，随机一篇可以「换一篇」。在卡片上点<strong>右键</strong>会弹出专属菜单：随机一篇可换一篇 / 复制链接，今日一句可换一句，最近足迹可清空最近在读，本站其它卡片也能复制链接或回到首页。</p>
+                <p>卡片上的按钮和链接都是真的：找文章会打开全站搜索，归档速览里的年份会跳到归档页对应年份，折腾速览会跳到对应小记，歌单速览的按钮打开播放页，快捷入口直接切站内页面，随机一篇可以「换一篇」。首页右栏顶部的<b>日历与时间卡</b>用浏览器本地时间按秒刷新（大号显示时:分，右侧小字秒），下面是「几月几日 · 周几」；下方是一列可上下滚动的连续月份日历，范围限制为今天前后各 10 年（各 120 个月，共 241 个月），最早 / 最晚月份的箭头会禁用，滚到上下边界就停住，不会露出空白也不会继续越界。鼠标滚轮每滚一格约移动两行日期（约 72px），滚动用 rAF 平滑缓动并带轻微惯性；今天滚出可视区域时在时间右侧出现纯文字「回到今日」按钮（透明无背景），点一下平滑滚回并把今天居中显示，今天重新完整露出时按钮自动隐藏。头部箭头可翻到上 / 下个月，点中间的 <code>2026.12</code> 打开年月面板，年份只能选范围内（今天−10 年 到 今天+10 年）、1–12 月里超出范围的月份会禁用，另有「回到今日」。日历按月份分块连续排列（周一开头），每格显示公历日 + 农历日 / 农历月首，节气（立春、清明、冬至、大雪等 24 个）与常见节日（春节、除夕、元宵、端午、七夕、中秋、国庆、圣诞等）会替换成节日名并加粗；相邻月的日期淡显、点一下会平滑滚到那个月并选中；点任意日期留下浅灰底 + 灰框的选中态，今天用深灰底白字标出（深色模式下今天 / 选中的明暗对调，保证对比）。卡片背景、描边和阴影沿用站内默认主题，灰黑主题只作用在字体（黑 / 灰层次）和日期选中状态上，左侧「日历」图标保持全站强调色不变。年月面板弹出 / 收起带缩放淡入淡出过渡（系统减少动态效果时直接显隐）。在卡片上点<strong>右键</strong>会弹出专属菜单：日历与时间卡可复制当前时间，随机一篇可换一篇 / 复制链接，今日一句可换一句，最近足迹可清空最近在读，本站其它卡片也能复制链接或回到首页。</p>
+                <p>切视图时卡片只换显示哪一组，不会重播入场动画：每张卡首次播完 <code>dr-card-in</code> 后由 <code>desktop-cards.js</code> 打上 <code>data-dr-entered</code>，之后被 <code>display:none</code> 隐藏再显示时不再动画（手机天气 / 欢迎卡同理）。两侧栏各自按视图记住滚动位置，离开时记下、回来时恢复；日历卡只有在隐藏期间尺寸变化或还没量过几何时才重测并重建月份块，几何没变就只恢复 <code>scrollTop</code>，不会每次回首页整块重画。</p>
+                <p>卡片里的功能性按钮统一带过渡与按压反馈：日历翻月 / 年月面板 / 日期 / 回到今日、天气位置面板的定位与刷新 / 关闭 / 搜索 / 重试、随机一篇「换一篇」、标签胶囊、快捷入口、路由卡片按钮与行项目、标题链接都会平滑过渡颜色、描边或位移；按下去时轻微缩小或抬底（触屏没有 hover 也有 <code>:active</code> 反馈）。样式集中在 <code>css/desktop-cards.css</code> 末尾「卡片功能性按钮：过渡与按压反馈」段，系统开启减少动态效果时统一直切。</p>
                 <div class="guide-tip">
                     <div class="guide-tip-title">
                         <i class="ri-music-2-line"></i>
@@ -2356,7 +2358,7 @@ rm -rf "$TMP"</code></pre>
                     <i class="ri-sun-line"></i>
                     10.4 天气与定位
                 </h3>
-                <p>天气卡显示当前天气图标、温度、天气现象，点一下可以展开体感温度、湿度、风等详情；卡片上的地点按钮会打开位置面板，有三种换地方的用法：</p>
+                <p>天气卡显示当前天气图标、温度、天气现象，点一下可以展开体感温度、湿度、风等详情；天气图标的颜色会跟着天气现象与昼夜变化：晴（白天）、少云（白天）、晴夜 / 多云夜、阴、雾、雨、雪、雷阵雨，深浅色模式各有一套配色；卡片底色、描边和阴影保持原样，骨架加载、失败和重新定位时图标回到默认强调色。打开位置面板有三种换地方的用法：</p>
                 <ul>
                     <li><strong>网络自动定位</strong>：按访客的出口 IP 判断所在省市，每次打开页面都会重新测一次，适合大多数访客。</li>
                     <li><strong>精确定位</strong>：调用浏览器 GPS / 系统定位，第一次会弹权限询问；拒绝或不可用时会给出提示，可点「点此选择位置」手动选。</li>
@@ -2387,6 +2389,10 @@ rm -rf "$TMP"</code></pre>
                             </tr>
                         </thead>
                         <tbody>
+                            <tr>
+                                <td>日历与时间</td>
+                                <td>取浏览器本地时间，不联网；按秒刷新，跨天 / 跨月自动更新范围并高亮今天；连续月份列表只渲染视口附近几个月（虚拟化），范围固定为今天前后各 120 个月，滚到边界钳制在 0 / maxScroll；滚轮两行 + 惯性、今天不可见时显示「回到今日」、翻月 / 年月面板跳转（范围外月份禁用）；农历基于 1900–2100 年表（内嵌 <code>LUNAR_INFO</code>），24 节气用内嵌 <code>SOLAR_TERM_DATA</code>，节日在 <code>LUNAR_FESTIVALS</code> / <code>SOLAR_FESTIVALS</code> 里增删；右键「复制当前时间」含秒。改结构搜 <code>calendarCardHtml()</code> / <code>calendarInitScroll()</code> / <code>calendarRenderWindow()</code>，样式搜 <code>css/desktop-cards.css</code> 里的 <code>.dr-cal-</code>。</td>
+                            </tr>
                             <tr>
                                 <td>随机一篇</td>
                                 <td>从公开文章里随机抽一篇（排除 <code>isPublic: false</code> 和独立外链页）；改文章即可，换一篇是随机的。</td>
@@ -2456,7 +2462,7 @@ rm -rf "$TMP"</code></pre>
                 </ul>
                 <p><strong>骨架屏</strong>就是真实卡片挂载前先占位的灰块加 2.1 秒扫光：</p>
                 <ul>
-                    <li><strong>首页</strong>：手机天气摘要、欢迎卡、标签云后的四张卡骨架，以及桌面两侧栏的天气 / 欢迎 / 随机 / 足迹 / 最近更新 / 精选置顶 / 今日一句 / 小站一览 / 站点年轮 / 标签 / 快捷入口骨架，都直接写在 <code>index.html</code> 里；页面第一帧就出现，和文章骨架同一套扫光。窗口不够宽或不满足条件时 CSS 不显示。</li>
+                    <li><strong>首页</strong>：手机天气摘要、欢迎卡、标签云后的四张卡骨架，以及桌面两侧栏的天气 / 欢迎 / 随机 / 足迹 / 日历与时间 / 最近更新 / 精选置顶 / 今日一句 / 小站一览 / 站点年轮 / 标签 / 快捷入口骨架，都直接写在 <code>index.html</code> 里；页面第一帧就出现，和文章骨架同一套扫光。窗口不够宽或不满足条件时 CSS 不显示。</li>
                     <li><strong>直接打开其它页面</strong>（例如 <code>?view=archive</code>）：门卫在页面解析时就按该页面的卡片顺序和数量注入对应骨架（<code>.m-route-skel</code>），位置、间距和真实卡片一样；该页面的首页骨架会被提前压掉，不会闪一下。反馈 / 感谢这类按需注入的页面，出现时门卫也会自动补骨架。</li>
                     <li><strong>替换</strong>：真实卡片挂载后，同一帧把骨架摘掉；数据加载失败或省流量时骨架也会被摘掉，不会一直闪。</li>
                 </ul>
@@ -2500,6 +2506,8 @@ rm -rf "$TMP"</code></pre>
                             <tr><td>今日一句文案</td><td><code>js/desktop-cards.js</code> 顶部的 <code>QUOTES</code> 数组（约 36 条，字段 <code>text</code> / <code>note</code> / <code>source</code> / <code>keys</code>）</td></tr>
                             <tr><td>快捷入口有哪些</td><td><code>js/desktop-cards.js</code> 的 <code>linksCardHtml()</code> 里的 <code>items</code> 数组</td></tr>
                             <tr><td>天气刷新频率、接口地址</td><td><code>js/desktop-cards.js</code> 顶部的 <code>WEATHER_REFRESH</code>、<code>WEATHER_ENDPOINT</code>、<code>GEOCN_URLS</code> 等常量</td></tr>
+                            <tr><td>天气图标配色</td><td><code>js/desktop-cards.js</code> 的 <code>weatherTone()</code>（给卡片写 <code>data-weather</code>），颜色在 <code>css/desktop-cards.css</code> 搜 <code>[data-weather</code>，浅色在上、<code>[data-theme="dark"]</code> 覆盖在下</td></tr>
+                            <tr><td>日历与时间卡</td><td><code>js/desktop-cards.js</code> 的 <code>calendarCardHtml()</code> / <code>calendarInitScroll()</code> / <code>calendarRenderWindow()</code> / <code>calendarScrollFrame()</code> / <code>onCalendarWheel()</code> / <code>calendarUpdateReturnButton()</code>（按秒刷新、虚拟滚动列表、滚轮两行惯性、回到今日显隐、翻月 / 跳年月 / 选日期 / 弹层动画 <code>openCalendarPicker</code> · <code>closeCalendarPicker</code>）及 <code>LUNAR_INFO</code> / <code>SOLAR_TERM_DATA</code> / 节日表；样式搜 <code>css/desktop-cards.css</code> 的 <code>.dr-cal-</code>，骨架搜 <code>dr-skel-calendar</code>（<code>index.html</code> + <code>css/style.css</code>）</td></tr>
                             <tr><td>手动位置保留多久</td><td><code>js/desktop-cards.js</code> 顶部的 <code>PLACE_SAVED_TTL</code>（默认 10 分钟）</td></tr>
                             <tr><td>最近足迹记几条 / 显示几条</td><td><code>rememberRead()</code>、<code>readRecentListen()</code> 等函数里的 <code>slice(0, 3)</code>（记录）和列表函数里的 <code>slice(0, 2)</code>（显示）</td></tr>
                             <tr><td>桌面 / 手机断点</td><td><code>js/page-scroll-guard.js</code> 的 <code>desktopMedia</code>、<code>mobileMedia</code>，以及 <code>css/desktop-cards.css</code>、<code>css/style.css</code> 里同值的 <code>@media</code>（两处要一起改）</td></tr>

@@ -182,6 +182,41 @@
     var weatherAbort = null;
     var weatherRefreshTimer = 0;
     var clockTimer = 0;
+    var calendarCardEl = null;
+    var calendarViewportEl = null;
+    var calendarTrackEl = null;
+    var calendarReturnBtn = null;
+    var calendarTimer = 0;
+    var calendarClockSig = '';
+    var calendarTodayKey = '';
+    var calendarTodayMonthKey = '';
+    var calendarAnchorMonthKey = '';
+    var calendarRangeStartYear = 0;
+    var calendarRangeStartMonth = 0;
+    var calendarTotalMonths = 0;
+    var calendarTodayIndex = 0;
+    var calendarViewYear = 0;
+    var calendarViewMonth = 0;
+    var calendarSelectedKey = '';
+    var calendarPickerOpen = false;
+    var calendarPickerCloseTimer = 0;
+    var calendarPickerYear = 0;
+    var calendarPickerMonth = 0;
+    var calendarMonthH = 254;
+    var calendarGeometryMeasured = false;
+    var calendarTitleH = 22;
+    var calendarWeekH = 16;
+    var calendarDayH = 36;
+    var calendarViewH = 232;
+    var calendarScrollPos = 0;
+    var calendarScrollTarget = 0;
+    var calendarLastWrittenScroll = -1;
+    var calendarAnimRaf = 0;
+    var calendarAnimLast = 0;
+    var calendarRenderedStart = -1;
+    var calendarRenderedEnd = -1;
+    var calendarRenderedTodayCell = null;
+    var calendarDayInfoCache = {};
     var viewportRaf = 0;
     var railHintRaf = 0;
     var autoSeq = 0;
@@ -836,6 +871,27 @@
         return { label: known[0], kind: known[1], isDay: !!isDay };
     }
 
+    /* 图标配色主题：晴昼 / 晴夜 / 少云 / 阴 / 雾 / 雨 / 雪 / 雷，CSS 用 [data-weather] 取色 */
+    function weatherTone(meta) {
+        if (!meta) return '';
+        if (meta.kind === 'clear') return meta.isDay ? 'sunny' : 'night';
+        if (meta.kind === 'partly') return meta.isDay ? 'partly' : 'night';
+        if (meta.kind === 'cloudy' || meta.kind === 'fog'
+            || meta.kind === 'rain' || meta.kind === 'snow' || meta.kind === 'thunder') {
+            return meta.kind;
+        }
+        return 'cloudy';
+    }
+
+    function setWeatherTone(tone) {
+        if (!weatherCard) return;
+        if (tone) {
+            if (weatherCard.getAttribute('data-weather') !== tone) weatherCard.setAttribute('data-weather', tone);
+        } else if (weatherCard.hasAttribute('data-weather')) {
+            weatherCard.removeAttribute('data-weather');
+        }
+    }
+
     function weatherSvg(inner) {
         return '<svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"'
             + ' aria-hidden="true" focusable="false">' + inner + '</svg>';
@@ -1134,6 +1190,7 @@
 
     function renderWeather(data, ts) {
         if (!weatherBody) return;
+        setWeatherTone(weatherTone(weatherMeta(data.code, data.isDay)));
         weatherBody.innerHTML = successWeatherHtml(data, ts || weatherFetchedAt || Date.now());
         if (weatherCard) weatherCard.classList.remove('is-stale');
     }
@@ -1169,6 +1226,7 @@
         weatherCard.setAttribute('aria-busy', 'true');
         if (weatherRefreshBtn) weatherRefreshBtn.setAttribute('aria-label', '正在刷新天气');
         if (!weatherData) {
+            setWeatherTone('');
             weatherBody.innerHTML = loadingWeatherHtml();
             setWeatherStatus('正在获取天气…');
         } else {
@@ -1213,6 +1271,7 @@
                 setWeatherStatus('天气刷新失败，继续显示上次的数据');
                 scheduleWeatherRefresh(WEATHER_RETRY);
             } else {
+                setWeatherTone('');
                 weatherBody.innerHTML = errorWeatherHtml();
                 setWeatherStatus('天气暂时没取到');
             }
@@ -1500,6 +1559,7 @@
         } else {
             weatherData = null;
             weatherFetchedAt = 0;
+            setWeatherTone('');
             if (weatherBody) weatherBody.innerHTML = loadingWeatherHtml();
         }
         loadWeather(true);
@@ -1524,6 +1584,7 @@
             locateBtn.setAttribute('aria-label', '定位失败，点击选择天气位置');
         }
         if (weatherBody) weatherBody.innerHTML = errorWeatherHtml();
+        setWeatherTone('');
         updateLocPanelCurrent();
         setWeatherStatus('定位失败，请重试或手动选择城市');
     }
@@ -1543,6 +1604,7 @@
             cancelWeatherRequest();
             weatherData = null;
             weatherFetchedAt = 0;
+            setWeatherTone('');
             if (weatherBody) weatherBody.innerHTML = loadingWeatherHtml();
             if (weatherCard) {
                 weatherCard.classList.add('is-loading');
@@ -1613,6 +1675,7 @@
         cancelWeatherRequest();
         weatherData = null;
         weatherFetchedAt = 0;
+        setWeatherTone('');
         if (weatherBody) weatherBody.innerHTML = loadingWeatherHtml();
         if (weatherCard) {
             weatherCard.classList.add('is-loading');
@@ -1936,6 +1999,853 @@
         window.clearTimeout(clockTimer);
         var nextHour = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() + 1, 0, 2);
         clockTimer = window.setTimeout(syncClock, Math.max(30000, nextHour.getTime() - now.getTime()));
+    }
+
+    /* ==================== 日历与时间卡（右侧，按秒刷新；可翻年 / 月，含农历、节气、节日） ==================== */
+    /* 农历年表 1900–2100：低 4 位闰月、0x10000 闰月大小、0x8000 起各月大小 */
+    var LUNAR_INFO = [
+        0x04bd8,0x04ae0,0x0a570,0x054d5,0x0d260,0x0d950,0x16554,0x056a0,0x09ad0,0x055d2,
+        0x04ae0,0x0a5b6,0x0a4d0,0x0d250,0x1d255,0x0b540,0x0d6a0,0x0ada2,0x095b0,0x14977,
+        0x04970,0x0a4b0,0x0b4b5,0x06a50,0x06d40,0x1ab54,0x02b60,0x09570,0x052f2,0x04970,
+        0x06566,0x0d4a0,0x0ea50,0x16a95,0x05ad0,0x02b60,0x186e3,0x092e0,0x1c8d7,0x0c950,
+        0x0d4a0,0x1d8a6,0x0b550,0x056a0,0x1a5b4,0x025d0,0x092d0,0x0d2b2,0x0a950,0x0b557,
+        0x06ca0,0x0b550,0x15355,0x04da0,0x0a5b0,0x14573,0x052b0,0x0a9a8,0x0e950,0x06aa0,
+        0x0aea6,0x0ab50,0x04b60,0x0aae4,0x0a570,0x05260,0x0f263,0x0d950,0x05b57,0x056a0,
+        0x096d0,0x04dd5,0x04ad0,0x0a4d0,0x0d4d4,0x0d250,0x0d558,0x0b540,0x0b6a0,0x195a6,
+        0x095b0,0x049b0,0x0a974,0x0a4b0,0x0b27a,0x06a50,0x06d40,0x0af46,0x0ab60,0x09570,
+        0x04af5,0x04970,0x064b0,0x074a3,0x0ea50,0x06b58,0x05ac0,0x0ab60,0x096d5,0x092e0,
+        0x0c960,0x0d954,0x0d4a0,0x0da50,0x07552,0x056a0,0x0abb7,0x025d0,0x092d0,0x0cab5,
+        0x0a950,0x0b4a0,0x0baa4,0x0ad50,0x055d9,0x04ba0,0x0a5b0,0x15176,0x052b0,0x0a930,
+        0x07954,0x06aa0,0x0ad50,0x05b52,0x04b60,0x0a6e6,0x0a4e0,0x0d260,0x0ea65,0x0d530,
+        0x05aa0,0x076a3,0x096d0,0x04afb,0x04ad0,0x0a4d0,0x1d0b6,0x0d250,0x0d520,0x0dd45,
+        0x0b5a0,0x056d0,0x055b2,0x049b0,0x0a577,0x0a4b0,0x0aa50,0x1b255,0x06d20,0x0ada0,
+        0x14b63,0x09370,0x049f8,0x04970,0x064b0,0x168a6,0x0ea50,0x06b20,0x1a6c4,0x0aae0,
+        0x092e0,0x0d2e3,0x0c960,0x0d557,0x0d4a0,0x0da50,0x05d55,0x056a0,0x0a6d0,0x055d4,
+        0x052d0,0x0a9b8,0x0a950,0x0b4a0,0x0b6a6,0x0ad50,0x055a0,0x0aba4,0x0a5b0,0x052b0,
+        0x0b273,0x06930,0x07337,0x06aa0,0x0ad50,0x14b55,0x04b60,0x0a570,0x054e4,0x0d160,
+        0x0e968,0x0d520,0x0daa0,0x16aa6,0x056d0,0x04ae0,0x0a9d4,0x0a2d0,0x0d150,0x0f252,
+        0x0d520
+    ];
+    var LUNAR_DAY_NAMES = ['初一', '初二', '初三', '初四', '初五', '初六', '初七', '初八', '初九', '初十',
+        '十一', '十二', '十三', '十四', '十五', '十六', '十七', '十八', '十九', '二十',
+        '廿一', '廿二', '廿三', '廿四', '廿五', '廿六', '廿七', '廿八', '廿九', '三十'];
+    var LUNAR_MONTH_NAMES = ['正', '二', '三', '四', '五', '六', '七', '八', '九', '十', '冬', '腊'];
+    var LUNAR_FESTIVALS = {
+        '1-1': '春节', '1-15': '元宵', '2-2': '龙抬头', '5-5': '端午', '7-7': '七夕',
+        '7-15': '中元', '8-15': '中秋', '9-9': '重阳', '12-8': '腊八', '12-23': '小年',
+    };
+    var SOLAR_FESTIVALS = {
+        '1-1': '元旦', '2-14': '情人节', '3-8': '妇女节', '3-12': '植树节', '4-1': '愚人节',
+        '5-1': '劳动节', '5-4': '青年节', '5-12': '护士节', '6-1': '儿童节', '7-1': '建党节',
+        '8-1': '建军节', '9-10': '教师节', '10-1': '国庆节', '10-31': '万圣夜',
+        '12-24': '平安夜', '12-25': '圣诞节',
+    };
+    var SOLAR_TERM_NAMES = ['小寒', '大寒', '立春', '雨水', '惊蛰', '春分', '清明', '谷雨',
+        '立夏', '小满', '芒种', '夏至', '小暑', '大暑', '立秋', '处暑',
+        '白露', '秋分', '寒露', '霜降', '立冬', '小雪', '大雪', '冬至'];
+    /* 1900–2100 每年 24 个节气日：基 36 单字符表示 1–31 日 */
+    var SOLAR_TERM_DATA = '6k4j6l5k6l6m7n8n8n9o8n7m6l4j6l5l6m6m8n8o8o9o8n8m6l5j6l6l6m7m8o8o8o9o8n8n6l5k7m6l7m7m8o9o9o9o8n8n7l5k6l5k6l6m7n8n8n9o8n7m6l4j6l5l6m6m8n8o8o9o8n8m6l5j6l6l6m6m8o8o8o9o8n8n6l5k7m6l7m7m8o9o9o9o8n8n7l5k6l5k6l6m7n8n8n9o8n7m6l4j6l5l6m6m8n8o8o9o8n8m'
+        + '6l5j6l6l6m6m8o8o8o9o8n8n6l5k7m6l7m7m8o9o9o9o8n8n7l5k6l5k6l6m7n8n8n9o8m7m6k4j6l5l6m6m8n8o8n9o8n8m6l4j6l5l6m6m8o8o8o9o8n8n6l5k6m6l6m7m8o8o9o9o8n8n6l5k6l5k6l6m7n8n8n8o8m7m6k4j6l5l6l6m8n8o8n9o8n8m6l4j6l5l6m6m8o8o8o9o8n8m6l5k6m6l6m7m8o8o9o9o8n8n'
+        + '6l5k6l5k6l6m7n8n8n8o8m7m6k4j6l5k6l6m8n8o8n9o8n7m6l4j6l5l6m6m8o8o8o9o8n8m6l5j6l6l6m7m8o8o9o9o8n8n6l5k6l5k6l6m7n8n8n8o8m7m6k4j6l5k6l6m8n8o8n9o8n7m6l4j6l5l6m6m8n8o8o9o8n8m6l5j6l6l6m7m8o8o9o9o8n8n6l5k6l5k6l6m7n8n8n8n7m7m6k4j6l5k6l6m7n8n8n9o8n7m'
+        + '6l4j6l5l6m6m8n8o8o9o8n8m6l5j6l6l6m7m8o8o8o9o8n8n6l5k6l5k6l6l7n8n8n8n7m7m6k4j6l5k6l6m7n8n8n9o8n7m6l4j6l5l6m6m8n8o8o9o8n8m6l5j6l6l6m6m8o8o8o9o8n8n6l5k6l5k6l6l7n8n8n8n7m7m6k4j6l5k6l6m7n8n8n9o8n7m6l4j6l5l6m6m8n8o8o9o8n8m6l5j6l6l6m6m8o8o8o9o8n8n'
+        + '6l5k6l5k6l6l7n8n8n8n7m7m6k4j6l5k6l6m7n8n8n9o8n7m6l4j6l5l6m6m8n8o8o9o8n8m6l5j6l6l6m6m8o8o8o9o8n8n6l5k6l5k5l6l7n8n8n8n7m7m6k4j6l5k6l6m7n8n8n8o8m7m6k4j6l5l6m6m8n8o8n9o8n8m6l4j6l5l6m6m8o8o8o9o8n8n6l5k5l5k5l6l7n7n8n8n7m7m5k4j6l5k6l6m7n8n8n8o8m7m'
+        + '6k4j6l5k6l6m8n8o8n9o8n8m6l4j6l5l6m6m8o8o8o9o8n8n6l5k5l5k5l6l7n7n8n8n7m7m5k4j6l5k6l6m7n8n8n8o8m7m6k4j6l5k6l6m8n8o8n9o8n7m6l4j6l5l6m6m8n8o8o9o8n8m6l5k5k5k5l6l7n7n8n8n7m7m5k4j6l5k6l6m7n8n8n8o8m7m6k4j6l5k6l6m7n8n8n9o8n7m6l4j6l5l6m6m8n8o8o9o8n8m'
+        + '6l5j5k5k5l6l7n7n7n8n7m7m5k4j6l5k6l6l7n8n8n8n7m7m6k4j6l5k6l6m7n8n8n9o8n7m6l4j6l5l6m6m8n8o8o9o8n8m6l5j5k5k5l6l7n7n7n8n7m7m5k4j6l5k6l6l7n8n8n8n7m7m6k4j6l5k6l6m7n8n8n9o8n7m6l4j6l5l6m6m8n8o8o9o8n8m6l5j5k5k5l5l7n7n7n8n7m7m5k4j6l5k6l6l7n8n8n8n7m7m'
+        + '6k4j6l5k6l6m7n8n8n9o8n7m6l4j6l5l6m6m8n8o8o9o8n8m6l5j5k5k5l5l7n7n7n8n7m7m5k4j6l5k5l6l7n8n8n8n7m7m6k4j6l5k6l6m7n8n8n9o8n7m6l4j6l5l6m6m8n8o8n9o8n8m6l5j5k4k5l5l7n7n7n8n7m7m5k4j6l5k5l6l7n7n8n8n7m7m6k4j6l5k6l6m7n8n8n8o8n7m6k4j6l5l6l6m8n8o8n9o8n8m'
+        + '6l5j5k4k5l5l7n7n7n8n7m7m5k4j6l5k5l6l7n7n8n8n7m7m6k4j6l5k6l6m7n8n8n8o8m7m6k4j6l5k6l6m8n8o8n9o8n8m6l4j5k4k5l5l7m7n7n8n7m7m5k4j5l5k5l6l7n7n8n8n7m7m5k4j6l5k6l6m7n8n8n8o8m7m6k4j6l5k6l6m7n8o8n9o8n7m6l4j5k4k5l5l7m7n7n8n7m7l5k4j5k5k5l6l7n7n7n8n7m7m'
+        + '5k4j6l5k6l6l7n8n8n8o8m7m6k4j6l5k6l6m7n8n8n9o8n7m6l4j5k4k5l5l7m7n7n8n7m7l5k4i5k5k5l6l7n7n7n8n7m7m5k4j6l5k6l6l7n8n8n8n7m7m6k4j6l5k6l6m7n8n8n9o8n7m6l4j5k4k5l5l7m7n7n8n7m7l5k4i5k5k5l5l7n7n7n8n7m7m5k4j6l5k6l6l7n8n8n8n7m7m6k4j6l5k6l6m7n8n8n9o8n7m'
+        + '6l4j5k4k5l5l7m7n7n8n7m7l5k4i5k5k5l5l7n7n7n8n7m7m5k4j6l5k6l6l7n8n8n8n7m7m6k4j6l5k6l6m7n8n8n9o8n7m6l4j5k4k5l5l7m7n7n8n7m7l5k4i5k5k5l5l7n7n7n8n7m7m5k4j6l5k5l6l7n7n8n8n7m7m6k4j6l5k6l6m7n8n8n9o8n7m6l4j5k4k5l5l7m7n7m8n7m7l5k4i5k4k5l5l7n7n7n8n7m7m'
+        + '5k4j6l5k5l6l7n7n8n8n7m7m6k4j6l5k6l6m7n8n8n8o8n7m6l4j5k4k5k5l7m7n7m8n7m7l5k4i5k4k5l5l7m7n7n8n7m7m5k4j6l5k5l6l7n7n8n8n7m7m6k4j6l5k6l6m7n8n8n8o8m7m6k4j5k4j5k5l7m7n7m8n7m7l5k3i5k4k5l5l7m7n7n8n7m7m5k4j5l5k5l6l7n7n8n8n7m7m5k4j6l5k6l6l7n8n8n8o8m7m'
+        + '6k4j5k4j5k5l6m7m7m8n7m7l5k3i5k4k5l5l7m7n7n8n7m7l5k4j5k5k5l6l7n7n7n8n7m7m5k4j6l5k6l6l7n8n8n8o8m7m6k4j5k4j5k5l6m7m7m8n7m6l5k3i5k4k5l5l7m7n7n8n7m7l5k4i5k5k5l5l7n7n7n8n7m7m5k4j6l5k6l6l7n8n8n8n7m7m6k4j5k4j5k5l6m7m7m8n7m6l5k3i5k4k5l5l7m7n7n8n7m7l'
+        + '5k4i5k5k5l5l7n7n7n8n7m7m5k4j6l5k6l6l7n8n8n8n7m7m6k4j5k4j5k5l6m7m7m8n7m6l5k3i5k4k5l5l7m7n7n8n7m7l5k4i5k5k5l5l7n7n7n8n7m7m5k4j6l5k5l6l7n7n8n8n7m7m6k4j5k4j5k5l6m7m7m8n7m6l5k3i5k4k5l5l7m7n7n8n7m7l5k4i5k5k5l5l7n7n7n8n7m7m5k4j6l5k5l6l7n7n8n8n7m7m'
+        + '6k4j5k4j5k5l6m7m7m8n7m6l5k3i5k4k5k5l7m7n7m8n7m7l5k4i5k4k5l5l7n7n7n8n7m7m5k4j6l5k5l6l7n7n8n8n7m7m6k4j5k4j5k5l6m7m7m7n7m6l5k3i5k4j5k5l7m7n7m8n7m7l5k4i5k4k5l5l7m7n7n8n7m7m5k4j6l5k5l6l7n7n8n8n7m7m6k4j5k4j5k5k6m7m7m7n7l6l5j3i5k4j5k5l6m7m7m8n7m7l'
+        + '5k3i5k4k5l5l7m7n7n8n7m7m5k4j5k5k5l6l7n7n7n8n7m7m5k4j5k4j5k5k6m7m7m7n7l6l5j3i5k4j5k5l6m7m7m8n7m7l5k3i5k4k5l5l7m7n7n8n7m7m5k4j5k5k5l5l7n7n7n8n7m7m5k4j5k4j5k5k6m7m7m7n7l6l5j3i5k4j5k5l6m7m7m8n7m6l5k3i5k4k5l5l7m7n7n8n7m7l5k4j5k5k5l5l7n7n7n8n7m7m'
+        + '5k4j5k4j5k5k6m7m7m7m6l6l5j3i5k4j5k5l6m7m7m8n7m6l5k3i5k4k5l5l7m7n7n8n7m7l5k4i5k5k5l5l7n7n7n8n7m7m5k4j5k4j5k5k6m7m7m7m6l6l5j3i5k4j5k5l6m7m7m8n7m6l5k3i5k4k5l5l7m7n7n8n7m7l5k4i5k5k5l5l7n7n7n8n7m7m5k4j5k4j4k5k6m6m7m7m6l6l5j3i5k4j5k5l6m7m7m8n7m6l'
+        + '5k3i5k4k5k5l7m7n7m8n7m7l5k4i5k5k5l5l7n7n7n8n7m7m5k4j5k4j4k5k6m6m7m7m6l6l5j3i5k4j5k5l6m7m7m7n7m6l5k3i5k4k5k5l7m7n7m8n7m7l5k4i5k4k5l5l7m7n7n8n7m7m5k4j5k4j4k5k6m6m7m7m6l6l5j3i5k4j5k5l6m7m7m7n7m6l5k3i5k4j5k5l6m7n7m8n7m7l5k4i5k4k5l5l7m7n7n8n7m7m'
+        + '5k4j5k4j4k5k6m6m7m7m6l6l5j3i5k4j5k5k6m7m7m7n7l6l5k3i5k4j5k5l6m7m7m8n7m7l5k3i5k4k5l5l7m7n7n8n7m7m5k4j4j4j4k5k6m6m6m7m6l6l4j3i5k4j5k5k6m7m7m7n7l6l5j3i5k4j5k5l6m7m7m8n7m7l5k3i5k4k5l5l7m7n7n8n7m7m5k4j4j4j4k4k6m6m6m7m6l6l4j3i5k4j5k5k6m7m7m7n7l6l'
+        + '5j3i5k4j5k5l6m7m7m8n7m6l5k3i5k4k5l5l7m7n7n8n7m7l5k4j4j4j4k4k6m6m6m7m6l6l4j3i5k4j5k5k6m7m7m7m6l6l5j3i5k4j5k5l6m7m7m8n7m6l5k3i5k4k5l5l7m7n7n8n7m7l5k4i4j4j4k4k6m6m6m7m6l6l4j3i5k4j5k5k6m6m7m7m6l6l5j3i5k4j5k5l6m7m7m8n7m6l5k3i5k4k5l5l7m7n7n8n7m7l'
+        + '5k4i5k5k5l5l7n7n7n8n7m7m';
+
+    function lunarLeapMonth(year) { return LUNAR_INFO[year - 1900] & 0xf; }
+    function lunarLeapDays(year) {
+        if (!lunarLeapMonth(year)) return 0;
+        return (LUNAR_INFO[year - 1900] & 0x10000) ? 30 : 29;
+    }
+    function lunarMonthDays(year, month) {
+        return (LUNAR_INFO[year - 1900] & (0x10000 >> month)) ? 30 : 29;
+    }
+    function lunarYearDays(year) {
+        var sum = 348;
+        for (var i = 0x8000; i > 0x8; i >>= 1) {
+            if (LUNAR_INFO[year - 1900] & i) sum += 1;
+        }
+        return sum + lunarLeapDays(year);
+    }
+    function solarToLunar(year, month, day) {
+        if (year < 1900 || year > 2100) return null;
+        if (year === 1900 && month === 1 && day < 31) return null;
+        var offset = Math.round((Date.UTC(year, month - 1, day) - Date.UTC(1900, 0, 31)) / 86400000);
+        var i = 1900;
+        var temp = 0;
+        for (; i < 2101 && offset > 0; i += 1) {
+            temp = lunarYearDays(i);
+            offset -= temp;
+        }
+        if (offset < 0) { offset += temp; i -= 1; }
+        var lunarYear = i;
+        var leap = lunarLeapMonth(lunarYear);
+        var isLeap = false;
+        var m = 1;
+        for (m = 1; m < 13 && offset > 0; m += 1) {
+            if (leap > 0 && m === leap + 1 && !isLeap) {
+                m -= 1;
+                isLeap = true;
+                temp = lunarLeapDays(lunarYear);
+            } else {
+                temp = lunarMonthDays(lunarYear, m);
+            }
+            if (isLeap && m === leap + 1) isLeap = false;
+            offset -= temp;
+        }
+        if (offset === 0 && leap > 0 && m === leap + 1) {
+            if (isLeap) {
+                isLeap = false;
+            } else {
+                isLeap = true;
+                m -= 1;
+            }
+        }
+        if (offset < 0) { offset += temp; m -= 1; }
+        var days = isLeap ? lunarLeapDays(lunarYear) : lunarMonthDays(lunarYear, m);
+        return { year: lunarYear, month: m, day: offset + 1, isLeap: isLeap, monthDays: days };
+    }
+    function decodeTermDay(ch) {
+        if (!ch) return 0;
+        var code = ch.charCodeAt(0);
+        return code <= 57 ? code - 48 : code - 87;
+    }
+    function solarTermOf(year, month, day) {
+        if (year < 1900 || year > 2100) return '';
+        var pos = (year - 1900) * 24 + (month - 1) * 2;
+        if (decodeTermDay(SOLAR_TERM_DATA.charAt(pos)) === day) return SOLAR_TERM_NAMES[(month - 1) * 2];
+        if (decodeTermDay(SOLAR_TERM_DATA.charAt(pos + 1)) === day) return SOLAR_TERM_NAMES[(month - 1) * 2 + 1];
+        return '';
+    }
+    function nthWeekdayOfMonth(year, month, weekday, nth) {
+        var first = new Date(year, month - 1, 1).getDay();
+        return 1 + (weekday - first + 7) % 7 + (nth - 1) * 7;
+    }
+    function solarFestivalOf(year, month, day) {
+        var fixed = SOLAR_FESTIVALS[month + '-' + day];
+        if (fixed) return fixed;
+        if (month === 5 && day === nthWeekdayOfMonth(year, month, 0, 2)) return '母亲节';
+        if (month === 6 && day === nthWeekdayOfMonth(year, month, 0, 3)) return '父亲节';
+        if (month === 11 && day === nthWeekdayOfMonth(year, month, 4, 4)) return '感恩节';
+        return '';
+    }
+    function lunarDayLabel(lunar) {
+        if (!lunar) return '';
+        if (lunar.day === 1) {
+            return (lunar.isLeap ? '闰' : '') + LUNAR_MONTH_NAMES[lunar.month - 1] + '月';
+        }
+        return LUNAR_DAY_NAMES[lunar.day - 1] || '';
+    }
+    function calendarDayInfo(year, month, day) {
+        var lunar = solarToLunar(year, month, day);
+        var lunarFest = '';
+        if (lunar && !lunar.isLeap) {
+            lunarFest = LUNAR_FESTIVALS[lunar.month + '-' + lunar.day] || '';
+            if (!lunarFest && lunar.month === 12 && lunar.day === lunar.monthDays) lunarFest = '除夕';
+        }
+        var solarFest = solarFestivalOf(year, month, day);
+        var term = solarTermOf(year, month, day);
+        var label = lunarFest || solarFest || term || lunarDayLabel(lunar);
+        return {
+            lunar: lunar,
+            label: label,
+            holiday: !!(lunarFest || solarFest),
+            term: term,
+        };
+    }
+    function calendarDayAria(year, month, day, info) {
+        var date = new Date(year, month - 1, day);
+        var text = year + '年' + month + '月' + day + '日 ' + WEEKDAYS[date.getDay()];
+        if (info.lunar) {
+            text += '，农历' + (info.lunar.isLeap ? '闰' : '') + LUNAR_MONTH_NAMES[info.lunar.month - 1]
+                + '月' + LUNAR_DAY_NAMES[info.lunar.day - 1];
+        }
+        if (info.term) text += '，' + info.term;
+        if (info.holiday) text += '，' + info.label;
+        return text;
+    }
+    function calendarDateKey(date) {
+        return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate());
+    }
+    function calendarViewLabel() {
+        return calendarViewYear + '.' + pad2(calendarViewMonth + 1);
+    }
+    function calendarViewAria() {
+        return calendarViewYear + ' 年 ' + (calendarViewMonth + 1) + ' 月';
+    }
+    function calendarDateLabel(date) {
+        return (date.getMonth() + 1) + ' 月 ' + date.getDate() + ' 日 · ' + WEEKDAYS[date.getDay()];
+    }
+    function calendarFullText(date) {
+        return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate())
+            + ' ' + pad2(date.getHours()) + ':' + pad2(date.getMinutes()) + ':' + pad2(date.getSeconds())
+            + ' ' + WEEKDAYS[date.getDay()];
+    }
+    /* ==================== 日历连续滚动列表（月度块虚拟化，范围：今天前后各 120 个月） ==================== */
+    function calendarDayInfoCached(year, month, day) {
+        var key = year + '-' + month + '-' + day;
+        var hit = calendarDayInfoCache[key];
+        if (!hit) {
+            hit = calendarDayInfo(year, month, day);
+            calendarDayInfoCache[key] = hit;
+        }
+        return hit;
+    }
+    function calendarInitRange(now) {
+        var y = now.getFullYear();
+        var m = now.getMonth();
+        var start = new Date(y, m - 120, 1);
+        calendarRangeStartYear = start.getFullYear();
+        calendarRangeStartMonth = start.getMonth();
+        calendarTotalMonths = 241;
+        calendarTodayIndex = 120;
+        calendarTodayKey = calendarDateKey(now);
+        calendarTodayMonthKey = y + '-' + pad2(m + 1);
+        calendarAnchorMonthKey = calendarTodayMonthKey;
+    }
+    function calendarMonthAt(index) {
+        var d = new Date(calendarRangeStartYear, calendarRangeStartMonth + index, 1);
+        return { year: d.getFullYear(), month: d.getMonth() };
+    }
+    function calendarEndYear() {
+        return calendarMonthAt(calendarTotalMonths - 1).year;
+    }
+    function calendarIndexFor(year, month) {
+        return (year - calendarRangeStartYear) * 12 + (month - calendarRangeStartMonth);
+    }
+    function calendarMonthBlockHtml(index) {
+        var ym = calendarMonthAt(index);
+        var year = ym.year;
+        var month0 = ym.month;
+        var monthKey = year + '-' + pad2(month0 + 1);
+        var monthLabel = year + ' 年 ' + (month0 + 1) + ' 月';
+        var offset = (new Date(year, month0, 1).getDay() + 6) % 7;
+        var start = new Date(year, month0, 1 - offset);
+        var todayKey = calendarTodayKey || calendarDateKey(new Date());
+        var heads = ['一', '二', '三', '四', '五', '六', '日'];
+        var out = '<div class="dr-cal-mblock" data-dr-cal-mblock="' + monthKey + '" style="top:' + (index * calendarMonthH) + 'px">'
+            + '<div class="dr-cal-mtitle">' + esc(monthLabel) + '</div>'
+            + '<div class="dr-cal-weekrow" aria-hidden="true">';
+        var h;
+        for (h = 0; h < 7; h += 1) {
+            out += '<span class="dr-cal-week' + (h >= 5 ? ' is-weekend' : '') + '">' + heads[h] + '</span>';
+        }
+        out += '</div><div class="dr-cal-days" role="group" aria-label="' + esc(monthLabel + '日历') + '">';
+        for (var i = 0; i < 42; i += 1) {
+            var cur = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+            var y = cur.getFullYear();
+            var m = cur.getMonth() + 1;
+            var d = cur.getDate();
+            var key = calendarDateKey(cur);
+            var isOther = y !== year || m - 1 !== month0;
+            var isToday = !isOther && key === todayKey;
+            var info = calendarDayInfoCached(y, m, d);
+            var cls = 'dr-cal-day';
+            if (isOther) cls += ' is-other';
+            if (isToday) cls += ' is-today';
+            if (!isOther && !isToday && key === calendarSelectedKey) cls += ' is-selected';
+            if (info.holiday) cls += ' is-holiday';
+            else if (info.term) cls += ' is-term';
+            var aria = calendarDayAria(y, m, d, info);
+            out += '<button class="' + cls + '" type="button" data-dr-cal-day="' + key + '"'
+                + (isToday ? ' aria-current="date"' : '')
+                + (isOther ? ' tabindex="-1"' : '')
+                + ' aria-label="' + esc(aria) + '" title="' + esc(aria) + '">'
+                +   '<span class="dr-cal-num">' + d + '</span>'
+                +   '<span class="dr-cal-lbl">' + esc(info.label) + '</span>'
+                + '</button>';
+        }
+        return out + '</div></div>';
+    }
+    function calendarYearOptionsHtml(selected) {
+        var out = '';
+        var endYear = calendarEndYear();
+        for (var y = calendarRangeStartYear; y <= endYear; y += 1) {
+            out += '<option value="' + y + '"' + (y === selected ? ' selected' : '') + '>' + y + '</option>';
+        }
+        return out;
+    }
+    function calendarCardHtml(index) {
+        var now = new Date();
+        calendarInitRange(now);
+        calendarViewYear = now.getFullYear();
+        calendarViewMonth = now.getMonth();
+        calendarSelectedKey = '';
+        calendarClockSig = '';
+        calendarPickerYear = calendarViewYear;
+        calendarPickerMonth = calendarViewMonth;
+        calendarRenderedStart = -1;
+        calendarRenderedEnd = -1;
+        calendarRenderedTodayCell = null;
+        calendarViewportEl = null;
+        calendarTrackEl = null;
+        calendarReturnBtn = null;
+        var hh = pad2(now.getHours());
+        var mm = pad2(now.getMinutes());
+        var ss = pad2(now.getSeconds());
+        var monthBtns = '';
+        for (var m = 1; m <= 12; m += 1) {
+            var active = m === calendarViewMonth + 1;
+            monthBtns += '<button class="dr-cal-month' + (active ? ' is-active' : '') + '" type="button"'
+                + ' data-dr-cal-month-pick="' + m + '" aria-pressed="' + (active ? 'true' : 'false') + '">' + m + ' 月</button>';
+        }
+        return ''
+            + '<section class="dr-card dr-calendar" style="--dr-i:' + index + '" aria-label="日历与时间">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-calendar-line" aria-hidden="true"></i>日历</span>'
+            +       '<div class="dr-cal-nav">'
+            +           '<button class="dr-cal-arrow" type="button" data-dr-cal-prev aria-label="上个月" title="上个月"><i class="ri-arrow-left-s-line" aria-hidden="true"></i></button>'
+            +           '<button class="dr-cal-ym" type="button" data-dr-cal-ym data-dr-cal-jump aria-haspopup="dialog" aria-expanded="false" aria-controls="drCalPicker" title="选择年月">' + calendarViewLabel() + '</button>'
+            +           '<button class="dr-cal-arrow" type="button" data-dr-cal-next aria-label="下个月" title="下个月"><i class="ri-arrow-right-s-line" aria-hidden="true"></i></button>'
+            +       '</div>'
+            +   '</div>'
+            +   '<div class="dr-cal-clock">'
+            +       '<div class="dr-cal-clock-main">'
+            +           '<time class="dr-cal-time" data-dr-cal-time datetime="' + now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate()) + 'T' + hh + ':' + mm + ':' + ss + '"><span data-dr-cal-hm>' + hh + ':' + mm + '</span><span class="dr-cal-sec" data-dr-cal-sec>:' + ss + '</span></time>'
+            +           '<span class="dr-cal-date" data-dr-cal-date>' + esc(calendarDateLabel(now)) + '</span>'
+            +       '</div>'
+            +       '<button class="dr-cal-return" type="button" data-dr-cal-return hidden>回到今日</button>'
+            +   '</div>'
+            +   '<div class="dr-cal-picker" id="drCalPicker" data-dr-cal-picker role="dialog" aria-label="选择年月" hidden>'
+            +       '<div class="dr-cal-picker-row">'
+            +           '<button class="dr-cal-arrow" type="button" data-dr-cal-year-prev aria-label="上一年" title="上一年"><i class="ri-arrow-left-s-line" aria-hidden="true"></i></button>'
+            +           '<select class="dr-cal-year" data-dr-cal-year aria-label="选择年份">' + calendarYearOptionsHtml(calendarViewYear) + '</select>'
+            +           '<button class="dr-cal-arrow" type="button" data-dr-cal-year-next aria-label="下一年" title="下一年"><i class="ri-arrow-right-s-line" aria-hidden="true"></i></button>'
+            +       '</div>'
+            +       '<div class="dr-cal-months">' + monthBtns + '</div>'
+            +       '<button class="dr-cal-today-btn" type="button" data-dr-cal-today>回到今日</button>'
+            +   '</div>'
+            +   '<div class="dr-cal-stage" data-dr-cal-stage>'
+            +       '<div class="dr-cal-viewport" data-dr-cal-viewport role="group" aria-label="日历日期列表">'
+            +           '<div class="dr-cal-track" data-dr-cal-track></div>'
+            +       '</div>'
+            +   '</div>'
+            + '</section>';
+    }
+    function calendarSyncPickerMonths() {
+        if (!calendarCardEl) return;
+        var select = calendarCardEl.querySelector('[data-dr-cal-year]');
+        if (select && select.value !== String(calendarPickerYear)) select.value = String(calendarPickerYear);
+        var months = calendarCardEl.querySelectorAll('[data-dr-cal-month-pick]');
+        for (var i = 0; i < months.length; i += 1) {
+            var m0 = Number(months[i].getAttribute('data-dr-cal-month-pick')) - 1;
+            var idx = calendarIndexFor(calendarPickerYear, m0);
+            var valid = idx >= 0 && idx < calendarTotalMonths;
+            var active = valid && m0 === calendarPickerMonth;
+            if (months[i].disabled !== !valid) months[i].disabled = !valid;
+            if (months[i].classList.contains('is-active') !== active) months[i].classList.toggle('is-active', active);
+            months[i].setAttribute('aria-pressed', active ? 'true' : 'false');
+        }
+        var prevYearBtn = calendarCardEl.querySelector('[data-dr-cal-year-prev]');
+        var nextYearBtn = calendarCardEl.querySelector('[data-dr-cal-year-next]');
+        if (prevYearBtn) prevYearBtn.disabled = calendarPickerYear <= calendarRangeStartYear;
+        if (nextYearBtn) nextYearBtn.disabled = calendarPickerYear >= calendarEndYear();
+    }
+    function calendarClampPickerMonth(year, month) {
+        var lo = 0;
+        var hi = 11;
+        while (lo < 11 && calendarIndexFor(year, lo) < 0) lo += 1;
+        while (hi > 0 && calendarIndexFor(year, hi) >= calendarTotalMonths) hi -= 1;
+        return Math.max(lo, Math.min(hi, month));
+    }
+    function syncCalendarPicker() {
+        calendarPickerYear = calendarViewYear;
+        calendarPickerMonth = calendarViewMonth;
+        calendarSyncPickerMonths();
+    }
+    function calendarViewHeight() {
+        return (calendarViewportEl && calendarViewportEl.clientHeight) || calendarViewH || 232;
+    }
+    function calendarMaxScroll() {
+        if (!calendarMonthH || !calendarTotalMonths) return 0;
+        return Math.max(0, calendarTotalMonths * calendarMonthH - calendarViewHeight());
+    }
+    function calendarClampScroll(value) {
+        var max = calendarMaxScroll();
+        if (!(value > 0)) return 0;
+        return value > max ? max : value;
+    }
+    function calendarCurrentCenterIndex() {
+        if (!calendarMonthH || !calendarTotalMonths) return calendarTodayIndex || 0;
+        var idx = Math.floor((calendarScrollPos + calendarViewHeight() / 2) / calendarMonthH);
+        return Math.max(0, Math.min(calendarTotalMonths - 1, idx));
+    }
+    function calendarDateRow(year, month0, day) {
+        var offset = (new Date(year, month0, 1).getDay() + 6) % 7;
+        return Math.floor((offset + day - 1) / 7);
+    }
+    function calendarTodayTarget(center) {
+        var now = new Date();
+        var y = now.getFullYear();
+        var m = now.getMonth();
+        var d = now.getDate();
+        var idx = calendarIndexFor(y, m);
+        if (idx < 0 || idx >= calendarTotalMonths) {
+            idx = Math.max(0, Math.min(calendarTotalMonths - 1, calendarTodayIndex));
+        }
+        var row = calendarDateRow(y, m, d);
+        var cellTop = idx * calendarMonthH + calendarTitleH + calendarWeekH + row * calendarDayH;
+        var viewH = calendarViewHeight();
+        if (center) return calendarClampScroll(cellTop + calendarDayH / 2 - viewH / 2);
+        var top = idx * calendarMonthH;
+        var cellBottom = cellTop + calendarDayH;
+        if (cellBottom + 6 > top + viewH) top = cellBottom + 6 - viewH;
+        return calendarClampScroll(top);
+    }
+    function calendarRenderWindow(force) {
+        if (!calendarTrackEl || !calendarMonthH) return false;
+        var pos = calendarScrollPos;
+        var viewH = calendarViewHeight();
+        var first = Math.floor(pos / calendarMonthH);
+        var last = Math.floor((pos + viewH - 1) / calendarMonthH);
+        first = Math.max(0, Math.min(calendarTotalMonths - 1, first));
+        last = Math.max(first, Math.min(calendarTotalMonths - 1, last));
+        var need = force === true || calendarRenderedStart < 0
+            || first < calendarRenderedStart || last > calendarRenderedEnd;
+        if (!need && calendarRenderedStart > 0 && first === calendarRenderedStart) need = true;
+        if (!need && calendarRenderedEnd < calendarTotalMonths - 1 && last === calendarRenderedEnd) need = true;
+        if (!need) return false;
+        var start = Math.max(0, first - 2);
+        var end = Math.min(calendarTotalMonths - 1, last + 2);
+        var html = '';
+        for (var idx = start; idx <= end; idx += 1) html += calendarMonthBlockHtml(idx);
+        calendarTrackEl.innerHTML = html;
+        calendarRenderedStart = start;
+        calendarRenderedEnd = end;
+        calendarRenderedTodayCell = calendarTrackEl.querySelector('.dr-cal-day.is-today') || null;
+        return true;
+    }
+    function calendarUpdateReturnButton() {
+        if (!calendarReturnBtn || !calendarViewportEl) return;
+        var show = true;
+        var cell = calendarRenderedTodayCell;
+        if (cell && cell.isConnected) {
+            var cr = cell.getBoundingClientRect();
+            var vr = calendarViewportEl.getBoundingClientRect();
+            if (cr.width > 0 && cr.height > 0) {
+                show = !(cr.top >= vr.top - 0.5 && cr.bottom <= vr.bottom + 0.5
+                    && cr.left >= vr.left - 0.5 && cr.right <= vr.right + 0.5);
+            }
+        }
+        if (calendarReturnBtn.hidden !== !show) calendarReturnBtn.hidden = !show;
+    }
+    function calendarSyncHeader() {
+        if (!calendarCardEl || !calendarMonthH) return;
+        var idx = calendarCurrentCenterIndex();
+        var ym = calendarMonthAt(idx);
+        if (ym.year !== calendarViewYear || ym.month !== calendarViewMonth) {
+            calendarViewYear = ym.year;
+            calendarViewMonth = ym.month;
+            var ymEl = calendarCardEl.querySelector('[data-dr-cal-ym]');
+            if (ymEl) {
+                setTextIfChanged(ymEl, calendarViewLabel());
+                var aria = '选择年月，当前显示 ' + calendarViewAria();
+                if (ymEl.getAttribute('aria-label') !== aria) ymEl.setAttribute('aria-label', aria);
+            }
+            if (calendarPickerOpen) {
+                calendarPickerYear = calendarViewYear;
+                calendarPickerMonth = calendarViewMonth;
+                calendarSyncPickerMonths();
+            }
+        }
+        var prevBtn = calendarCardEl.querySelector('[data-dr-cal-prev]');
+        var nextBtn = calendarCardEl.querySelector('[data-dr-cal-next]');
+        if (prevBtn) prevBtn.disabled = idx <= 0;
+        if (nextBtn) nextBtn.disabled = idx >= calendarTotalMonths - 1;
+    }
+    function calendarApplyScroll(pos) {
+        if (!calendarViewportEl) return;
+        pos = calendarClampScroll(pos);
+        calendarScrollPos = pos;
+        calendarViewportEl.scrollTop = pos;
+        calendarLastWrittenScroll = calendarViewportEl.scrollTop;
+        calendarRenderWindow(false);
+        calendarSyncHeader();
+        calendarUpdateReturnButton();
+    }
+    function calendarScrollFrame(ts) {
+        calendarAnimRaf = 0;
+        if (!calendarViewportEl || !calendarMonthH) return;
+        if (!calendarAnimLast) calendarAnimLast = ts - 16;
+        var dt = Math.min(34, Math.max(6, ts - calendarAnimLast));
+        calendarAnimLast = ts;
+        var max = calendarMaxScroll();
+        if (calendarScrollTarget > max) calendarScrollTarget = max;
+        if (calendarScrollTarget < 0) calendarScrollTarget = 0;
+        var diff = calendarScrollTarget - calendarScrollPos;
+        var factor = 1 - Math.exp(-dt / 90);
+        var step = diff * factor;
+        var maxStep = Math.max(180, calendarViewHeight() * 1.85) * (dt / 16.67);
+        if (step > maxStep) step = maxStep;
+        else if (step < -maxStep) step = -maxStep;
+        var next = calendarScrollPos + step;
+        if (Math.abs(diff) < 0.5) next = calendarScrollTarget;
+        calendarApplyScroll(next);
+        if (Math.abs(calendarScrollTarget - calendarScrollPos) > 0.35) {
+            calendarAnimRaf = window.requestAnimationFrame(calendarScrollFrame);
+        } else {
+            calendarAnimLast = 0;
+            if (calendarScrollPos !== calendarScrollTarget) calendarApplyScroll(calendarScrollTarget);
+        }
+    }
+    function calendarStartAnim() {
+        if (calendarAnimRaf) return;
+        calendarAnimLast = 0;
+        calendarAnimRaf = window.requestAnimationFrame(calendarScrollFrame);
+    }
+    function calendarScrollTo(target, immediate) {
+        if (!calendarViewportEl) return;
+        target = calendarClampScroll(target);
+        calendarScrollTarget = target;
+        if (immediate) {
+            if (calendarAnimRaf) {
+                window.cancelAnimationFrame(calendarAnimRaf);
+                calendarAnimRaf = 0;
+                calendarAnimLast = 0;
+            }
+            calendarApplyScroll(target);
+        } else {
+            calendarStartAnim();
+        }
+    }
+    function calendarScrollToMonthIndex(index, immediate) {
+        index = Math.max(0, Math.min(calendarTotalMonths - 1, index));
+        calendarScrollTo(index * calendarMonthH, immediate);
+    }
+    function calendarScrollToDateKey(key) {
+        var parts = String(key || '').split('-');
+        if (parts.length !== 3) return;
+        var y = Number(parts[0]);
+        var m = Number(parts[1]) - 1;
+        var d = Number(parts[2]);
+        var idx = calendarIndexFor(y, m);
+        if (idx < 0 || idx >= calendarTotalMonths || !d) return;
+        var row = calendarDateRow(y, m, d);
+        var cellTop = idx * calendarMonthH + calendarTitleH + calendarWeekH + row * calendarDayH;
+        calendarScrollTo(cellTop + calendarDayH / 2 - calendarViewHeight() / 2, false);
+    }
+    function onCalendarViewportScroll() {
+        if (!calendarViewportEl) return;
+        var st = calendarViewportEl.scrollTop;
+        if (Math.abs(st - calendarLastWrittenScroll) < 2) return;
+        calendarScrollPos = st;
+        calendarScrollTarget = st;
+        calendarRenderWindow(false);
+        calendarSyncHeader();
+        calendarUpdateReturnButton();
+    }
+    function calendarMeasureGeometry() {
+        calendarMonthH = 254;
+        calendarTitleH = 22;
+        calendarWeekH = 16;
+        calendarDayH = 36;
+        calendarViewH = 232;
+        if (!calendarViewportEl || !calendarTrackEl) return;
+        var vh = calendarViewportEl.clientHeight;
+        if (vh > 0) calendarViewH = vh;
+        if (vh > 0) {
+            calendarGeometryMeasured = true;
+            calendarTrackEl.innerHTML = calendarMonthBlockHtml(0);
+            var blk = calendarTrackEl.querySelector('.dr-cal-mblock');
+            if (blk) {
+                var bh = blk.getBoundingClientRect().height;
+                if (bh > 0) calendarMonthH = bh;
+                var titleEl = blk.querySelector('.dr-cal-mtitle');
+                var weekEl = blk.querySelector('.dr-cal-weekrow');
+                var dayEl = blk.querySelector('.dr-cal-day');
+                if (titleEl) {
+                    var th = titleEl.getBoundingClientRect().height;
+                    if (th > 0) calendarTitleH = th;
+                }
+                if (weekEl) {
+                    var wh = weekEl.getBoundingClientRect().height;
+                    if (wh > 0) calendarWeekH = wh;
+                }
+                if (dayEl) {
+                    var dh = dayEl.getBoundingClientRect().height;
+                    if (dh > 0) calendarDayH = dh;
+                }
+            }
+            calendarTrackEl.innerHTML = '';
+        }
+    }
+    function calendarInitScroll() {
+        if (!calendarCardEl) return;
+        calendarViewportEl = calendarCardEl.querySelector('[data-dr-cal-viewport]');
+        calendarTrackEl = calendarCardEl.querySelector('[data-dr-cal-track]');
+        calendarReturnBtn = calendarCardEl.querySelector('[data-dr-cal-return]');
+        if (!calendarViewportEl || !calendarTrackEl) return;
+        calendarViewportEl.addEventListener('scroll', onCalendarViewportScroll, { passive: true });
+        calendarMeasureGeometry();
+        calendarRenderedStart = -1;
+        calendarRenderedEnd = -1;
+        calendarRenderedTodayCell = null;
+        calendarTrackEl.style.height = (calendarTotalMonths * calendarMonthH) + 'px';
+        var target = calendarTodayTarget(false);
+        calendarScrollPos = target;
+        calendarScrollTarget = target;
+        calendarLastWrittenScroll = -1;
+        calendarViewportEl.scrollTop = target;
+        calendarLastWrittenScroll = calendarViewportEl.scrollTop;
+        calendarRenderWindow(true);
+        calendarSyncHeader();
+        calendarUpdateReturnButton();
+    }
+    function calendarOnHomeShown() {
+        if (!calendarViewportEl || !calendarTrackEl) return;
+        var vh = calendarViewportEl.clientHeight;
+        /* 从隐藏状态（display:none）回来时尺寸可能才第一次量准：只有还没量过、
+           高度变了或上次没渲染过才重测并重建月份块；几何没变就只恢复滚动位置，
+           不再每次回首页都把 calendarTrackEl.innerHTML 整块重画一遍。 */
+        var geometryChanged = vh > 0 && (!calendarGeometryMeasured || Math.abs(vh - calendarViewH) > 0.5);
+        if (geometryChanged) {
+            calendarMeasureGeometry();
+            calendarTrackEl.style.height = (calendarTotalMonths * calendarMonthH) + 'px';
+            calendarScrollPos = calendarClampScroll(calendarScrollPos);
+            calendarScrollTarget = calendarScrollPos;
+        }
+        var needsRender = geometryChanged || calendarRenderedStart < 0 || calendarRenderedEnd < 0
+            || calendarRenderedStart > calendarRenderedEnd;
+        calendarLastWrittenScroll = -1;
+        calendarViewportEl.scrollTop = calendarScrollPos;
+        calendarLastWrittenScroll = calendarViewportEl.scrollTop;
+        if (needsRender) {
+            calendarRenderedStart = -1;
+            calendarRenderedEnd = -1;
+            calendarRenderWindow(true);
+        } else {
+            calendarRenderWindow(false);
+        }
+        calendarSyncHeader();
+        calendarUpdateReturnButton();
+    }
+    function calendarRefreshToday() {
+        calendarRenderedStart = -1;
+        calendarRenderedEnd = -1;
+        calendarRenderWindow(true);
+        calendarSyncHeader();
+        calendarUpdateReturnButton();
+    }
+    function calendarMotionOff() {
+        return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+    function openCalendarPicker() {
+        if (!calendarCardEl) return;
+        var picker = calendarCardEl.querySelector('[data-dr-cal-picker]');
+        var jump = calendarCardEl.querySelector('[data-dr-cal-jump]');
+        if (!picker) return;
+        window.clearTimeout(calendarPickerCloseTimer);
+        calendarPickerCloseTimer = 0;
+        picker.onanimationend = null;
+        picker.classList.remove('is-closing');
+        calendarPickerOpen = true;
+        picker.hidden = false;
+        if (jump) jump.setAttribute('aria-expanded', 'true');
+        syncCalendarPicker();
+    }
+    function closeCalendarPicker(focusBack) {
+        if (!calendarCardEl || !calendarPickerOpen) return;
+        var picker = calendarCardEl.querySelector('[data-dr-cal-picker]');
+        var jump = calendarCardEl.querySelector('[data-dr-cal-jump]');
+        calendarPickerOpen = false;
+        if (jump) {
+            jump.setAttribute('aria-expanded', 'false');
+            if (focusBack) {
+                try { jump.focus({ preventScroll: true }); } catch (error) { jump.focus(); }
+            }
+        }
+        if (!picker) return;
+        window.clearTimeout(calendarPickerCloseTimer);
+        if (calendarMotionOff()) {
+            picker.onanimationend = null;
+            picker.classList.remove('is-closing');
+            picker.hidden = true;
+            return;
+        }
+        picker.onanimationend = function (event) {
+            if (event && event.target !== picker) return;
+            finish();
+        };
+        var finish = function () {
+            picker.onanimationend = null;
+            window.clearTimeout(calendarPickerCloseTimer);
+            calendarPickerCloseTimer = 0;
+            if (calendarPickerOpen) return;
+            picker.hidden = true;
+            picker.classList.remove('is-closing');
+        };
+        picker.classList.add('is-closing');
+        /* 兜底：卡片被隐藏 / 标签页在后台时动画事件可能不来 */
+        calendarPickerCloseTimer = window.setTimeout(finish, 320);
+    }
+    function shiftCalendarMonth(delta) {
+        if (!calendarViewportEl || !calendarMonthH) return;
+        closeCalendarPicker(false);
+        var idx = calendarCurrentCenterIndex() + delta;
+        if (idx < 0 || idx >= calendarTotalMonths) return;
+        calendarScrollToMonthIndex(idx, false);
+    }
+    function selectCalendarDay(key, scrollToDate) {
+        var parts = String(key || '').split('-');
+        if (parts.length !== 3) return;
+        var y = Number(parts[0]);
+        var m = Number(parts[1]) - 1;
+        var d = Number(parts[2]);
+        if (!y || m < 0 || m > 11 || !d) return;
+        var idx = calendarIndexFor(y, m);
+        if (idx < 0 || idx >= calendarTotalMonths) return;
+        calendarSelectedKey = key;
+        calendarRenderedStart = -1;
+        calendarRenderedEnd = -1;
+        calendarRenderWindow(true);
+        calendarSyncHeader();
+        calendarUpdateReturnButton();
+        if (scrollToDate) calendarScrollToDateKey(key);
+    }
+    function goCalendarToday() {
+        closeCalendarPicker(true);
+        calendarSelectedKey = '';
+        calendarRenderedStart = -1;
+        calendarRenderedEnd = -1;
+        calendarRenderWindow(true);
+        if (!calendarViewportEl) return;
+        calendarScrollTo(calendarTodayTarget(true), false);
+    }
+    function applyCalendarPickerYear(year) {
+        if (year < calendarRangeStartYear || year > calendarEndYear()) return;
+        calendarPickerYear = year;
+        calendarPickerMonth = calendarClampPickerMonth(year, calendarPickerMonth);
+        calendarSyncPickerMonths();
+    }
+    function calendarTick() {
+        if (!calendarCardEl) return;
+        if (document.hidden) {
+            window.clearTimeout(calendarTimer);
+            calendarTimer = window.setTimeout(calendarTick, 1000);
+            return;
+        }
+        syncCalendarCard();
+    }
+    function syncCalendarCard(force) {
+        if (!calendarCardEl) return;
+        var now = new Date();
+        var hh = pad2(now.getHours());
+        var mm = pad2(now.getMinutes());
+        var ss = pad2(now.getSeconds());
+        var hm = hh + ':' + mm;
+        var todayKey = calendarDateKey(now);
+        var clockSig = hm + ':' + ss + '|' + todayKey;
+        if (force === true || clockSig !== calendarClockSig) {
+            calendarClockSig = clockSig;
+            setTextIfChanged(calendarCardEl.querySelector('[data-dr-cal-hm]'), hm);
+            setTextIfChanged(calendarCardEl.querySelector('[data-dr-cal-sec]'), ':' + ss);
+            var timeEl = calendarCardEl.querySelector('[data-dr-cal-time]');
+            if (timeEl) {
+                var iso = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate()) + 'T' + hm + ':' + ss;
+                if (timeEl.getAttribute('datetime') !== iso) timeEl.setAttribute('datetime', iso);
+            }
+            setTextIfChanged(calendarCardEl.querySelector('[data-dr-cal-date]'), calendarDateLabel(now));
+        }
+        if (force === true || todayKey !== calendarTodayKey) {
+            var monthKey = now.getFullYear() + '-' + pad2(now.getMonth() + 1);
+            if (monthKey !== calendarAnchorMonthKey) {
+                /* 跨月：按新的「今天」重建前后 10 年范围，并回到今天 */
+                closeCalendarPicker(false);
+                calendarInitRange(now);
+                calendarSelectedKey = '';
+                calendarDayInfoCache = {};
+                calendarViewYear = now.getFullYear();
+                calendarViewMonth = now.getMonth();
+                calendarPickerYear = calendarViewYear;
+                calendarPickerMonth = calendarViewMonth;
+                if (calendarCardEl) {
+                    var yearSelect = calendarCardEl.querySelector('[data-dr-cal-year]');
+                    if (yearSelect) yearSelect.innerHTML = calendarYearOptionsHtml(calendarViewYear);
+                    calendarSyncPickerMonths();
+                }
+                if (calendarTrackEl) {
+                    calendarRenderedStart = -1;
+                    calendarRenderedEnd = -1;
+                    calendarRenderedTodayCell = null;
+                    calendarTrackEl.style.height = (calendarTotalMonths * calendarMonthH) + 'px';
+                    var target = calendarTodayTarget(false);
+                    calendarScrollPos = target;
+                    calendarScrollTarget = target;
+                    calendarLastWrittenScroll = -1;
+                    if (calendarViewportEl) {
+                        calendarViewportEl.scrollTop = target;
+                        calendarLastWrittenScroll = calendarViewportEl.scrollTop;
+                    }
+                    calendarRenderWindow(true);
+                    calendarSyncHeader();
+                    calendarUpdateReturnButton();
+                }
+            } else {
+                calendarTodayKey = todayKey;
+                calendarRefreshToday();
+            }
+        }
+        window.clearTimeout(calendarTimer);
+        calendarTimer = window.setTimeout(calendarTick, Math.max(200, 1000 - now.getMilliseconds() + 15));
+    }
+    function onCalendarChange(event) {
+        if (!calendarCardEl || !event.target || !event.target.closest) return;
+        var select = event.target.closest('[data-dr-cal-year]');
+        if (!select) return;
+        var year = Number(select.value);
+        if (year >= calendarRangeStartYear && year <= calendarEndYear()) {
+            applyCalendarPickerYear(year);
+        } else {
+            select.value = String(calendarPickerYear);
+        }
+    }
+    function onCalendarOutsideClick(event) {
+        if (!calendarPickerOpen || !calendarCardEl) return;
+        if (calendarCardEl.contains(event.target)) return;
+        closeCalendarPicker();
+    }
+    function onCalendarKeydown(event) {
+        if (calendarPickerOpen && event.key === 'Escape') {
+            event.preventDefault();
+            closeCalendarPicker(true);
+        }
+    }
+    /* 鼠标 / 触控板在日期列表上滚动：一次滚轮约移动两行（36px × 2），
+       目标值累加后用 rAF 平滑逼近，带轻微惯性；始终夹在 [0, maxScroll]，边界不露空白 */
+    function onCalendarWheel(event) {
+        if (!calendarCardEl || !calendarViewportEl || event.ctrlKey) return;
+        if (!event.target || !event.target.closest || !event.target.closest('[data-dr-cal-stage]')) return;
+        if (calendarPickerOpen) closeCalendarPicker(false);
+        var dy = event.deltaY;
+        if (event.deltaMode === 1) dy *= 33;
+        else if (event.deltaMode === 2) dy *= 300;
+        if (!dy) return;
+        event.preventDefault();
+        var rows = calendarDayH || 36;
+        var amount = (dy / 100) * rows * 2;
+        var max = calendarMaxScroll();
+        var next = calendarScrollTarget + amount;
+        if (next < 0) next = 0;
+        if (next > max) next = max;
+        calendarScrollTarget = next;
+        calendarStartAnim();
+    }
+    function onCalendarVisibility() {
+        if (!document.hidden && calendarCardEl) syncCalendarCard();
     }
 
     function mulberry32(seed) {
@@ -2669,7 +3579,7 @@
                 ])
             +   '<p class="dr-route-desc">' + (latestText ? '最近更新 ' + esc(latestText) + ' · ' : '') + '一个人的独立博客，慢慢写，也慢慢改。</p>'
             +   '<div class="dr-route-actions">'
-            +       '<a class="dr-route-btn" href="' + esc(baseUrl() + 'feed.xml') + '" target="_blank" rel="noopener"><i class="ri-rss-line" aria-hidden="true"></i>RSS 订阅</a>'
+            +       '<a class="dr-route-btn" href="' + esc(baseUrl() + 'feed.xml') + '" target="_blank" rel="noopener" data-confirm-leave="RSS 订阅源" data-confirm-title="打开 RSS 订阅源" data-confirm-desc="地址 https://annie106.github.io/feed.xml 可直接粘进阅读器订阅；继续会打开原始 XML。" title="RSS 订阅：feed.xml"><i class="ri-rss-line" aria-hidden="true"></i>RSS 订阅</a>'
             +       '<a class="dr-route-btn" href="' + esc(baseUrl() + 'index.html?view=tags') + '"><i class="ri-price-tag-3-line" aria-hidden="true"></i>标签总览</a>'
             +   '</div>'
             + '</section>';
@@ -2753,7 +3663,7 @@
                 label: '反馈小贴士',
                 icon: 'ri-feedback-line',
                 title: '怎么说更有用',
-                text: '带上页面地址、浏览器和复现步骤；排版或功能问题最好附一张截图，定位起来会快很多。',
+                text: '带上页面地址、浏览器和复现步骤；排版或功能问题请详细描述，或在首页加为好友提交截图，定位起来会快很多。',
                 actions: ['<a class="dr-route-btn" href="' + esc(baseUrl()) + '" data-goto-home><i class="ri-home-5-line" aria-hidden="true"></i>回到首页</a>'],
             };
         }
@@ -3098,6 +4008,12 @@
             });
             return items;
         }
+        if (card.classList.contains('dr-calendar')) {
+            add('复制当前时间', 'ri-file-copy-line', function () {
+                copyCardText(calendarFullText(new Date()), '当前时间已复制');
+            });
+            return items;
+        }
         if (card.classList.contains('dr-stats-card')) {
             add('打开归档', 'ri-archive-line', function () {
                 navigateTo(baseUrl() + 'index.html?view=archive');
@@ -3180,9 +4096,21 @@
        以及 data-dr-view="blog|archive|..."，CSS 按它切换各子页的卡片组。 */
     var ROUTE_VIEW_IDS = ['home', 'blog', 'archive', 'tweaks', 'tags', 'about', 'music', 'article', 'feedback', 'thanks', 'comments'];
     var routeViewName = '';
+    /* 各视图两侧栏的滚动位置：离开时记下，回来时恢复，避免每次返回都把侧栏拉回顶部 */
+    var railScrollMemory = {};
     var routeViewObserver = null;
     var routeContentObserver = null;
     var routeMusicObserver = null;
+
+    /* 卡片入场动画只播一次：animationend 后打上 data-dr-entered，
+       CSS 会屏蔽之后的 animation，切视图隐藏再显示不再重播 */
+    function bindCardEnteredOnce(card) {
+        if (!card) return;
+        card.addEventListener('animationend', function (event) {
+            if (event.target !== card || event.animationName !== 'dr-card-in') return;
+            if (!card.hasAttribute('data-dr-entered')) card.setAttribute('data-dr-entered', '');
+        });
+    }
 
     function detectRailView() {
         var article = document.getElementById('view-article');
@@ -3201,15 +4129,24 @@
             else if (view === 'music') syncMusicCard();
             return;
         }
+        if (routeViewName && view !== routeViewName) {
+            railScrollMemory[routeViewName] = {
+                left: leftRail ? leftRail.scrollTop : 0,
+                right: rightRail ? rightRail.scrollTop : 0
+            };
+        }
         routeViewName = view;
+        if (calendarPickerOpen) closeCalendarPicker();
         var root = document.documentElement;
         root.classList.toggle('dr-home-visible', view === 'home');
         root.classList.toggle('dr-rail-visible', !!view);
         if (view) root.setAttribute('data-dr-view', view);
         else root.removeAttribute('data-dr-view');
-        /* 换视图相当于换了一套卡片：两边侧栏回到顶部，再按新内容更新滚动渐隐 */
-        if (leftRail) leftRail.scrollTop = 0;
-        if (rightRail) rightRail.scrollTop = 0;
+        if (view === 'home') calendarOnHomeShown();
+        /* 两侧栏按视图恢复各自的滚动位置（首次进入为顶部），不再每次切视图都归零 */
+        var savedRailScroll = view ? railScrollMemory[view] : null;
+        if (leftRail) leftRail.scrollTop = savedRailScroll ? savedRailScroll.left : 0;
+        if (rightRail) rightRail.scrollTop = savedRailScroll ? savedRailScroll.right : 0;
         if (view === 'article' || view === 'comments') syncArticleCards();
         if (view === 'music') syncMusicCard();
         /* 同步量一次（读尺寸会强制按新视图排版），下一帧再兜底一次 */
@@ -3302,6 +4239,55 @@
     function onCardActionClick(event) {
         var target = event.target;
         if (!target || !target.closest) return;
+        if (target.closest('[data-dr-cal-prev]')) {
+            event.preventDefault();
+            shiftCalendarMonth(-1);
+            return;
+        }
+        if (target.closest('[data-dr-cal-next]')) {
+            event.preventDefault();
+            shiftCalendarMonth(1);
+            return;
+        }
+        if (target.closest('[data-dr-cal-jump]')) {
+            event.preventDefault();
+            if (calendarPickerOpen) closeCalendarPicker(false);
+            else openCalendarPicker();
+            return;
+        }
+        var calYearStep = target.closest('[data-dr-cal-year-prev], [data-dr-cal-year-next]');
+        if (calYearStep) {
+            event.preventDefault();
+            var nextYear = calendarPickerYear + (calYearStep.hasAttribute('data-dr-cal-year-next') ? 1 : -1);
+            if (nextYear >= calendarRangeStartYear && nextYear <= calendarEndYear()) {
+                applyCalendarPickerYear(nextYear);
+            }
+            return;
+        }
+        var calPickMonth = target.closest('[data-dr-cal-month-pick]');
+        if (calPickMonth) {
+            event.preventDefault();
+            var yearSelect = calendarCardEl ? calendarCardEl.querySelector('[data-dr-cal-year]') : null;
+            var pickYear = yearSelect ? Number(yearSelect.value) : calendarPickerYear;
+            var pickMonth = Number(calPickMonth.getAttribute('data-dr-cal-month-pick')) - 1;
+            var idx = calendarIndexFor(pickYear, pickMonth);
+            if (idx >= 0 && idx < calendarTotalMonths) {
+                closeCalendarPicker(true);
+                calendarScrollToMonthIndex(idx, false);
+            }
+            return;
+        }
+        if (target.closest('[data-dr-cal-today], [data-dr-cal-return]')) {
+            event.preventDefault();
+            goCalendarToday();
+            return;
+        }
+        var calDay = target.closest('[data-dr-cal-day]');
+        if (calDay) {
+            event.preventDefault();
+            selectCalendarDay(calDay.getAttribute('data-dr-cal-day'), calDay.classList.contains('is-other'));
+            return;
+        }
         var shuffle = target.closest('[data-dr-random-shuffle]');
         if (shuffle) {
             event.preventDefault();
@@ -3583,6 +4569,8 @@
             weatherBody = weatherCard.querySelector('[data-dr-weather-body]');
             weatherStatusEl = weatherCard.querySelector('[data-dr-weather-status]');
             weatherRefreshBtn = weatherCard.querySelector('.dr-refresh');
+            bindCardEnteredOnce(weatherCard);
+            bindCardEnteredOnce(mobileWelcome);
             watchMobileRouteCards();
             watchHomeVisibility();
             /* 卡片已全部插入（首页底部四张 + 当前视图的照搬卡片）：补登记滚动渐显 */
@@ -3611,12 +4599,13 @@
         welcomeDateEl = leftRail.querySelector('[data-dr-date]');
         welcomeGreetingEl = leftRail.querySelector('[data-dr-greeting]');
 
-        /* 右栏：最近更新 + 精选置顶 + 今日一句 + 小站一览 + 站点年轮 + 标签 + 快捷入口 */
+        /* 右栏：日历与时间 + 最近更新 + 精选置顶 + 今日一句 + 小站一览 + 站点年轮 + 标签 + 快捷入口 */
         var posts = collectPosts();
         cachedTagStats = tagStatsOf(posts);
         var latest = latestPost(posts);
         var cards = [];
         var cardIndex = 0;
+        cards.push(calendarCardHtml(cardIndex++));
         if (latest) cards.push(latestCardHtml(latest, cardIndex++));
         var pinnedHtml = pinnedCardHtml(posts, cardIndex++);
         if (pinnedHtml) cards.push(pinnedHtml);
@@ -3630,8 +4619,9 @@
 
         rightRail = document.createElement('aside');
         rightRail.className = 'desktop-aside desktop-aside--right';
-        rightRail.setAttribute('aria-label', '博客动态与快捷入口');
+        rightRail.setAttribute('aria-label', '日历、博客动态与快捷入口');
         rightRail.innerHTML = cards.join('');
+        calendarCardEl = rightRail.querySelector('.dr-calendar');
 
         /* 首页卡片标记为 dr-home-only：非首页视图（dr-home-visible 不在）时隐藏，
            换由下方按当前视图显示的子页卡片；两组卡片共用两侧栏的定位与滚动规则。 */
@@ -3640,9 +4630,18 @@
         for (hi = 0; hi < rightRail.children.length; hi += 1) rightRail.children[hi].classList.add('dr-home-only');
         leftRail.insertAdjacentHTML('beforeend', buildRouteRailHtml('left'));
         rightRail.insertAdjacentHTML('beforeend', buildRouteRailHtml('right'));
+        var enteredCards = leftRail.querySelectorAll('.dr-card');
+        for (hi = 0; hi < enteredCards.length; hi += 1) bindCardEnteredOnce(enteredCards[hi]);
+        enteredCards = rightRail.querySelectorAll('.dr-card');
+        for (hi = 0; hi < enteredCards.length; hi += 1) bindCardEnteredOnce(enteredCards[hi]);
 
         leftRail.addEventListener('click', onCardActionClick);
         rightRail.addEventListener('click', onCardActionClick);
+        rightRail.addEventListener('change', onCalendarChange);
+        calendarCardEl.addEventListener('wheel', onCalendarWheel, { passive: false });
+        document.addEventListener('click', onCalendarOutsideClick);
+        document.addEventListener('keydown', onCalendarKeydown);
+        document.addEventListener('visibilitychange', onCalendarVisibility);
 
         document.body.appendChild(leftRail);
         document.body.appendChild(rightRail);
@@ -3656,6 +4655,8 @@
         initWeather();
         syncClock();
         watchHomeVisibility();
+        calendarInitScroll();
+        syncCalendarCard();
         scheduleRailScrollHints();
         watchWeatherVisibility();
     }

@@ -53,6 +53,14 @@
     --dr-skeleton: rgba(255, 255, 255, 0.09);
 }
 
+/* 入场动画每张卡只播一次：desktop-cards.js 在 animationend 后打上 data-dr-entered，
+   之后切视图被 display:none 隐藏再显示时不再重播（否则每次返回首页都像重新加载） */
+.desktop-aside .dr-card[data-dr-entered],
+.mobile-weather[data-dr-entered],
+.mobile-welcome[data-dr-entered] {
+    animation: none !important;
+}
+
 @media (min-width: 1500px) and (min-height: 740px) and (hover: hover) and (pointer: fine) {
     html.dr-rail-visible .desktop-aside {
         --dr-side: calc((var(--dr-vw, 100vw) - var(--max-width)) / 2);
@@ -789,6 +797,114 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
 .desktop-aside .dr-weather-retry:focus-visible {
     outline: 2px solid var(--card-accent);
     outline-offset: 2px;
+}
+
+/* ==================== 天气卡图标配色（按天气现象 + 昼夜切换） ====================
+   js/desktop-cards.js 的 renderWeather() 在天气卡上写 data-weather：
+   sunny / partly / night / cloudy / fog / rain / snow / thunder；
+   骨架、失败、切换地点重新定位时移除属性，回默认强调色。
+   只改天气图标的颜色（--dr-w-accent / --dr-w-ink），
+   卡片底色、描边、阴影保持原样，不跟着变色。 */
+.desktop-aside .dr-weather[data-weather],
+.mobile-weather[data-weather] {
+    --dr-w-accent: var(--card-accent);
+    --dr-w-ink: var(--color-text-secondary);
+}
+.desktop-aside .dr-weather[data-weather] .dr-wi-ink,
+.mobile-weather[data-weather] .dr-wi-ink {
+    stroke: var(--dr-w-ink);
+}
+.desktop-aside .dr-weather[data-weather] .dr-wi-sun,
+.mobile-weather[data-weather] .dr-wi-sun {
+    stroke: var(--dr-w-accent);
+}
+.desktop-aside .dr-weather[data-weather] .dr-wi-fill-sun,
+.mobile-weather[data-weather] .dr-wi-fill-sun {
+    fill: var(--dr-w-accent);
+}
+
+/* 浅色：每种天气给图标一个对应的低饱和色 */
+.desktop-aside .dr-weather[data-weather="sunny"],
+.mobile-weather[data-weather="sunny"] {
+    --dr-w-accent: #d98412;
+    --dr-w-ink: #9a825f;
+}
+.desktop-aside .dr-weather[data-weather="partly"],
+.mobile-weather[data-weather="partly"] {
+    --dr-w-accent: #dd8f22;
+    --dr-w-ink: #8294ab;
+}
+.desktop-aside .dr-weather[data-weather="night"],
+.mobile-weather[data-weather="night"] {
+    --dr-w-accent: #5d72b6;
+    --dr-w-ink: #7885a8;
+}
+.desktop-aside .dr-weather[data-weather="cloudy"],
+.mobile-weather[data-weather="cloudy"] {
+    --dr-w-accent: #7c8a9c;
+    --dr-w-ink: #798594;
+}
+.desktop-aside .dr-weather[data-weather="fog"],
+.mobile-weather[data-weather="fog"] {
+    --dr-w-accent: #7a8c88;
+    --dr-w-ink: #7b8985;
+}
+.desktop-aside .dr-weather[data-weather="rain"],
+.mobile-weather[data-weather="rain"] {
+    --dr-w-accent: #3d80c3;
+    --dr-w-ink: #6b89a8;
+}
+.desktop-aside .dr-weather[data-weather="snow"],
+.mobile-weather[data-weather="snow"] {
+    --dr-w-accent: #5c99cc;
+    --dr-w-ink: #7e98af;
+}
+.desktop-aside .dr-weather[data-weather="thunder"],
+.mobile-weather[data-weather="thunder"] {
+    --dr-w-accent: #7756cf;
+    --dr-w-ink: #8278a0;
+}
+
+/* 深色：图标色提亮一档，避免在深色卡面上发脏 */
+[data-theme="dark"] .desktop-aside .dr-weather[data-weather="sunny"],
+[data-theme="dark"] .mobile-weather[data-weather="sunny"] {
+    --dr-w-accent: #f2b45c;
+    --dr-w-ink: #cdb896;
+}
+[data-theme="dark"] .desktop-aside .dr-weather[data-weather="partly"],
+[data-theme="dark"] .mobile-weather[data-weather="partly"] {
+    --dr-w-accent: #efb25a;
+    --dr-w-ink: #a9b6c8;
+}
+[data-theme="dark"] .desktop-aside .dr-weather[data-weather="night"],
+[data-theme="dark"] .mobile-weather[data-weather="night"] {
+    --dr-w-accent: #9fb2ec;
+    --dr-w-ink: #a8b2cc;
+}
+[data-theme="dark"] .desktop-aside .dr-weather[data-weather="cloudy"],
+[data-theme="dark"] .mobile-weather[data-weather="cloudy"] {
+    --dr-w-accent: #a9b5c6;
+    --dr-w-ink: #aeb8c6;
+}
+[data-theme="dark"] .desktop-aside .dr-weather[data-weather="fog"],
+[data-theme="dark"] .mobile-weather[data-weather="fog"] {
+    --dr-w-accent: #a9b6b2;
+    --dr-w-ink: #a9b3b0;
+}
+[data-theme="dark"] .desktop-aside .dr-weather[data-weather="rain"],
+[data-theme="dark"] .mobile-weather[data-weather="rain"] {
+    --dr-w-accent: #79b2ec;
+    --dr-w-ink: #9bb1c9;
+}
+[data-theme="dark"] .desktop-aside .dr-weather[data-weather="snow"],
+[data-theme="dark"] .mobile-weather[data-weather="snow"] {
+    --dr-w-accent: #a9d3f2;
+    --dr-w-ink: #b3c4d4;
+}
+[data-theme="dark"] .desktop-aside .dr-weather[data-weather="thunder"],
+[data-theme="dark"] .mobile-weather[data-weather="thunder"] {
+    --dr-w-accent: #b79cf4;
+    --dr-w-ink: #b2a9c9;
 }
 
 /* ==================== 手机天气摘要卡（≤720px，正常文档流） ====================
@@ -3021,6 +3137,395 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-tag-chip:hover {
     text-decoration: none;
 }
 
+/* ==================== 日历与时间卡 ====================
+   卡片背景 / 描边 / 阴影沿用默认主题（不覆盖 .dr-card 的卡面）；
+   灰黑主题只作用在文字与日期状态：字体黑 / 灰层次，今天深灰，选中浅灰；
+   左侧「日历」图标沿用 `.dr-card-label i` 的全站强调色，不随本卡改变。 */
+.desktop-aside .dr-calendar {
+    --cal-ink: var(--color-text-primary);
+    --cal-ink-2: var(--color-text-secondary);
+    --cal-ink-3: var(--color-text-tertiary);
+    --cal-line: var(--color-divider);
+    --cal-soft: rgba(17, 17, 17, 0.05);
+    --cal-select-bg: #ececef;
+    --cal-select-ring: #c6c6cc;
+    --cal-today-bg: #3f3f46;
+    --cal-today-hover: #2f2f35;
+    --cal-today-fg: #ffffff;
+}
+[data-theme="dark"] .desktop-aside .dr-calendar {
+    --cal-soft: rgba(255, 255, 255, 0.08);
+    --cal-select-bg: rgba(255, 255, 255, 0.16);
+    --cal-select-ring: rgba(255, 255, 255, 0.36);
+    --cal-today-bg: #d4d4d8;
+    --cal-today-hover: #e6e6ea;
+    --cal-today-fg: #18181b;
+}
+.desktop-aside .dr-cal-nav {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    margin-right: -4px;
+}
+.desktop-aside .dr-cal-arrow,
+.desktop-aside .dr-cal-ym {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--cal-ink-2);
+    font: inherit;
+    cursor: pointer;
+}
+.desktop-aside .dr-cal-arrow {
+    width: 22px;
+    font-size: 1rem;
+    line-height: 1;
+}
+.desktop-aside .dr-cal-arrow i {
+    display: block;
+    line-height: 1;
+}
+.desktop-aside .dr-cal-ym {
+    padding: 0 6px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.desktop-aside .dr-cal-arrow:disabled {
+    opacity: 0.32;
+    cursor: default;
+}
+html:not(.is-touch-input) .desktop-aside .dr-cal-arrow:hover:not(:disabled),
+html:not(.is-touch-input) .desktop-aside .dr-cal-ym:hover {
+    background: var(--cal-soft);
+    color: var(--cal-ink);
+}
+.desktop-aside .dr-cal-clock {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 4px;
+    margin-bottom: 10px;
+    min-width: 0;
+}
+.desktop-aside .dr-cal-clock-main {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.desktop-aside .dr-cal-time {
+    display: inline-flex;
+    align-items: baseline;
+    color: var(--cal-ink);
+    font-size: 1.7rem;
+    font-weight: 600;
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+}
+.desktop-aside .dr-cal-sec {
+    margin-left: 1px;
+    color: var(--cal-ink-2);
+    font-size: 0.6em;
+    font-weight: 500;
+    letter-spacing: 0;
+}
+.desktop-aside .dr-cal-date {
+    color: var(--cal-ink-2);
+    font-size: 0.7rem;
+    font-weight: 500;
+    line-height: 1.5;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.desktop-aside .dr-cal-picker {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    top: 42px;
+    z-index: 8;
+    padding: 10px;
+    border: 1px solid var(--menu-border);
+    border-radius: 12px;
+    background: var(--menu-bg);
+    box-shadow: var(--menu-shadow);
+    color: var(--color-text-primary);
+    cursor: default;
+    transform-origin: top center;
+}
+.desktop-aside .dr-cal-picker[hidden] {
+    display: none;
+}
+.desktop-aside .dr-cal-picker:not([hidden]) {
+    animation: dr-cal-picker-in var(--dur-2) var(--ease-out) both;
+}
+.desktop-aside .dr-cal-picker.is-closing {
+    animation: dr-cal-picker-out var(--dur-1) var(--ease-exit) both;
+    pointer-events: none;
+}
+@keyframes dr-cal-picker-in {
+    from { opacity: 0; transform: translateY(-6px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes dr-cal-picker-out {
+    from { opacity: 1; transform: translateY(0) scale(1); }
+    to { opacity: 0; transform: translateY(-5px) scale(0.98); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .desktop-aside .dr-cal-picker:not([hidden]),
+    .desktop-aside .dr-cal-picker.is-closing {
+        animation: none;
+    }
+}
+.desktop-aside .dr-cal-picker-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 8px;
+}
+.desktop-aside .dr-cal-year {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 26px;
+    padding: 0 4px;
+    border: 1px solid var(--menu-border);
+    border-radius: 7px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.74rem;
+    font-weight: 600;
+    text-align: center;
+    text-align-last: center;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+.desktop-aside .dr-cal-months {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    margin-bottom: 8px;
+}
+.desktop-aside .dr-cal-month {
+    height: 26px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.68rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+.desktop-aside .dr-cal-month.is-active {
+    background: var(--cal-today-bg);
+    color: var(--cal-today-fg);
+    font-weight: 600;
+}
+.desktop-aside .dr-cal-today-btn {
+    width: 100%;
+    height: 28px;
+    padding: 0;
+    border: 1px solid var(--menu-border);
+    border-radius: 7px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+html:not(.is-touch-input) .desktop-aside .dr-cal-month:hover:not(.is-active):not(:disabled),
+html:not(.is-touch-input) .desktop-aside .dr-cal-today-btn:hover {
+    background: var(--cal-soft);
+    color: var(--cal-ink);
+}
+.desktop-aside .dr-cal-month:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+/* 连续月份列表：固定 232px 视口 + 虚拟化轨道；月度块 254px = 标题 22 + 星期 16 + 6 行 × 36 */
+.desktop-aside .dr-cal-stage {
+    position: relative;
+}
+.desktop-aside .dr-cal-viewport {
+    position: relative;
+    height: 232px;
+    overflow: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+.desktop-aside .dr-cal-track {
+    position: relative;
+    width: 100%;
+}
+.desktop-aside .dr-cal-mblock {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 254px;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+.desktop-aside .dr-cal-mtitle {
+    box-sizing: border-box;
+    height: 22px;
+    padding: 0;
+    border-top: 1px solid var(--cal-line);
+    color: var(--cal-ink-2);
+    font-size: 0.66rem;
+    font-weight: 600;
+    line-height: 21px;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.desktop-aside .dr-cal-weekrow {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    height: 16px;
+    text-align: center;
+}
+.desktop-aside .dr-cal-week {
+    height: 16px;
+    padding: 0;
+    color: var(--cal-ink-3);
+    font-size: 0.6rem;
+    font-weight: 500;
+    line-height: 16px;
+}
+.desktop-aside .dr-cal-week.is-weekend {
+    color: var(--cal-ink-2);
+}
+.desktop-aside .dr-cal-days {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    text-align: center;
+}
+.desktop-aside .dr-cal-day {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    min-width: 0;
+    height: 36px;
+    padding: 0 2px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--cal-ink);
+    font: inherit;
+    box-sizing: border-box;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+.desktop-aside .dr-cal-return {
+    flex: none;
+    align-self: flex-start;
+    height: 20px;
+    margin-top: 4px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--cal-ink-2);
+    font: inherit;
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 20px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.desktop-aside .dr-cal-return[hidden] {
+    display: none;
+}
+html:not(.is-touch-input) .desktop-aside .dr-cal-return:hover {
+    background: transparent;
+    color: var(--cal-ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.desktop-aside .dr-cal-num {
+    font-size: 0.72rem;
+    font-weight: 500;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+}
+.desktop-aside .dr-cal-lbl {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--cal-ink-3);
+    font-size: 0.5rem;
+    font-weight: 500;
+    line-height: 1.2;
+    letter-spacing: -0.04em;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.desktop-aside .dr-cal-lbl:empty::before {
+    content: "\00a0";
+}
+.desktop-aside .dr-cal-day.is-holiday .dr-cal-lbl,
+.desktop-aside .dr-cal-day.is-term .dr-cal-lbl {
+    color: var(--cal-ink);
+    font-weight: 600;
+    letter-spacing: -0.03em;
+}
+.desktop-aside .dr-cal-day.is-other {
+    opacity: 0.34;
+}
+.desktop-aside .dr-cal-day.is-selected:not(.is-today) {
+    background: var(--cal-select-bg);
+    box-shadow: inset 0 0 0 1.5px var(--cal-select-ring);
+}
+.desktop-aside .dr-cal-day.is-today {
+    background: var(--cal-today-bg);
+    color: var(--cal-today-fg);
+}
+.desktop-aside .dr-cal-day.is-today .dr-cal-num {
+    font-weight: 700;
+}
+.desktop-aside .dr-cal-day.is-today .dr-cal-lbl {
+    color: inherit;
+    opacity: 0.8;
+}
+html:not(.is-touch-input) .desktop-aside .dr-cal-day:hover {
+    background: var(--cal-soft);
+}
+html:not(.is-touch-input) .desktop-aside .dr-cal-day.is-selected:not(.is-today):hover {
+    background: var(--cal-select-bg);
+}
+html:not(.is-touch-input) .desktop-aside .dr-cal-day.is-today:hover {
+    background: var(--cal-today-hover);
+}
+.desktop-aside .dr-cal-arrow:focus-visible,
+.desktop-aside .dr-cal-ym:focus-visible,
+.desktop-aside .dr-cal-day:focus-visible,
+.desktop-aside .dr-cal-return:focus-visible,
+.desktop-aside .dr-cal-year:focus-visible,
+.desktop-aside .dr-cal-month:focus-visible,
+.desktop-aside .dr-cal-today-btn:focus-visible {
+    outline: 2px solid var(--cal-ink);
+    outline-offset: 1px;
+}
+
 /* ==================== 小站一览 ==================== */
 .desktop-aside .dr-stats {
     display: grid;
@@ -3640,6 +4145,73 @@ html:not(.is-touch-input) .desktop-aside .dr-foot-item:hover .dr-foot-item-title
         font-size: 0.74rem;
     }
 
+    .desktop-aside .dr-cal-clock {
+        gap: 8px;
+        margin-bottom: 12px;
+    }
+    .desktop-aside .dr-cal-clock-main {
+        gap: 4px;
+    }
+    .desktop-aside .dr-cal-time {
+        font-size: 1.95rem;
+    }
+    .desktop-aside .dr-cal-date {
+        font-size: 0.78rem;
+    }
+    .desktop-aside .dr-cal-arrow {
+        width: 24px;
+        height: 24px;
+        font-size: 1.08rem;
+    }
+    .desktop-aside .dr-cal-ym {
+        height: 24px;
+        padding: 0 7px;
+        font-size: 0.8rem;
+    }
+    .desktop-aside .dr-cal-picker {
+        left: 10px;
+        right: 10px;
+        top: 48px;
+        padding: 12px;
+    }
+    .desktop-aside .dr-cal-year {
+        height: 28px;
+        font-size: 0.8rem;
+    }
+    .desktop-aside .dr-cal-month {
+        height: 28px;
+        font-size: 0.74rem;
+    }
+    .desktop-aside .dr-cal-today-btn {
+        height: 30px;
+        font-size: 0.76rem;
+    }
+    .desktop-aside .dr-cal-mtitle {
+        font-size: 0.72rem;
+    }
+    .desktop-aside .dr-cal-week {
+        font-size: 0.68rem;
+    }
+    .desktop-aside .dr-cal-day {
+        gap: 2px;
+        border-radius: 8px;
+    }
+    .desktop-aside .dr-cal-num {
+        font-size: 0.8rem;
+    }
+    .desktop-aside .dr-cal-lbl {
+        font-size: 0.55rem;
+        letter-spacing: 0;
+    }
+    .desktop-aside .dr-cal-day.is-holiday .dr-cal-lbl,
+    .desktop-aside .dr-cal-day.is-term .dr-cal-lbl {
+        letter-spacing: 0;
+    }
+    .desktop-aside .dr-cal-return {
+        margin-top: 5px;
+        font-size: 0.72rem;
+    }
+
     .desktop-aside .dr-stats {
         gap: 10px;
     }
@@ -4147,6 +4719,240 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-route-tagrow:hov
     .desktop-aside .dr-route-metric strong { font-size: 0.86rem; }
 }
 
+/* ==================== 卡片功能性按钮：过渡与按压反馈 ====================
+   统一补齐卡片里可点控件的过渡：日历、天气位置面板、随机 / 标签 / 快捷入口 /
+   路由按钮与行项目、标题链接。只补 transition 与 :active 反馈，不改尺寸、
+   配色与布局；颜色一并过渡到 border-color / box-shadow，避免深色悬停描边跳变。
+   触屏没有 hover，所以 :active 不套 html:not(.is-touch-input)，按下去就有反馈。 */
+
+/* 日历卡：翻月 / 年月面板 / 日期选中 / 回到今日 */
+.desktop-aside .dr-cal-arrow,
+.desktop-aside .dr-cal-ym {
+    transition: color var(--transition-fast), background-color var(--transition-fast),
+        opacity var(--transition-fast), transform var(--dur-1) var(--ease-standard);
+}
+.desktop-aside .dr-cal-arrow:active:not(:disabled),
+.desktop-aside .dr-cal-ym:active {
+    transform: scale(0.93);
+}
+.desktop-aside .dr-cal-year {
+    transition: background-color var(--transition-fast), border-color var(--transition-fast),
+        color var(--transition-fast);
+}
+html:not(.is-touch-input) .desktop-aside .dr-cal-year:hover {
+    background: var(--cal-soft);
+}
+.desktop-aside .dr-cal-month {
+    transition: color var(--transition-fast), background-color var(--transition-fast),
+        border-color var(--transition-fast), opacity var(--transition-fast),
+        transform var(--dur-1) var(--ease-standard);
+}
+.desktop-aside .dr-cal-month:active:not(.is-active):not(:disabled) {
+    transform: scale(0.94);
+}
+.desktop-aside .dr-cal-today-btn {
+    transition: color var(--transition-fast), background-color var(--transition-fast),
+        border-color var(--transition-fast), transform var(--dur-1) var(--ease-standard);
+}
+.desktop-aside .dr-cal-today-btn:active {
+    transform: scale(0.98);
+}
+.desktop-aside .dr-cal-return {
+    transition: color var(--transition-fast), opacity var(--transition-fast);
+}
+.desktop-aside .dr-cal-return:active {
+    opacity: 0.62;
+}
+.desktop-aside .dr-cal-day {
+    transition: background-color var(--transition-fast), color var(--transition-fast),
+        box-shadow var(--transition-fast), opacity var(--transition-fast),
+        transform var(--dur-1) var(--ease-standard);
+}
+.desktop-aside .dr-cal-day:active {
+    transform: scale(0.93);
+}
+
+/* 桌面天气卡按钮：补 box-shadow / transform 过渡与按压缩放 */
+.desktop-aside .dr-locate {
+    transition: color var(--transition-fast), background-color var(--transition-fast),
+        box-shadow var(--transition-fast), transform var(--dur-1) var(--ease-standard);
+}
+.desktop-aside .dr-locate:active {
+    transform: scale(0.97);
+}
+.desktop-aside .dr-refresh,
+.desktop-aside .dr-loc-close {
+    transition: color var(--transition-fast), background-color var(--transition-fast),
+        box-shadow var(--transition-fast), transform var(--dur-1) var(--ease-standard);
+}
+.desktop-aside .dr-refresh:active,
+.desktop-aside .dr-loc-close:active {
+    transform: scale(0.88);
+}
+.desktop-aside .dr-loc-action {
+    transition: background-color var(--transition-fast), border-color var(--transition-fast),
+        transform var(--dur-1) var(--ease-standard);
+}
+.desktop-aside .dr-loc-action:active {
+    transform: scale(0.985);
+}
+.desktop-aside .dr-loc-submit {
+    transition: background-color var(--transition-fast), transform var(--dur-1) var(--ease-standard);
+}
+.desktop-aside .dr-loc-submit:active {
+    transform: translateY(1px) scale(0.98);
+}
+.desktop-aside .dr-loc-result {
+    transition: background-color var(--transition-fast), border-color var(--transition-fast),
+        transform var(--dur-1) var(--ease-standard);
+}
+.desktop-aside .dr-loc-result:active {
+    transform: scale(0.98);
+}
+.desktop-aside .dr-weather-retry {
+    transition: color var(--transition-fast), background-color var(--transition-fast),
+        border-color var(--transition-fast), transform var(--dur-1) var(--ease-standard);
+}
+.desktop-aside .dr-weather-retry:active {
+    transform: scale(0.96);
+}
+.desktop-aside .dr-loc-input,
+.mobile-weather .dr-loc-input {
+    transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+/* 手机天气提示条里的「精确定位」与关闭按钮 */
+.mobile-weather .dr-ip-precise {
+    transition: color var(--transition-fast), opacity var(--transition-fast);
+}
+.mobile-weather .dr-ip-precise:active {
+    opacity: 0.62;
+}
+.mobile-weather .dr-ip-hint-close {
+    transition: color var(--transition-fast), background-color var(--transition-fast),
+        transform var(--dur-1) var(--ease-standard);
+}
+.mobile-weather .dr-ip-hint-close:active {
+    transform: scale(0.85);
+    background-color: var(--color-tag-bg);
+    color: var(--color-text-primary);
+}
+[data-theme="dark"] .mobile-weather .dr-ip-hint-close:active {
+    background-color: var(--card-control-bg-hover);
+}
+
+/* 药丸按钮 / 方形快捷入口 / 路由按钮：按下轻微缩小 + 抬底（悬停没变时触屏也有反馈） */
+.desktop-aside .dr-quick-link,
+.m-card.dr-links .dr-quick-link,
+.desktop-aside .dr-random-shuffle,
+.m-card.dr-random .dr-random-shuffle,
+.desktop-aside .dr-tag-chip,
+.m-route-cards .dr-tag-chip,
+.desktop-aside .dr-route-btn,
+.m-route-cards .dr-route-btn,
+.desktop-aside .dr-route-search-btn,
+.m-route-cards .dr-route-search-btn {
+    transition: color var(--transition-fast), background-color var(--transition-fast),
+        border-color var(--transition-fast), transform var(--dur-1) var(--ease-standard);
+}
+.desktop-aside .dr-quick-link:active,
+.m-card.dr-links .dr-quick-link:active,
+.desktop-aside .dr-random-shuffle:active,
+.m-card.dr-random .dr-random-shuffle:active,
+.desktop-aside .dr-tag-chip:active,
+.m-route-cards .dr-tag-chip:active,
+.desktop-aside .dr-route-btn:active,
+.m-route-cards .dr-route-btn:active {
+    transform: scale(0.97);
+    background: var(--color-tag-bg);
+    color: var(--color-text-primary);
+}
+.desktop-aside .dr-route-search-btn:active,
+.m-route-cards .dr-route-search-btn:active {
+    transform: scale(0.985);
+    background: var(--color-tag-bg);
+    color: var(--color-text-primary);
+}
+[data-theme="dark"] .desktop-aside .dr-quick-link:active,
+[data-theme="dark"] .m-card.dr-links .dr-quick-link:active,
+[data-theme="dark"] .desktop-aside .dr-random-shuffle:active,
+[data-theme="dark"] .m-card.dr-random .dr-random-shuffle:active,
+[data-theme="dark"] .desktop-aside .dr-tag-chip:active,
+[data-theme="dark"] .m-route-cards .dr-tag-chip:active,
+[data-theme="dark"] .desktop-aside .dr-route-btn:active,
+[data-theme="dark"] .m-route-cards .dr-route-btn:active,
+[data-theme="dark"] .desktop-aside .dr-route-search-btn:active,
+[data-theme="dark"] .m-route-cards .dr-route-search-btn:active {
+    background: var(--card-control-bg-hover);
+    color: var(--color-text-primary);
+}
+/* 折叠项 / 列表行（归档年份、折腾条目、热门标签、精选置顶）：补颜色与描边过渡 */
+.desktop-aside .dr-route-year,
+.desktop-aside .dr-route-ov-item,
+.desktop-aside .dr-route-tagrow,
+.m-route-cards .dr-route-year,
+.m-route-cards .dr-route-ov-item,
+.m-route-cards .dr-route-tagrow,
+.desktop-aside .dr-pin-link,
+.m-route-cards .dr-pin-link {
+    transition: background-color var(--transition-fast), color var(--transition-fast),
+        border-color var(--transition-fast);
+}
+.desktop-aside .dr-route-year:active,
+.desktop-aside .dr-route-ov-item:active,
+.desktop-aside .dr-route-tagrow:active,
+.desktop-aside .dr-pin-link:active,
+.m-route-cards .dr-route-year:active,
+.m-route-cards .dr-route-ov-item:active,
+.m-route-cards .dr-route-tagrow:active,
+.m-route-cards .dr-pin-link:active {
+    background: var(--color-tag-bg);
+    color: var(--color-text-primary);
+}
+[data-theme="dark"] .desktop-aside .dr-route-year:active,
+[data-theme="dark"] .desktop-aside .dr-route-ov-item:active,
+[data-theme="dark"] .desktop-aside .dr-route-tagrow:active,
+[data-theme="dark"] .desktop-aside .dr-pin-link:active,
+[data-theme="dark"] .m-route-cards .dr-route-year:active,
+[data-theme="dark"] .m-route-cards .dr-route-ov-item:active,
+[data-theme="dark"] .m-route-cards .dr-route-tagrow:active,
+[data-theme="dark"] .m-route-cards .dr-pin-link:active {
+    background: var(--card-control-bg-hover);
+    color: var(--color-text-primary);
+}
+.desktop-aside .dr-pin-link:active .dr-pin-title,
+.m-route-cards .dr-pin-link:active .dr-pin-title {
+    color: var(--card-accent);
+}
+
+/* 标题链接 / 次级链接：文字过渡补齐（手机随机与足迹标题原来直接跳色），
+   触屏按下时同样有强调色反馈 */
+.desktop-aside .dr-latest-more,
+.m-route-cards .dr-latest-more,
+.desktop-aside .dr-tag-count,
+.m-route-cards .dr-tag-count,
+.m-card.dr-random .dr-random-all,
+.m-card.dr-random .dr-random-title,
+.m-card.dr-footprint .dr-foot-item-title {
+    transition: color var(--transition-fast);
+}
+.desktop-aside .dr-latest-link:active .dr-latest-title,
+.m-route-cards .dr-latest-link:active .dr-latest-title,
+.desktop-aside .dr-random-link:active .dr-random-title,
+.m-card.dr-random .dr-random-link:active .dr-random-title,
+.desktop-aside .dr-foot-item:active .dr-foot-item-title,
+.m-card.dr-footprint .dr-foot-item:active .dr-foot-item-title,
+.desktop-aside .dr-route-related-link:active .dr-route-related-title,
+.m-route-cards .dr-route-related-link:active .dr-route-related-title {
+    color: var(--card-accent);
+}
+.desktop-aside .dr-latest-link:active .dr-latest-more,
+.m-route-cards .dr-latest-link:active .dr-latest-more,
+.desktop-aside .dr-random-all:active,
+.m-card.dr-random .dr-random-all:active {
+    color: var(--color-text-primary);
+}
+
 @keyframes dr-card-in {
     from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: translateY(0); }
@@ -4244,6 +5050,80 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-route-tagrow:hov
     }
     html:not(.is-touch-input) .desktop-aside .dr-latest-link:hover .dr-latest-more i {
         transform: none;
+    }
+}
+
+/* 卡片功能性按钮的过渡 / 按压反馈：减少动态效果时全部直切 */
+@media (prefers-reduced-motion: reduce) {
+    .desktop-aside .dr-cal-arrow,
+    .desktop-aside .dr-cal-ym,
+    .desktop-aside .dr-cal-year,
+    .desktop-aside .dr-cal-month,
+    .desktop-aside .dr-cal-today-btn,
+    .desktop-aside .dr-cal-return,
+    .desktop-aside .dr-cal-day,
+    .desktop-aside .dr-locate,
+    .desktop-aside .dr-refresh,
+    .desktop-aside .dr-loc-close,
+    .desktop-aside .dr-loc-action,
+    .desktop-aside .dr-loc-submit,
+    .desktop-aside .dr-loc-result,
+    .desktop-aside .dr-weather-retry,
+    .desktop-aside .dr-loc-input,
+    .mobile-weather .dr-loc-input,
+    .mobile-weather .dr-ip-precise,
+    .mobile-weather .dr-ip-hint-close,
+    .desktop-aside .dr-quick-link,
+    .m-card.dr-links .dr-quick-link,
+    .desktop-aside .dr-random-shuffle,
+    .m-card.dr-random .dr-random-shuffle,
+    .desktop-aside .dr-tag-chip,
+    .m-route-cards .dr-tag-chip,
+    .desktop-aside .dr-route-btn,
+    .m-route-cards .dr-route-btn,
+    .desktop-aside .dr-route-search-btn,
+    .m-route-cards .dr-route-search-btn,
+    .desktop-aside .dr-route-year,
+    .desktop-aside .dr-route-ov-item,
+    .desktop-aside .dr-route-tagrow,
+    .m-route-cards .dr-route-year,
+    .m-route-cards .dr-route-ov-item,
+    .m-route-cards .dr-route-tagrow,
+    .desktop-aside .dr-pin-link,
+    .m-route-cards .dr-pin-link,
+    .desktop-aside .dr-latest-more,
+    .m-route-cards .dr-latest-more,
+    .desktop-aside .dr-tag-count,
+    .m-route-cards .dr-tag-count,
+    .m-card.dr-random .dr-random-all,
+    .m-card.dr-random .dr-random-title,
+    .m-card.dr-footprint .dr-foot-item-title {
+        transition: none !important;
+    }
+    .desktop-aside .dr-cal-arrow:active,
+    .desktop-aside .dr-cal-ym:active,
+    .desktop-aside .dr-cal-month:active,
+    .desktop-aside .dr-cal-today-btn:active,
+    .desktop-aside .dr-cal-day:active,
+    .desktop-aside .dr-locate:active,
+    .desktop-aside .dr-refresh:active,
+    .desktop-aside .dr-loc-close:active,
+    .desktop-aside .dr-loc-action:active,
+    .desktop-aside .dr-loc-submit:active,
+    .desktop-aside .dr-loc-result:active,
+    .desktop-aside .dr-weather-retry:active,
+    .mobile-weather .dr-ip-hint-close:active,
+    .desktop-aside .dr-quick-link:active,
+    .m-card.dr-links .dr-quick-link:active,
+    .desktop-aside .dr-random-shuffle:active,
+    .m-card.dr-random .dr-random-shuffle:active,
+    .desktop-aside .dr-tag-chip:active,
+    .m-route-cards .dr-tag-chip:active,
+    .desktop-aside .dr-route-btn:active,
+    .m-route-cards .dr-route-btn:active,
+    .desktop-aside .dr-route-search-btn:active,
+    .m-route-cards .dr-route-search-btn:active {
+        transform: none !important;
     }
 }
 

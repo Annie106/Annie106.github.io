@@ -3051,6 +3051,37 @@
         .dr-skel-quote .dr-skel-keys { width: 64px; height: 9px; }
         .dr-skel-quote .dr-skel-ref { flex: none; width: 48px; height: 9px; }
 
+        .dr-skel-calendar .dr-skel-cal-time {
+            width: 86px;
+            height: 26px;
+            margin-bottom: 7px;
+        }
+        .dr-skel-calendar .dr-skel-cal-date {
+            width: 84px;
+            height: 10px;
+            margin-bottom: 12px;
+        }
+        .dr-skel-calendar .dr-skel-cal-grid {
+            display: grid;
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+            justify-items: center;
+            gap: 4px 0;
+            padding-top: 9px;
+            border-top: 1px solid var(--sk-card-border);
+        }
+        .dr-skel-calendar .dr-skel-cal-week {
+            width: 8px;
+            height: 7px;
+            border-radius: 3px;
+            background: var(--sk-fill-soft);
+        }
+        .dr-skel-calendar .dr-skel-cal-day {
+            width: 15px;
+            height: 33px;
+            border-radius: 5px;
+            background: var(--sk-fill);
+        }
+
         .dr-skel-stats .dr-skel-cols {
             display: grid;
             grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3348,6 +3379,10 @@
             .dr-skel-latest .dr-skel-meta { margin-bottom: 16px; }
             .dr-skel-quote .dr-skel-lines { gap: 11px; }
             .dr-skel-quote .dr-skel-line { height: 14px; }
+            .dr-skel-calendar .dr-skel-cal-time { width: 96px; height: 30px; }
+            .dr-skel-calendar .dr-skel-cal-date { width: 94px; height: 11px; }
+            .dr-skel-calendar .dr-skel-cal-grid { padding-top: 11px; }
+            .dr-skel-calendar .dr-skel-cal-day { width: 18px; height: 33px; }
             .dr-skel-stats .dr-skel-num { width: 38px; height: 23px; }
         }
         @media (max-width: 860px) {
@@ -4420,6 +4455,14 @@
             line-height: 1.78;
             letter-spacing: -0.01em;
             color: var(--color-text-primary);
+            /* 兜底：任何超长单词 / URL / 行内代码 / 表格都不许把正文列撑宽。
+               anywhere 会参与 min-content 计算，grid / flex 子项也不会被顶开；
+               正常排版不受影响，只有一行放不下时才会在词内断开。 */
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+        .article-content a {
+            overflow-wrap: anywhere;
         }
         .embedded-article-wrap {
             position: relative;
@@ -4839,6 +4882,8 @@
             border: 1px solid var(--color-border-light);
             border-radius: calc(var(--radius-card) - 2px);
             background: var(--color-surface);
+            /* 兜底横向滚动：就算遇到实在无法断行的内容，也只在本块内部滚，
+               不把整页撑宽。普通长代码行由下面的 pre-wrap 直接折行。 */
             overflow-x: auto;
             -webkit-overflow-scrolling: touch;
             font-size: 0.84rem;
@@ -4847,15 +4892,29 @@
         }
         .article-content pre code {
             display: block;
-            width: max-content;
-            min-width: 100%;
+            max-width: 100%;
             padding: 0;
             border-radius: 0;
             background: transparent;
             font-size: inherit;
             line-height: inherit;
-            white-space: pre;
-            overflow-wrap: normal;
+            /* 代码块内统一折行：复制出来仍是原换行，屏幕阅读宽度内不再出现
+               横向滚动条，也不需要每篇文章手动把长行拆短。 */
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+        /* 正文里直接写的 HTML 表格 / 嵌入媒体同样收进容器宽度 */
+        .article-content table {
+            display: block;
+            max-width: 100%;
+            overflow-x: auto;
+            border-collapse: collapse;
+        }
+        .article-content iframe,
+        .article-content video,
+        .article-content svg {
+            max-width: 100%;
         }
         /* 正文图片：之前文章都是纯文字或内嵌页，没有图片样式，
            直接塞 <img> 会按原图尺寸撑破 860px 的正文列。
@@ -6154,8 +6213,15 @@
         #view-music {
             /* 顶栏和「返回」之间别留一大块空白，收紧到最小 */
             padding-top: 4px;
-            /* 右下角播放条是 fixed，底部留出位置，别让它压住最后一行 */
-            padding-bottom: 96px;
+            /* 音乐视图里迷你播放条不会出现（music/ui.js 的 syncDock 在该视图主动隐藏），
+               不再预留底部 96px，否则曲目注记和页脚之间会多出一大块空白 */
+            padding-bottom: 0;
+        }
+
+        /* 音乐页底部的注记直接贴页脚：页面自身不再留 96px，页脚间距也收到
+           和评论页一样的 20px，避免注记与页脚分割线之间出现一大块空白 */
+        #view-music.active-view ~ .site-footer {
+            margin-top: 20px;
         }
 
         .music-view-nav {
