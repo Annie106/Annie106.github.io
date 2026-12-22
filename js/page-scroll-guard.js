@@ -19,9 +19,10 @@
  *
  * 文件末尾还兼一个很小的「信息卡」加载门卫：
  * 首屏 load（或最迟 1.6 秒兜底）+ 当前视图可见 + 空闲时，宽屏精确指针加载
- * 桌面两侧卡（首页与文章列表 / 归档 / 折腾 / 标签 / 关于 / 歌单 / 文章详情 /
- * 反馈 / 感谢 / 评论等子页各有卡片），≤720px 加载手机天气、欢迎与精简卡片
- * （首页末尾年轮 / 足迹 / 快捷入口 / 随机一篇；其余视图照搬桌面卡片）；中间窄屏不下载。
+ * 桌面两侧卡（首页与文章列表 / 归档 / 折腾 / 标签 / 关于 / 歌单 / 文章详情等子页各有卡片；
+ * 反馈 / 感谢 / 评论页不显示卡片），≤720px 加载手机天气、欢迎与精简卡片
+ * （首页末尾年轮 / 足迹 / 快捷入口 / 随机一篇；其余支持的视图每页 2–3 张
+ * 不重复正文的补充卡片，归档 3 张）；中间窄屏不下载。
  * 业务代码全在 css/desktop-cards.css 与 js/desktop-cards.js；
  * 首页两处占位骨架静态写在 index.html 里（和首页文章骨架同一帧出现），
  * 真实卡片挂载 / 加载失败 / 省流量时由这里和 desktop-cards.js 从 DOM 摘掉，
@@ -148,9 +149,9 @@
     const article = document.getElementById('view-article');
     if (!desktopMedia || !mobileMedia || !home) return;
 
-    /* 桌面两侧卡支持的视图（首页 + 子页）；电影视图整屏播放，不加载侧栏卡片 */
+    /* 桌面两侧卡支持的视图（首页 + 子页）；电影 / 反馈 / 感谢 / 评论视图不加载侧栏卡片 */
     const CARD_VIEW_IDS = ['view-home', 'view-blog', 'view-archive', 'view-tweaks', 'view-tags',
-        'view-about', 'view-music', 'view-comments', 'view-feedback', 'view-thanks'];
+        'view-about', 'view-music'];
 
     function wantedView() {
         var active = false;
@@ -168,20 +169,19 @@
     }
 
     /* ==================== 移动端非首页卡片骨架（≤720px） ====================
-       和首页天气 / 欢迎 / 精简卡片同一套 .dr-skel-card + 2.1s 扫光：按各视图照搬的
-       卡片顺序先占住文档流，真实卡片挂载 / 加载失败 / 省流量时摘掉。
-       静态写进 index.html 的只有首页骨架；非首页视图由这里在首屏解析时就注入。 */
+       与各视图真实卡片同序、同数量（每页 2–3 张不重复正文的补充卡片，归档 3 张）：
+       顺序必须与 js/desktop-cards.js 的 MOBILE_ROUTE_CARD_SPECS 一致。
+       用 .dr-skel-card + 2.1s 扫光先占住文档流，真实卡片挂载 / 加载失败 /
+       省流量时摘掉。静态写进 index.html 的只有首页骨架；非首页视图由这里
+       在首屏解析时就注入。 */
     const MOBILE_SKELETON_VIEWS = {
-        blog: ['search', 'random', 'yearbook', 'tags', 'links'],
-        archive: ['archive', 'random', 'yearbook', 'pinned', 'links'],
-        tweaks: ['tweaks', 'random', 'latest', 'quote', 'links'],
-        tags: ['tagRank', 'random', 'quote', 'yearbook', 'links'],
-        about: ['about', 'random', 'stats', 'yearbook', 'links'],
-        music: ['music', 'random', 'quote', 'yearbook', 'links'],
-        article: ['article', 'pinned', 'related', 'yearbook', 'links'],
-        feedback: ['tip', 'random', 'quote', 'links'],
-        thanks: ['tip', 'random', 'yearbook', 'links'],
-        comments: ['tip', 'random', 'related', 'quote', 'links'],
+        blog: ['yearbook', 'tags'],
+        archive: ['archive', 'tagRank', 'quote'],
+        tweaks: ['latest', 'tweaks'],
+        tags: ['latest', 'tagRank'],
+        about: ['stats', 'about'],
+        music: ['recentListen', 'quote'],
+        article: ['yearbook', 'article'],
     };
     const SK_HEAD = '<div class="dr-skel-head"><span class="dr-skel-block dr-skel-label"></span></div>';
     const SK_HEAD_SIDE = '<div class="dr-skel-head"><span class="dr-skel-block dr-skel-label"></span><span class="dr-skel-block dr-skel-side"></span></div>';
@@ -197,6 +197,7 @@
         search: '<section class="dr-skel-card dr-skel-search">' + SK_HEAD_SIDE + skLines(['', 'dr-skel-xline--short']) + '<span class="dr-skel-block dr-skel-xbtn"></span></section>',
         archive: '<section class="dr-skel-card dr-skel-archive">' + SK_HEAD_SIDE + skLines(['']) + '</section>',
         tweaks: '<section class="dr-skel-card dr-skel-tweaks-route">' + SK_HEAD + skLines(['', 'dr-skel-xline--mid', '', 'dr-skel-xline--short']) + '</section>',
+        recentListen: '<section class="dr-skel-card dr-skel-recent-listen">' + SK_HEAD + skLines(['', 'dr-skel-xline--short']) + '</section>',
         tagRank: '<section class="dr-skel-card dr-skel-tag-rank">' + SK_HEAD_SIDE + skLines(['', 'dr-skel-xline--short', '', 'dr-skel-xline--mid', '', 'dr-skel-xline--short', '', 'dr-skel-xline--mid', '']) + '</section>',
         about: '<section class="dr-skel-card dr-skel-about">' + SK_HEAD_SIDE + '<div class="dr-skel-xstats"><span class="dr-skel-block" style="height:22px"></span><span class="dr-skel-block" style="height:22px"></span></div>' + skLines(['', 'dr-skel-xline--mid', 'dr-skel-xline--short']) + '<div class="dr-skel-xpillrow"><span style="flex:1 1 0;height:34px"></span><span style="flex:1 1 0;height:34px"></span></div></section>',
         music: '<section class="dr-skel-card dr-skel-music-card">' + SK_HEAD_SIDE + skLines(['dr-skel-xline--short', '', 'dr-skel-xline--mid']) + '<span class="dr-skel-block dr-skel-xbtn"></span></section>',

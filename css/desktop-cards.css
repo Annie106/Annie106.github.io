@@ -3,7 +3,7 @@
    css/desktop-cards.css 与 js/desktop-cards.js，不写进 index.html，也不动 script.js：
    移动端和中间窄屏都没有阻塞请求；≤720px 首页在文档流里显示天气摘要卡、欢迎卡，
    标签云之后依次放「站点年轮 / 最近足迹 / 快捷入口 / 随机一篇」；其余视图末尾
-   照搬桌面侧栏的上下文卡片（每视图 3–5 张），721–1499px 不下载资源。宽屏模式服务精确指针 + 窗口够高（1500×740）的页面：
+   只放 2–3 张不重复正文、彼此不同类的补充卡片（归档 3 张），721–1499px 不下载资源。宽屏模式服务精确指针 + 窗口够高（1500×740）的页面：
    固定定位在 1080 正文两侧，不进文档流。首页显示天气 / 欢迎 / 站点动态卡片；
    非首页视图（文章列表、归档、折腾、标签、关于、歌单、文章详情、反馈、感谢、
    评论）换一套按视图切换的上下文卡片，由 html[data-dr-view] 控制显隐；
@@ -21,7 +21,7 @@
    挂在全站右键菜单里（context-menu.js 调 window.AnnieDesktopCards.buildContextMenu），
    不放三点按钮。卡片不再按窗口高度隐藏：内容总高度超过视口时，左右侧栏各自在
    max-height 内纵向滚动（隐藏原生滚动条，顶部/底部渐隐提示还有内容，滚轮 / 触控板 /
-   键盘都能滚到底），窗口高度不足 740px 时仍整体不显示侧栏。
+   键盘都能滚到底；滚轮落在侧栏区域只滚侧栏、到边界也不带动主页面），窗口高度不足 740px 时仍整体不显示侧栏。
    ========================================================================== */
 
 .desktop-aside {
@@ -79,8 +79,18 @@
         padding-bottom: 4px;
         overflow-y: auto;
         overflow-x: hidden;
+        /* 空闲时允许在边界把滚轮交还主页面；连续滚动卡片期间由 JS 加 .is-rail-wheel
+           临时切到 contain，避免滚到边界顺手把页面带跑 */
+        overscroll-behavior: auto;
         scrollbar-width: none;
         -ms-overflow-style: none;
+        /* 热区只留给真正的卡片：栏内留白 / 卡片间隙不拦滚轮，直接交给主页面；
+           左右卡片同宽、同在侧栏居中，靠中间留白一侧的滚轮热区边界保持对称 */
+        pointer-events: none;
+    }
+    html.dr-rail-visible .desktop-aside.is-rail-wheel {
+        /* 滚动手势期间临时接管整栏（卡片滑走后露出的间隙不把滚轮漏给主页面），停手后撤掉 */
+        overscroll-behavior: contain;
         pointer-events: auto;
     }
     html.dr-rail-visible .desktop-aside.can-scroll-up {
@@ -178,10 +188,7 @@ html[data-dr-view="tweaks"] .desktop-aside .dr-route[data-dr-views~="tweaks"],
 html[data-dr-view="tags"] .desktop-aside .dr-route[data-dr-views~="tags"],
 html[data-dr-view="about"] .desktop-aside .dr-route[data-dr-views~="about"],
 html[data-dr-view="music"] .desktop-aside .dr-route[data-dr-views~="music"],
-html[data-dr-view="article"] .desktop-aside .dr-route[data-dr-views~="article"],
-html[data-dr-view="feedback"] .desktop-aside .dr-route[data-dr-views~="feedback"],
-html[data-dr-view="thanks"] .desktop-aside .dr-route[data-dr-views~="thanks"],
-html[data-dr-view="comments"] .desktop-aside .dr-route[data-dr-views~="comments"] {
+html[data-dr-view="article"] .desktop-aside .dr-route[data-dr-views~="article"] {
     display: block;
 }
 /* ==================== 卡片通用头部 ==================== */
@@ -1738,8 +1745,8 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
 
 /* ==================== 移动端精简卡片（≤720px，文档流） ====================
    首页标签云之后依次放「站点年轮 / 最近足迹 / 快捷入口 / 随机一篇」；
-   其余视图照搬桌面侧栏的卡片，由 desktop-cards.js 在视图末尾追加 .m-route-cards
-   容器（每视图 3–5 张，顺序同桌面左右栏）。HTML 直接复用桌面卡片（同一套数据、
+   其余视图只放 2–3 张不重复正文、彼此不同类的补充卡片（归档 3 张），由 desktop-cards.js
+   在视图末尾追加 .m-route-cards 容器。HTML 直接复用桌面卡片（同一套数据、
    更新逻辑和右键菜单钩子），这里只加 .m-card 换紧凑尺寸与内边距，保留各卡原本的
    头部 / 主体 / 脚部结构。 */
 .m-card {
@@ -2013,6 +2020,51 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
         line-height: 1.55;
     }
 
+    /* 最近在听：歌单页移动端的单栏卡，复用「最近常听」数据和刷新逻辑 */
+    .m-card.dr-recent-listen .dr-foot-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+    .m-card.dr-recent-listen .dr-foot-item {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 4px 0;
+        color: inherit;
+        text-decoration: none;
+    }
+    .m-card.dr-recent-listen .dr-foot-item + .dr-foot-item {
+        border-top: 1px solid var(--color-divider);
+    }
+    .m-card.dr-recent-listen .dr-foot-item-title {
+        min-width: 0;
+        overflow: hidden;
+        color: var(--color-text-primary);
+        font-size: 0.8rem;
+        font-weight: 500;
+        line-height: 1.55;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    .m-card.dr-recent-listen .dr-foot-item-meta {
+        flex: none;
+        max-width: 42%;
+        overflow: hidden;
+        color: var(--color-text-tertiary);
+        font-size: 0.66rem;
+        font-weight: 500;
+        line-height: 1.55;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    .m-card.dr-recent-listen .dr-foot-empty {
+        color: var(--color-text-tertiary);
+        font-size: 0.72rem;
+        line-height: 1.55;
+    }
+
     /* 快捷入口：保持 3 列 × 2 行的图标网格 */
     .m-card.dr-links .dr-links-grid {
         display: grid;
@@ -2047,7 +2099,8 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
     }
 
     html:not(.is-touch-input) .m-card.dr-random .dr-random-link:hover .dr-random-title,
-    html:not(.is-touch-input) .m-card.dr-footprint .dr-foot-item:hover .dr-foot-item-title {
+    html:not(.is-touch-input) .m-card.dr-footprint .dr-foot-item:hover .dr-foot-item-title,
+    html:not(.is-touch-input) .m-card.dr-recent-listen .dr-foot-item:hover .dr-foot-item-title {
         color: var(--card-accent);
     }
     html:not(.is-touch-input) .m-card.dr-random .dr-random-shuffle:hover,
@@ -2070,6 +2123,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
     .m-card.dr-random .dr-random-all:focus-visible,
     .m-card.dr-random .dr-random-link:focus-visible,
     .m-card.dr-footprint .dr-foot-item:focus-visible,
+    .m-card.dr-recent-listen .dr-foot-item:focus-visible,
     .m-card.dr-links .dr-quick-link:focus-visible {
         outline: 2px solid var(--card-accent);
         outline-offset: 2px;
@@ -2085,12 +2139,13 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
     .m-card.dr-links .dr-quick-link i { transition: none; }
 }
 
-/* ==================== 移动端非首页上下文卡片（≤720px，文档流） ====================
-   照搬桌面侧栏：每个非首页视图末尾追加 .m-route-cards，容器里的卡片同时带
-   .dr-card / .m-card，外框沿用上面的紧凑卡片；这里补子页卡片（找文章 / 归档速览 /
-   折腾速览 / 热门标签 / 小站名片 / 歌单速览 / 本文速览 / 相关文章 / 提示卡）和
-   被复用到子页的通用卡（最近更新 / 精选置顶 / 今日一句 / 小站一览 / 标签）的样式。
-   不改变桌面端 .desktop-aside 下的任何规则。 */
+/* ==================== 移动端非首页补充卡片（≤720px，文档流） ====================
+   每个非首页视图末尾追加 .m-route-cards，按页面保留 2–3 张补充卡片
+   （归档速览 / 热门标签 / 最近更新 / 折腾速览 / 站点年轮 / 标签 / 小站一览 / 小站名片 /
+   最近在听 / 今日一句 / 文章详情；随机一篇只留首页；归档页 3 张，其余 2 张），
+   容器里的卡片同时带 .dr-card / .m-card，
+   外框沿用上面的紧凑卡片；这里保留子页卡片与通用卡的样式，供当前保留的卡片
+   和桌面侧栏共用。不改变桌面端 .desktop-aside 下的任何规则。 */
 .m-route-cards { display: none; }
 
 @media (max-width: 720px) {
@@ -2528,16 +2583,6 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
         text-overflow: ellipsis;
     }
     .m-route-cards .dr-route-music .dr-route-btn { width: 100%; }
-
-    /* 提示卡 */
-    .m-route-cards .dr-route-tip-title {
-        margin: 0 0 5px;
-        color: var(--color-text-primary);
-        font-size: 0.88rem;
-        font-weight: 700;
-        line-height: 1.5;
-    }
-    .m-route-cards .dr-route-tip .dr-route-desc { margin-bottom: 10px; }
 
     /* 最近更新 */
     .m-route-cards .dr-latest-link {
@@ -4676,16 +4721,6 @@ html:not(.is-touch-input) .desktop-aside .dr-route-related-link:hover .dr-route-
     text-overflow: ellipsis;
 }
 .desktop-aside .dr-route-music .dr-route-btn { width: 100%; }
-
-/* ==================== 提示卡 ==================== */
-.desktop-aside .dr-route-tip-title {
-    margin: 0 0 5px;
-    color: var(--color-text-primary);
-    font-size: 0.86rem;
-    font-weight: 700;
-    line-height: 1.5;
-}
-.desktop-aside .dr-route-tip .dr-route-desc { margin-bottom: 10px; }
 
 /* 行式按钮 / 链接的悬停底色 */
 html:not(.is-touch-input) .desktop-aside .dr-route-year:hover,

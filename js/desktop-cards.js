@@ -3359,6 +3359,16 @@
         }).join('');
     }
 
+    function recentListenCardHtml(index, routeOpt) {
+        return ''
+            + '<section class="dr-card dr-recent-listen' + routeClass(routeOpt) + '"' + routeData(routeOpt) + ' style="--dr-i:' + index + '" aria-label="最近在听">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-music-2-line" aria-hidden="true"></i>最近在听</span>'
+            +   '</div>'
+            +   '<div class="dr-foot-list" data-dr-foot-listen>' + recentListenListHtml() + '</div>'
+            + '</section>';
+    }
+
     function footprintCardHtml(index) {
         return ''
             + '<section class="dr-card dr-footprint" style="--dr-i:' + index + '" aria-label="最近足迹">'
@@ -3615,11 +3625,12 @@
             + '</section>';
     }
 
-    function articleInfoCardHtml(index, views, tier) {
+    function articleInfoCardHtml(index, views, tier, label) {
+        var title = label || '本文速览';
         return ''
-            + '<section class="dr-card dr-route-article' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="本文速览">'
+            + '<section class="dr-card dr-route-article' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="' + esc(title) + '">'
             +   '<div class="dr-card-head">'
-            +       '<span class="dr-card-label"><i class="ri-file-text-line" aria-hidden="true"></i>本文速览</span>'
+            +       '<span class="dr-card-label"><i class="ri-file-text-line" aria-hidden="true"></i>' + esc(title) + '</span>'
             +       '<span class="dr-card-side" data-dr-article-date></span>'
             +   '</div>'
             +   '<h2 class="dr-route-article-title" data-dr-article-title>正在读取文章…</h2>'
@@ -3643,51 +3654,6 @@
             + '</section>';
     }
 
-    function tipRouteCardHtml(index, views, tier, cfg) {
-        var actions = (cfg.actions || []).join('');
-        return ''
-            + '<section class="dr-card dr-route-tip' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="' + esc(cfg.label) + '">'
-            +   '<div class="dr-card-head">'
-            +       '<span class="dr-card-label"><i class="' + esc(cfg.icon) + '" aria-hidden="true"></i>' + esc(cfg.label) + '</span>'
-            +   '</div>'
-            +   '<p class="dr-route-tip-title">' + esc(cfg.title) + '</p>'
-            +   '<p class="dr-route-desc">' + esc(cfg.text) + '</p>'
-            +   (actions ? '<div class="dr-route-actions">' + actions + '</div>' : '')
-            + '</section>';
-    }
-
-    /* 反馈 / 感谢 / 评论三个视图的提示卡文案：桌面侧栏与移动端共用一份 */
-    function routeTipCardSpec(view) {
-        if (view === 'feedback') {
-            return {
-                label: '反馈小贴士',
-                icon: 'ri-feedback-line',
-                title: '怎么说更有用',
-                text: '带上页面地址、浏览器和复现步骤；排版或功能问题请详细描述，或在首页加为好友提交截图，定位起来会快很多。',
-                actions: ['<a class="dr-route-btn" href="' + esc(baseUrl()) + '" data-goto-home><i class="ri-home-5-line" aria-hidden="true"></i>回到首页</a>'],
-            };
-        }
-        if (view === 'thanks') {
-            return {
-                label: '谢谢你',
-                icon: 'ri-heart-line',
-                title: '留言已经收到',
-                text: '谢谢你的反馈。页面会在倒计时结束后自动回到首页，也可以现在就回去。',
-                actions: ['<a class="dr-route-btn" href="' + esc(baseUrl()) + '" data-goto-home><i class="ri-home-5-line" aria-hidden="true"></i>回到首页</a>'],
-            };
-        }
-        if (view === 'comments') {
-            return {
-                label: '留言提示',
-                icon: 'ri-chat-3-line',
-                title: '怎么聊更自在',
-                text: '评论由 Giscus 提供，登录 GitHub 后就能发言。对文不对人，说得具体一点会更容易聊起来。',
-                actions: ['<a class="dr-route-btn" href="' + esc(baseUrl() + 'index.html?view=blog') + '" data-dr-goto-blog><i class="ri-article-line" aria-hidden="true"></i>全部文章</a>'],
-            };
-        }
-        return null;
-    }
-
     function buildRouteRailHtml(side) {
         var posts = collectPosts();
         var out = [];
@@ -3700,28 +3666,23 @@
             push(aboutInfoCardHtml(0, 'about', 'pri'));
             push(musicNowCardHtml(0, 'music', 'pri'));
             push(articleInfoCardHtml(0, 'article', 'pri'));
-            ['feedback', 'thanks', 'comments'].forEach(function (view) {
-                var spec = routeTipCardSpec(view);
-                if (spec) push(tipRouteCardHtml(0, view, 'pri', spec));
-            });
-            push(randomCardHtml(1, routeTier('blog archive tweaks tags about music feedback thanks comments', 'sec')));
+            push(randomCardHtml(1, routeTier('blog archive tweaks tags about music', 'sec')));
             push(pinnedCardHtml(posts, 1, routeTier('article', 'sec')));
         } else {
             var latest = latestPost(posts);
             if (latest) push(latestCardHtml(latest, 1, routeTier('tweaks', 'pri')));
-            push(relatedCardHtml(1, 'article comments', 'pri'));
+            push(relatedCardHtml(1, 'article', 'pri'));
             push(statsCardHtml(posts, 1, routeTier('about', 'pri')));
-            push(quoteCardHtml(1, routeTier('tweaks tags music feedback comments', 'pri')));
-            push(yearbookCardHtml(posts, 0, routeTier('blog archive tags about music article thanks', 'pri')));
+            push(quoteCardHtml(1, routeTier('tweaks tags music', 'pri')));
+            push(yearbookCardHtml(posts, 0, routeTier('blog archive tags about music article', 'pri')));
             push(tagsCardHtml(1, routeTier('blog', 'sec')));
             push(pinnedCardHtml(posts, 1, routeTier('archive', 'sec')));
-            push(linksCardHtml(2, routeTier('feedback thanks', 'pri')));
-            push(linksCardHtml(2, routeTier('blog archive tweaks tags about music article comments', 'ter')));
+            push(linksCardHtml(2, routeTier('blog archive tweaks tags about music article', 'ter')));
         }
         return out.join('');
     }
 
-    /* 当前文章 / 评论视图对应的文章对象：侧栏卡片与正文共用一篇数据 */
+    /* 当前文章视图对应的文章对象：侧栏卡片与正文共用一篇数据 */
     function currentArticlePost() {
         var titleEl = document.getElementById('articleTitle');
         var article = document.getElementById('view-article');
@@ -3729,11 +3690,7 @@
         if (titleEl && !titleEl.hidden && article && article.classList.contains('active')) {
             title = String(titleEl.textContent || '').trim();
         }
-        if (!title) {
-            var commentsTitle = document.getElementById('commentsViewTitle');
-            if (commentsTitle) title = String(commentsTitle.textContent || '').trim();
-        }
-        if (title && title !== '评论') {
+        if (title) {
             var posts = collectPosts();
             for (var i = 0; i < posts.length; i += 1) {
                 if (String(posts[i].title || '').trim() === title) return posts[i];
@@ -3952,8 +3909,27 @@
         copyCardText(text, '标签列表已复制');
     }
 
+    /* 站内视图地址（index.html?view=xxx 或 ?view=xxx）统一走 SPA 切换：
+       整页跳转会把两侧卡片重新挂载、骨架和入场动画全部重来一遍，返回时又整页重载。
+       只认白名单里的视图，其余链接仍交给浏览器。 */
+    var SPA_VIEW_NAMES = ['home', 'blog', 'archive', 'tweaks', 'tags', 'music', 'movie', 'about', 'article', 'feedback', 'thanks', 'comments'];
+    function openInternalViewLink(href) {
+        if (!href) return false;
+        var url;
+        try { url = new URL(href, window.location.href); } catch (error) { return false; }
+        if (url.origin !== window.location.origin) return false;
+        var view = url.searchParams.get('view');
+        if (!view || SPA_VIEW_NAMES.indexOf(view) < 0) return false;
+        /* 带 hash 的地址留给浏览器，别丢锚点 */
+        if (url.hash) return false;
+        document.dispatchEvent(new CustomEvent('annie:open-view', { detail: { view: view } }));
+        return true;
+    }
+
     function navigateTo(url) {
-        if (url) window.location.href = url;
+        if (!url) return;
+        if (openInternalViewLink(url)) return;
+        window.location.href = url;
     }
 
     /* 全站右键菜单只负责面板 / 键盘 / 夹边，这里按卡片给出专属动作。
@@ -4094,7 +4070,7 @@
          dr-home-visible  首页卡片可见（并保留首页压过播放列表的层级规则）
          dr-rail-visible  桌面两侧栏整体显示（首页与支持的子页都显示）
        以及 data-dr-view="blog|archive|..."，CSS 按它切换各子页的卡片组。 */
-    var ROUTE_VIEW_IDS = ['home', 'blog', 'archive', 'tweaks', 'tags', 'about', 'music', 'article', 'feedback', 'thanks', 'comments'];
+    var ROUTE_VIEW_IDS = ['home', 'blog', 'archive', 'tweaks', 'tags', 'about', 'music', 'article'];
     var routeViewName = '';
     /* 各视图两侧栏的滚动位置：离开时记下，回来时恢复，避免每次返回都把侧栏拉回顶部 */
     var railScrollMemory = {};
@@ -4125,7 +4101,7 @@
     function syncHomeVisibility(force) {
         var view = detectRailView();
         if (force !== true && view === routeViewName) {
-            if (view === 'article' || view === 'comments') syncArticleCards();
+            if (view === 'article') syncArticleCards();
             else if (view === 'music') syncMusicCard();
             return;
         }
@@ -4147,7 +4123,7 @@
         var savedRailScroll = view ? railScrollMemory[view] : null;
         if (leftRail) leftRail.scrollTop = savedRailScroll ? savedRailScroll.left : 0;
         if (rightRail) rightRail.scrollTop = savedRailScroll ? savedRailScroll.right : 0;
-        if (view === 'article' || view === 'comments') syncArticleCards();
+        if (view === 'article') syncArticleCards();
         if (view === 'music') syncMusicCard();
         /* 同步量一次（读尺寸会强制按新视图排版），下一帧再兜底一次 */
         updateRailScrollHints();
@@ -4162,7 +4138,7 @@
         routeViewObserver.observe(app, { attributes: true, attributeFilter: ['class'], subtree: true, childList: true });
 
         routeContentObserver = new MutationObserver(function () { syncArticleCards(); });
-        [document.getElementById('articleTitle'), document.getElementById('commentsViewTitle'), document.getElementById('articleContent')]
+        [document.getElementById('articleTitle'), document.getElementById('articleContent')]
             .forEach(function (el) {
                 if (el) routeContentObserver.observe(el, { childList: true, subtree: true, characterData: true });
             });
@@ -4214,8 +4190,100 @@
         });
     }
 
+    /* 侧栏滚轮手势判定：滚轮只认卡片热区；在卡片上启动后连续滚动期间（<220ms 间隔）
+       整栏短暂接管，卡片滑走露出留白 / 间隙也不把滚轮漏给主页面；停手后热区缩回卡片。 */
+    var RAIL_WHEEL_IDLE_MS = 220;
+
+    function railWheelDelta(event, rail) {
+        var dy = event.deltaY;
+        if (event.deltaMode === 1) dy *= 33;
+        else if (event.deltaMode === 2) dy *= rail.clientHeight || 300;
+        return dy;
+    }
+
+    function railWheelBehavior() {
+        return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 'auto'
+            : 'smooth';
+    }
+
+    function railWheelActive(rail) {
+        return rail.classList.contains('is-rail-wheel')
+            && Date.now() - (rail._drWheelAt || 0) <= RAIL_WHEEL_IDLE_MS;
+    }
+
+    function noteRailWheel(rail) {
+        rail._drWheelAt = Date.now();
+        rail.classList.add('is-rail-wheel');
+        if (rail._drWheelTimer) window.clearTimeout(rail._drWheelTimer);
+        rail._drWheelTimer = window.setTimeout(function () {
+            rail._drWheelTimer = 0;
+            if (Date.now() - (rail._drWheelAt || 0) < RAIL_WHEEL_IDLE_MS) return;
+            rail.classList.remove('is-rail-wheel');
+        }, RAIL_WHEEL_IDLE_MS + 20);
+    }
+
+    function nestedScrollableCanMove(target, root, dy) {
+        var el = target && target.nodeType === 1 ? target : null;
+        while (el && el !== root) {
+            var style = window.getComputedStyle(el);
+            if (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight - el.clientHeight > 1) {
+                var atTop = el.scrollTop <= 0;
+                var atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+                if ((dy < 0 && !atTop) || (dy > 0 && !atBottom)) return true;
+            }
+            el = el.parentElement;
+        }
+        return false;
+    }
+
+    /* 桌面侧栏滚轮：只滚卡片，不带动主页面。
+       1. 热区只认真正的卡片（空闲时栏内留白 / 卡片间隙 pointer-events:none，直接滚主页面）；
+          左右侧栏卡片等宽、同样居中，靠中间留白一侧的热区边界对称；
+       2. 卡片上滚动：还有余量就放行原生滚动（保留系统平滑滚动 / 触控板惯性），同时加
+          is-rail-wheel（CSS overscroll-behavior:contain + pointer-events:auto），连续手势
+          期间卡片滑走露出的留白仍由侧栏接管；本事件余量不够跨到边界时阻止默认并平滑补到边界；
+       3. 到顶 / 到底 / 卡片栏本身不可滚：一律 preventDefault 吞掉，不改滚主页面；
+          停手 220ms 后撤掉 is-rail-wheel，热区缩回卡片，留白重新交给主页面。
+       内层可滚区（天气位置搜索结果等）仍优先自己滚；日历日期区由 onCalendarWheel 先
+       preventDefault，这里直接跳过。 */
+    function onRailWheel(event) {
+        if (event.defaultPrevented || event.ctrlKey) return;
+        var rail = event.currentTarget;
+        var target = event.target;
+        var card = target && target.closest ? target.closest('.dr-card') : null;
+        var active = railWheelActive(rail);
+        if (!active && (!card || !rail.contains(card))) return;
+        var dy = railWheelDelta(event, rail);
+        if (!dy) return;
+        if (nestedScrollableCanMove(target, rail, dy)) return;
+        var max = rail.scrollHeight - rail.clientHeight;
+        if (max > 1) {
+            var remaining = dy > 0 ? max - rail.scrollTop : rail.scrollTop;
+            if (remaining > Math.abs(dy) + 1) {
+                noteRailWheel(rail);
+                return;
+            }
+            if (remaining > 1) {
+                event.preventDefault();
+                noteRailWheel(rail);
+                var boundary = dy > 0 ? max : 0;
+                if (typeof rail.scrollTo === 'function') {
+                    try { rail.scrollTo({ top: boundary, behavior: railWheelBehavior() }); }
+                    catch (error) { rail.scrollTop = boundary; }
+                } else {
+                    rail.scrollTop = boundary;
+                }
+                return;
+            }
+        }
+        event.preventDefault();
+        noteRailWheel(rail);
+    }
+
     function bindRailScrollState(rail) {
         if (!rail) return;
+        rail.addEventListener('wheel', onRailWheel, { passive: false });
         rail.addEventListener('scroll', function () { updateRailScrollState(rail); }, { passive: true });
         if (typeof MutationObserver === 'function') {
             var contentObserver = new MutationObserver(scheduleRailScrollHints);
@@ -4344,22 +4412,33 @@
             return;
         }
         var link = target.closest('[data-dr-open-article], [data-dr-latest-link]');
-        if (!link) return;
+        if (link) {
+            if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            if (typeof event.button === 'number' && event.button !== 0) return;
+            var id = parseInt(link.getAttribute('data-article-id'), 10);
+            if (!isFinite(id)) return;
+            /* 站内无刷新打开：首页卡片或文章列表里已经有一张绑定好 openArticle 的
+               .post-card，借它的 click 走同一条 SPA 路径；万一列表里暂时没有
+               这张卡，就放行真链接，整页打开静态文章页。 */
+            var cards = document.querySelectorAll('.post-card[data-article-id]');
+            for (var i = 0; i < cards.length; i += 1) {
+                if (parseInt(cards[i].getAttribute('data-article-id'), 10) === id) {
+                    event.preventDefault();
+                    cards[i].click();
+                    return;
+                }
+            }
+            return;
+        }
+        /* 其余站内视图链接（快捷入口、最近常听、标签总览等）也走 SPA：
+           之前是原生锚点，整页刷新后返回首页又要把卡片重新加载一遍。 */
+        var navLink = target.closest('a[href]');
+        if (!navLink) return;
         if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         if (typeof event.button === 'number' && event.button !== 0) return;
-        var id = parseInt(link.getAttribute('data-article-id'), 10);
-        if (!isFinite(id)) return;
-        /* 站内无刷新打开：首页卡片或文章列表里已经有一张绑定好 openArticle 的
-           .post-card，借它的 click 走同一条 SPA 路径；万一列表里暂时没有
-           这张卡，就放行真链接，整页打开静态文章页。 */
-        var cards = document.querySelectorAll('.post-card[data-article-id]');
-        for (var i = 0; i < cards.length; i += 1) {
-            if (parseInt(cards[i].getAttribute('data-article-id'), 10) === id) {
-                event.preventDefault();
-                cards[i].click();
-                return;
-            }
-        }
+        if (navLink.target && navLink.target !== '_self') return;
+        if (navLink.hasAttribute('download') || navLink.hasAttribute('data-confirm-leave')) return;
+        if (openInternalViewLink(navLink.href)) event.preventDefault();
     }
 
     function watchWeatherVisibility() {
@@ -4378,12 +4457,13 @@
         }
     }
 
-    /* ==================== 移动端精简卡片（≤720px，文档流） ====================
+    /* ==================== 移动端补充卡片（≤720px，文档流） ====================
        首页在标签云之后依次放「站点年轮 / 最近足迹 / 快捷入口 / 随机一篇」；
-       其余视图照搬桌面侧栏的卡片，在视图末尾追加 .m-route-cards 容器
-       （每视图 3–5 张，顺序同桌面左右栏）。
-       复用桌面卡片的 HTML 与数据逻辑，只加 .m-card 换一套紧凑样式；置顶文章本来
-       就在列表最前面，不再重复占位置。 */
+       其余视图不再照搬桌面侧栏的整组卡片：手机端正文已经展示页面主体信息，
+       每页只留 2–3 张不重复正文、彼此也不同类的补充卡片，在视图末尾追加
+       .m-route-cards 容器。复用桌面卡片的 HTML 与数据逻辑，只加 .m-card
+       换一套紧凑样式；置顶文章本来就在列表最前面，不再重复占位置。
+       顺序必须与 js/page-scroll-guard.js 的 MOBILE_SKELETON_VIEWS 一致。 */
     /* 通知 script.js 的滚动渐显把新插入的移动端卡片登记进 .is-reveal-hidden / IO */
     function requestScrollRevealRefresh(root) {
         try {
@@ -4419,79 +4499,72 @@
         if (group.children.length) home.appendChild(group);
     }
 
-    var MOBILE_ROUTE_VIEWS = ['blog', 'archive', 'tweaks', 'tags', 'about', 'music', 'article', 'feedback', 'thanks', 'comments'];
-    var mobileRouteObserver = null;
+    var MOBILE_ROUTE_VIEWS = ['blog', 'archive', 'tweaks', 'tags', 'about', 'music', 'article'];
 
-    /* 各视图照搬桌面 cards 配置：左栏在前、右栏在后 */
+    /* 每页 2–3 张，且彼此不同类、不重复页面主体已有内容；随机一篇只留给首页：
+       - blog：正文已有搜索 / 标签筛选 / 文章列表 → 留「站点年轮 + 标签」；
+       - archive：正文就是按年归档 → 留「归档速览 + 热门标签 + 今日一句」；
+       - tweaks：正文即完整折腾列表 → 留「最近更新 + 折腾速览」；
+       - tags：正文即全部标签与篇数 → 留「最近更新 + 热门标签」；
+       - about：留「小站一览 + 小站名片」；
+       - music：正文已有歌单与播放条 → 留「最近在听 + 今日一句」；
+       - article：留「站点年轮 + 文章详情」。 */
+    var MOBILE_ROUTE_CARD_SPECS = {
+        blog: ['yearbook', 'tags'],
+        archive: ['archive', 'tagRank', 'quote'],
+        tweaks: ['latest', 'tweaks'],
+        tags: ['latest', 'tagRank'],
+        about: ['stats', 'aboutInfo'],
+        music: ['recentListen', 'quote'],
+        article: ['yearbook', 'articleInfo'],
+    };
+    var MOBILE_ROUTE_CARD_LIMIT = 3;
+    var MOBILE_ROUTE_CARD_BUILDERS = {
+        yearbook: function (posts, index, view) {
+            return yearbookCardHtml(posts, index, routeTier(view, 'pri'));
+        },
+        tags: function (posts, index, view) {
+            return tagsCardHtml(index, routeTier(view, 'sec'));
+        },
+        archive: function (posts, index, view) {
+            return archiveOverviewCardHtml(index, view, 'pri');
+        },
+        tagRank: function (posts, index, view) {
+            return tagRankCardHtml(index, view, 'pri');
+        },
+        quote: function (posts, index, view) {
+            return quoteCardHtml(index, routeTier(view, 'pri'));
+        },
+        latest: function (posts, index, view) {
+            var latest = latestPost(posts);
+            return latest ? latestCardHtml(latest, index, routeTier(view, 'pri')) : '';
+        },
+        tweaks: function (posts, index, view) {
+            return tweaksOverviewCardHtml(index, view, 'pri');
+        },
+        stats: function (posts, index, view) {
+            return statsCardHtml(posts, index, routeTier(view, 'pri'));
+        },
+        aboutInfo: function (posts, index, view) {
+            return aboutInfoCardHtml(index, view, 'pri');
+        },
+        recentListen: function (posts, index, view) {
+            return recentListenCardHtml(index, routeTier(view, 'pri'));
+        },
+        articleInfo: function (posts, index, view) {
+            return articleInfoCardHtml(index, view, 'pri', '文章详情');
+        },
+    };
+
     function mobileRouteCardsHtml(view) {
         var posts = collectPosts();
         cachedTagStats = tagStatsOf(posts);
+        var specs = MOBILE_ROUTE_CARD_SPECS[view] || [];
         var parts = [];
-        function add(html) { if (html) parts.push(html); }
-        function next() { return parts.length; }
-        function tipCard(viewId) {
-            var spec = routeTipCardSpec(viewId);
-            if (spec) add(tipRouteCardHtml(next(), viewId, 'pri', spec));
-        }
-        if (view === 'blog') {
-            add(searchRouteCardHtml(next(), 'blog', 'pri'));
-            add(randomCardHtml(next(), routeTier('blog', 'sec')));
-            add(yearbookCardHtml(posts, next(), routeTier('blog', 'pri')));
-            add(tagsCardHtml(next(), routeTier('blog', 'sec')));
-            add(linksCardHtml(next(), routeTier('blog', 'ter')));
-        } else if (view === 'archive') {
-            add(archiveOverviewCardHtml(next(), 'archive', 'pri'));
-            add(randomCardHtml(next(), routeTier('archive', 'sec')));
-            add(yearbookCardHtml(posts, next(), routeTier('archive', 'pri')));
-            add(pinnedCardHtml(posts, next(), routeTier('archive', 'sec')));
-            add(linksCardHtml(next(), routeTier('archive', 'ter')));
-        } else if (view === 'tweaks') {
-            add(tweaksOverviewCardHtml(next(), 'tweaks', 'pri'));
-            add(randomCardHtml(next(), routeTier('tweaks', 'sec')));
-            var latest = latestPost(posts);
-            if (latest) add(latestCardHtml(latest, next(), routeTier('tweaks', 'pri')));
-            add(quoteCardHtml(next(), routeTier('tweaks', 'pri')));
-            add(linksCardHtml(next(), routeTier('tweaks', 'ter')));
-        } else if (view === 'tags') {
-            add(tagRankCardHtml(next(), 'tags', 'pri'));
-            add(randomCardHtml(next(), routeTier('tags', 'sec')));
-            add(quoteCardHtml(next(), routeTier('tags', 'pri')));
-            add(yearbookCardHtml(posts, next(), routeTier('tags', 'pri')));
-            add(linksCardHtml(next(), routeTier('tags', 'ter')));
-        } else if (view === 'about') {
-            add(aboutInfoCardHtml(next(), 'about', 'pri'));
-            add(randomCardHtml(next(), routeTier('about', 'sec')));
-            add(statsCardHtml(posts, next(), routeTier('about', 'pri')));
-            add(yearbookCardHtml(posts, next(), routeTier('about', 'pri')));
-            add(linksCardHtml(next(), routeTier('about', 'ter')));
-        } else if (view === 'music') {
-            add(musicNowCardHtml(next(), 'music', 'pri'));
-            add(randomCardHtml(next(), routeTier('music', 'sec')));
-            add(quoteCardHtml(next(), routeTier('music', 'pri')));
-            add(yearbookCardHtml(posts, next(), routeTier('music', 'pri')));
-            add(linksCardHtml(next(), routeTier('music', 'ter')));
-        } else if (view === 'article') {
-            add(articleInfoCardHtml(next(), 'article', 'pri'));
-            add(pinnedCardHtml(posts, next(), routeTier('article', 'sec')));
-            add(relatedCardHtml(next(), 'article', 'pri'));
-            add(yearbookCardHtml(posts, next(), routeTier('article', 'pri')));
-            add(linksCardHtml(next(), routeTier('article', 'ter')));
-        } else if (view === 'feedback') {
-            tipCard('feedback');
-            add(randomCardHtml(next(), routeTier('feedback', 'sec')));
-            add(quoteCardHtml(next(), routeTier('feedback', 'pri')));
-            add(linksCardHtml(next(), routeTier('feedback', 'pri')));
-        } else if (view === 'thanks') {
-            tipCard('thanks');
-            add(randomCardHtml(next(), routeTier('thanks', 'sec')));
-            add(yearbookCardHtml(posts, next(), routeTier('thanks', 'pri')));
-            add(linksCardHtml(next(), routeTier('thanks', 'pri')));
-        } else if (view === 'comments') {
-            tipCard('comments');
-            add(randomCardHtml(next(), routeTier('comments', 'sec')));
-            add(relatedCardHtml(next(), 'comments', 'pri'));
-            add(quoteCardHtml(next(), routeTier('comments', 'pri')));
-            add(linksCardHtml(next(), routeTier('comments', 'ter')));
+        for (var i = 0; i < specs.length && parts.length < MOBILE_ROUTE_CARD_LIMIT; i += 1) {
+            var build = MOBILE_ROUTE_CARD_BUILDERS[specs[i]];
+            var html = build ? build(posts, parts.length, view) : '';
+            if (html) parts.push(html);
         }
         return parts.join('');
     }
@@ -4518,7 +4591,6 @@
         for (var j = 0; j < wrap.children.length; j += 1) wrap.children[j].classList.add('m-card');
         wrap.addEventListener('click', onCardActionClick);
         host.appendChild(wrap);
-        /* 懒加载注入的反馈 / 感谢视图：新挂的卡片补登记滚动渐显 */
         if (!quiet) requestScrollRevealRefresh(document);
         return wrap;
     }
@@ -4527,13 +4599,9 @@
         for (var i = 0; i < MOBILE_ROUTE_VIEWS.length; i += 1) ensureMobileRouteCards(MOBILE_ROUTE_VIEWS[i], quiet);
     }
 
-    /* 反馈 / 感谢视图是懒加载注入的，监听 #app 补挂（已挂过的视图直接跳过） */
+    /* 各支持视图在首屏就都在 DOM 里，挂载时一次补齐；反馈 / 感谢 / 评论页不显示卡片 */
     function watchMobileRouteCards() {
         renderMobileRouteCards(true);
-        if (typeof MutationObserver !== 'function') return;
-        var app = document.getElementById('app') || document.body;
-        mobileRouteObserver = new MutationObserver(function () { renderMobileRouteCards(); });
-        mobileRouteObserver.observe(app, { childList: true, subtree: true });
     }
 
     function mount() {
@@ -4560,7 +4628,7 @@
             welcomeDateEl = mobileWelcome.querySelector('[data-dr-date]');
             welcomeGreetingEl = mobileWelcome.querySelector('[data-dr-greeting]');
             /* 精简卡片：首页标签云后依次放年轮 / 足迹 / 快捷入口 / 随机一篇；
-               其它视图照搬桌面侧栏卡片 */
+               其它视图只放 2–3 张不重复正文的补充卡片 */
             home.addEventListener('click', onCardActionClick);
             bindReadTracking();
             initMusicTracking();
@@ -4573,7 +4641,7 @@
             bindCardEnteredOnce(mobileWelcome);
             watchMobileRouteCards();
             watchHomeVisibility();
-            /* 卡片已全部插入（首页底部四张 + 当前视图的照搬卡片）：补登记滚动渐显 */
+            /* 卡片已全部插入（首页底部四张 + 各视图 2–3 张补充卡片）：补登记滚动渐显 */
             requestScrollRevealRefresh(document);
             initWeather();
             syncClock();
