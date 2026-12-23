@@ -45,14 +45,16 @@
     const MARGIN = 8;   // 菜单离视口边缘的最小距离
     const GAP = 2;      // 光标到菜单左上角的距离（贴太紧会像粘在指针上）
 
-    /* 这些地方右键交给浏览器。下拉框和媒体控件原样放行；
+    /* 这些地方右键交给浏览器。下拉框和**带原生 controls 的**媒体控件原样放行
+       （选项列表、浏览器播放条是原生的）；不带 controls 的自定义播放器（电影模块
+       的 video 占满整个舞台）照常被站内菜单接管 —— 否则右键电影画面只会弹浏览器菜单。
        输入框 / 文本域 / contenteditable **不**在这里 —— 它们有自己的编辑菜单，
        见下面的 buildEditableMenu。搜索面板也放行 —— 它本来就是模态的，
        而且「站内搜索」这一项点下去只会把它自己关掉，摆在这里等于自相矛盾。
        播放页（#mpModal）和歌单**不**在这里：它们有自己的一套菜单，
        见 buildMenu 里的 player / .mt-row 分支。 */
     const SKIP_SELECTOR = [
-        'select', 'video', 'audio',
+        'select', 'video[controls]', 'audio[controls]',
         '.search-overlay', '#siteToast', '.leave-confirm', '.ctx-viewer',
     ].join(', ');
 
@@ -806,6 +808,29 @@
             return frag;
         }
 
+        /* 模块专属二级菜单：容器上标 data-ctx-menu-provider="全局名"，
+           模块对外暴露 buildContextMenu(target) 返回 [{label, icon, run}]。
+           电影模块（#view-movie）就走这条路，菜单项全在 movie/ 里，
+           主干不写电影自己的菜单内容。 */
+        const providerEl = target.closest('[data-ctx-menu-provider]');
+        if (providerEl) {
+            const providerName = providerEl.getAttribute('data-ctx-menu-provider') || '';
+            const providerApi = providerName ? window[providerName] : null;
+            if (providerApi && typeof providerApi.buildContextMenu === 'function') {
+                const entries = providerApi.buildContextMenu(target);
+                if (entries && entries.length) {
+                    entries.forEach(function (entry) {
+                        if (entry && entry.label) {
+                            frag.appendChild(makeItem(entry.label,
+                                entry.icon || 'ri-arrow-right-s-line',
+                                entry.run || function () {}));
+                        }
+                    });
+                    if (frag.childNodes.length) return frag;
+                }
+            }
+        }
+
         const card = target.closest('.post-card[data-article-id]');
         if (card) {
             const link = card.querySelector('.task-title a');
@@ -1188,7 +1213,7 @@
        是塞在同源 iframe 里看的。那些页面本身不引本站脚本，**也不为右键去改
        它们的 HTML** —— 这里由博客这边把两个脚本注入进去，注入失败就自然没有：
          · 跨域（拿不到 contentDocument）
-         · 那页没引 css/style.css（404 / movie）—— 没皮肤的菜单不如不给
+         · 那页没引 css/style.css（404）—— 没皮肤的菜单不如不给
          · 博客脚本还没跑起来（内嵌页单独打开时也一样，本来就没有宿主）
        注入的是脚本而不是样式：菜单本身就是按「页面里有个 style.css」写的，
        内嵌页只要引了那份样式，注入进去的菜单和主站长得一模一样。 */

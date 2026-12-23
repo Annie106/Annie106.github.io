@@ -1,0 +1,1254 @@
+/* ==================== 电影模块 · 样式 ====================
+ * 全收在 #view-movie 下（投稿面板是挂在 body 上的 .movie-submission-panel）；
+ * 颜色 / 圆角 / 阴影一律用 css/style.css 的全站变量，深浅色自动跟 html[data-theme]。
+ * 由 movie/loader.js 在第一次进入 ?view=movie 时懒加载。
+ * ======================================================== */
+
+        /* ==================== 电影视图（?view=movie） ====================
+           版式和标签 / 音乐这些站内子页一致：.tweaks-hero 抬头 + 内容。
+           压在黑色画面上的播放器控件保持原来的白字 / 深色浮层；片单抽屉、
+           投稿面板、失败弹窗这些「博客界面」一律用全站变量，深浅色跟着
+           html[data-theme] 走，不再单独存一套主题色。 */
+        #view-movie {
+            padding-bottom: 8px;
+        }
+        /* 抬头：左侧 // MOVIE + 电影，右上角显示正在播放的电影（超长省略） */
+        #view-movie .movie-hero {
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            gap: 16px;
+        }
+        #view-movie .movie-hero-text { min-width: 0; }
+        #view-movie .movie-now {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            flex: none;
+            max-width: min(320px, 52%);
+            min-width: 0;
+            margin-bottom: 3px;
+            padding: 7px 12px 7px 10px;
+            border: 1px solid var(--color-border);
+            border-radius: 999px;
+            background: var(--color-surface);
+            color: var(--color-text-secondary);
+            font-size: 0.78rem;
+            line-height: 1.2;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, .03);
+        }
+        #view-movie .movie-now-dot {
+            flex: none;
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--color-text-tertiary);
+            opacity: .6;
+        }
+        #view-movie .movie-now[data-state="playing"] .movie-now-dot {
+            background: var(--color-accent);
+            opacity: 1;
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 18%, transparent);
+        }
+        #view-movie .movie-now[data-state="paused"] .movie-now-dot {
+            background: var(--color-text-secondary);
+            opacity: .8;
+        }
+        #view-movie .movie-now-label {
+            flex: none;
+            color: var(--color-text-tertiary);
+            font-size: 0.7rem;
+            letter-spacing: .02em;
+        }
+        #view-movie .movie-now-name {
+            min-width: 0;
+            overflow: hidden;
+            color: var(--color-text-primary);
+            font-weight: 600;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+        @media (max-width: 600px) {
+            #view-movie .movie-hero { gap: 10px; }
+            #view-movie .movie-now {
+                max-width: 58%;
+                margin-bottom: 1px;
+                padding: 5px 10px 5px 8px;
+                gap: 6px;
+                font-size: 0.72rem;
+            }
+            #view-movie .movie-now-label { font-size: 0.64rem; }
+        }
+        #view-movie button {
+            margin: 0;
+            font: inherit;
+            color: var(--color-text-primary);
+            cursor: pointer;
+            border: 1px solid var(--color-border);
+            border-radius: 9px;
+            padding: 7px 13px;
+            background: var(--color-bg);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, .03);
+            transition: .18s;
+        }
+        /* 悬停效果只在真正用鼠标时生效：触屏点一下会让 :hover 一直粘在按钮上，
+           按钮看起来就像没松开（常亮）。html:not(.is-touch-input) 由 js/touch-hover.js 维护。 */
+        html:not(.is-touch-input) #view-movie button:hover { transform: scale(1.04); }
+        #view-movie button:active { transform: scale(.97); }
+        #view-movie button.primary {
+            background: var(--color-accent);
+            border-color: var(--color-accent);
+            color: var(--color-bg);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, .12);
+        }
+        html:not(.is-touch-input) #view-movie button.primary:hover { transform: scale(1.04); }
+
+        /* ===== 播放器外框：宽高跟着视口走，整个都能看见 =====
+           电脑端缩放较大时（浏览器缩放 / 系统缩放），视口高度会明显变小，
+           只按 vw 定高会让播放器超出屏幕、底部控制条看不到；
+           这里同时受视口高度约束，并按 16:9 换算宽度。 */
+        #view-movie .movie-frame {
+            --movie-h: min(clamp(360px, 56vw, 720px), max(260px, calc(100vh - 190px)));
+            --movie-h: min(clamp(360px, 56vw, 720px), max(260px, calc(100dvh - 190px)));
+            display: block;
+            position: relative;
+            width: min(100%, calc(var(--movie-h) * 16 / 9));
+            height: auto;
+            aspect-ratio: 16 / 9;
+            margin: 30px auto 0;
+            overflow: hidden;
+            border: 0;
+            border-radius: var(--radius-md);
+            background: #000;
+            box-shadow: var(--shadow-md);
+            outline: none;
+        }
+        /* 老浏览器不认 aspect-ratio 时退回满宽定高，宁可上下留黑边也不裁掉画面 */
+        @supports not (aspect-ratio: 16 / 9) {
+            #view-movie .movie-frame {
+                width: 100%;
+                height: var(--movie-h);
+            }
+        }
+        @media (max-width: 700px) {
+            #view-movie.active-view {
+                animation: movieViewFadeIn 0.35s ease both;
+            }
+            @keyframes movieViewFadeIn {
+                from { opacity: 0; }
+                to { opacity: 1; }
+            }
+            #view-movie .movie-frame {
+                width: 100%;
+                height: auto;
+            }
+        }
+        /* 全屏时把外框铺满整个屏幕（UA 的 :fullscreen 规则不一定盖得过上面的 width/height） */
+        #view-movie .movie-frame:fullscreen,
+        #view-movie .movie-frame:-webkit-full-screen {
+            width: 100vw !important;
+            height: 100vh !important;
+            max-width: none !important;
+            max-height: none !important;
+            margin: 0 !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            aspect-ratio: auto !important;
+            background: #000;
+        }
+
+        #view-movie #player {
+            width: 100%; height: 100%; object-fit: contain; background: #000; display: block; outline: none;
+        }
+
+        /* 左上角水印 */
+        #view-movie #watermark {
+            position: absolute; top: 20px; left: 30px; z-index: 12;
+            pointer-events: none; user-select: none;
+            font-size: 18px; font-weight: 900; letter-spacing: 2.4px;
+            color: rgba(255, 255, 255, .30);
+            text-shadow: 0 1px 8px rgba(0, 0, 0, .55);
+            filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .5));
+        }
+
+        /* 中央加载动画 */
+        #view-movie #loadingBox {
+            position: absolute; left: 50%; top: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 19; pointer-events: none; user-select: none;
+            display: flex; flex-direction: column; align-items: center; gap: 14px;
+            opacity: 0; transition: opacity .2s;
+        }
+        #view-movie #loadingBox.show { opacity: 1; }
+        #view-movie .spinner {
+            width: 46px; height: 46px;
+            border: 3px solid rgba(255, 255, 255, .2);
+            border-top-color: #fff;
+            border-right-color: rgba(255, 255, 255, .65);
+            border-radius: 50%;
+            animation: mv-spin .9s linear infinite;
+            box-shadow: 0 0 24px rgba(255, 255, 255, .12);
+        }
+        @keyframes mv-spin { to { transform: rotate(360deg); } }
+        #view-movie .loading-text {
+            font-size: 12.5px;
+            color: rgba(255, 255, 255, .7);
+            text-shadow: 0 1px 4px rgba(0, 0, 0, .85);
+            letter-spacing: .6px;
+        }
+
+        #view-movie #playIcon {
+            position: absolute; left: 50%; top: 50%;
+            transform: translate(-50%, -50%) scale(.72);
+            z-index: 18; pointer-events: none; user-select: none;
+            width: 92px; height: 92px; display: grid; place-items: center;
+            border-radius: 50%;
+            color: #fff;
+            background: linear-gradient(135deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .06));
+            border: 1px solid rgba(255, 255, 255, .22);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, .5);
+            backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+            opacity: 0; transition: opacity .22s, transform .22s;
+        }
+        #view-movie #playIcon.persist { opacity: .92; transform: translate(-50%, -50%) scale(1); }
+
+        /* 中央播放 / 暂停图标（checkbox 切换组件） */
+        #view-movie #playIcon .container {
+            position: relative;
+            width: 40px; height: 40px;
+            display: grid; place-items: center;
+        }
+        #view-movie #playIcon .container input { display: none; }
+        #view-movie #playIcon .container svg {
+            position: absolute;
+            height: 38px;
+            width: auto;
+            display: block;
+            fill: currentColor;
+            transition: opacity .2s ease, transform .2s ease;
+        }
+        #view-movie #playIcon .container .play { opacity: 1; transform: scale(1); }
+        #view-movie #playIcon .container .pause { opacity: 0; transform: scale(.6); }
+        #view-movie #playIcon.show-pause .container .play { opacity: 0; transform: scale(.6); }
+        #view-movie #playIcon.show-pause .container .pause { opacity: 1; transform: scale(1); }
+
+        #view-movie #bar {
+            position: absolute; left: 0; right: 0; bottom: 0; z-index: 15;
+            display: flex; flex-direction: column; gap: 8px;
+            padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+            background: linear-gradient(to top, rgba(0, 0, 0, .9), rgba(0, 0, 0, .5) 60%, transparent);
+            opacity: 0; pointer-events: none; transition: opacity .25s;
+        }
+        #view-movie #bar.show { opacity: 1; pointer-events: auto; }
+
+        #view-movie.is-mobile .icon-btn { width: 44px; height: 44px; }
+        #view-movie.is-mobile .icon-btn svg { width: 20px; height: 20px; }
+        #view-movie.is-mobile .icon-btn.big svg { width: 24px; height: 24px; }
+        #view-movie.is-mobile #btnSpeed { width: 50px; height: 44px; font-size: 14px; }
+
+        #view-movie #progressRow { display: flex; align-items: center; gap: 10px; padding: 0 2px; }
+        #view-movie #timeCurrent,
+        #view-movie #timeTotal {
+            font-size: 12px; color: #c3c3ce;
+            font-variant-numeric: tabular-nums;
+            text-shadow: 0 1px 4px rgba(0, 0, 0, .9);
+            flex: none; min-width: 44px;
+        }
+        #view-movie #timeCurrent { text-align: right; }
+        #view-movie #timeTotal { text-align: left; }
+
+        #view-movie #progressBar { flex: 1; height: 16px; position: relative; cursor: pointer; touch-action: none; }
+        #view-movie #progressBar::before {
+            content: ""; position: absolute; left: 0; right: 0; top: 50%;
+            transform: translateY(-50%);
+            height: 4px; border-radius: 2px;
+            background: rgba(255, 255, 255, .18);
+            transition: height .15s;
+        }
+        #view-movie #progressBuffer {
+            position: absolute; left: 0; top: 50%;
+            transform: translateY(-50%);
+            height: 4px; border-radius: 2px; width: 0;
+            background: rgba(255, 255, 255, .3);
+            transition: height .15s;
+        }
+        #view-movie #progressPlayed {
+            position: absolute; left: 0; top: 50%;
+            transform: translateY(-50%);
+            height: 4px; border-radius: 2px; width: 0;
+            background: linear-gradient(90deg, #fff, #d8d8d8);
+            box-shadow: 0 0 8px rgba(255, 255, 255, .25);
+            transition: height .15s;
+        }
+        #view-movie #progressThumb {
+            position: absolute; left: 0; top: 50%;
+            width: 13px; height: 13px; border-radius: 50%;
+            background: linear-gradient(135deg, #ffffff, #d8d8d8);
+            transform: translate(-50%, -50%) scale(.6);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .55);
+            opacity: 0;
+            transition: opacity .15s, transform .15s;
+            pointer-events: none;
+        }
+        #view-movie #progressBar:hover::before,
+        #view-movie #progressBar:hover #progressBuffer,
+        #view-movie #progressBar:hover #progressPlayed,
+        #view-movie #progressBar.dragging::before,
+        #view-movie #progressBar.dragging #progressBuffer,
+        #view-movie #progressBar.dragging #progressPlayed { height: 6px; }
+        #view-movie #progressBar:hover #progressThumb,
+        #view-movie #progressBar.dragging #progressThumb { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+        #view-movie #progressBar.dragging #progressThumb { transform: translate(-50%, -50%) scale(1.2); }
+
+        #view-movie #controlsRow { display: flex; align-items: center; gap: 8px; }
+
+        #view-movie .icon-btn {
+            width: 38px; height: 38px; flex: none; display: grid; place-items: center; padding: 0;
+            color: #fff; line-height: 1;
+            border: 1px solid rgba(255, 255, 255, .20);
+            border-radius: 10px;
+            background: linear-gradient(135deg,
+                        rgba(255, 255, 255, .24) 0%,
+                        rgba(255, 255, 255, .10) 45%,
+                        rgba(255, 255, 255, .04) 100%);
+            box-shadow: 0 1px 0 rgba(255, 255, 255, .22) inset, 0 3px 12px rgba(0, 0, 0, .4);
+            backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+            transition: .18s;
+        }
+        html:not(.is-touch-input) #view-movie .icon-btn:hover { transform: scale(1.04); }
+        #view-movie .icon-btn:active { transform: scale(.95); }
+        #view-movie .icon-btn svg { width: 18px; height: 18px; display: block; pointer-events: none; }
+        #view-movie .icon-btn.big svg { width: 20px; height: 20px; }
+
+        #view-movie #btnSpeed {
+            width: 44px; height: 38px; flex: none;
+            display: grid; place-items: center; padding: 0;
+            font-size: 13px; font-weight: 700; color: #fff; letter-spacing: .3px;
+            border: 1px solid rgba(255, 255, 255, .20);
+            border-radius: 10px;
+            background: linear-gradient(135deg,
+                        rgba(255, 255, 255, .24) 0%,
+                        rgba(255, 255, 255, .10) 45%,
+                        rgba(255, 255, 255, .04) 100%);
+            box-shadow: 0 1px 0 rgba(255, 255, 255, .22) inset, 0 3px 12px rgba(0, 0, 0, .4);
+            backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+            transition: .18s;
+        }
+        html:not(.is-touch-input) #view-movie #btnSpeed:hover { transform: scale(1.04); }
+        #view-movie #btnSpeed.active {
+            background: linear-gradient(135deg, #555, #222);
+            border-color: rgba(255, 255, 255, .28);
+            box-shadow: 0 1px 0 rgba(255, 255, 255, .2) inset, 0 3px 12px rgba(0, 0, 0, .35);
+        }
+
+        #view-movie #nowTitle {
+            flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            font-size: 13.5px; color: #e9e9f0; text-shadow: 0 1px 4px rgba(0, 0, 0, .85);
+            padding: 0 4px;
+        }
+
+        #view-movie #volBox { position: relative; flex: none; }
+        #view-movie #volSlider {
+            position: absolute; bottom: calc(100% + 12px); right: -6px;
+            padding: 13px 14px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, .15);
+            background: linear-gradient(135deg, rgba(48, 48, 58, .97), rgba(26, 26, 32, .97));
+            box-shadow: 0 10px 30px rgba(0, 0, 0, .6);
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            opacity: 0; pointer-events: none;
+            transform: translateY(6px);
+            transition: opacity .2s, transform .2s;
+        }
+        #view-movie #volSlider::before {
+            content: ""; position: absolute; left: 0; right: 0; bottom: -14px; height: 14px;
+        }
+        #view-movie #volBox:hover #volSlider,
+        #view-movie #volBox.open #volSlider {
+            opacity: 1; pointer-events: auto; transform: translateY(0);
+        }
+        #view-movie #volRange {
+            -webkit-appearance: none; appearance: none;
+            display: block; width: 112px; height: 4px; margin: 0;
+            border-radius: 2px; outline: none; cursor: pointer;
+            background: linear-gradient(90deg,
+                        #fff 0%,
+                        #ddd var(--v, 100%),
+                        rgba(255, 255, 255, .18) var(--v, 100%),
+                        rgba(255, 255, 255, .18) 100%);
+        }
+        #view-movie #volRange::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none;
+            width: 14px; height: 14px; border-radius: 50%; border: none;
+            background: linear-gradient(135deg, #ffffff, #d8d8d8);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .5);
+            cursor: pointer; transition: transform .15s;
+        }
+        #view-movie #volRange::-webkit-slider-thumb:hover { transform: scale(1.18); }
+        #view-movie #volRange::-moz-range-track {
+            height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .18);
+        }
+        #view-movie #volRange::-moz-range-progress {
+            height: 4px; border-radius: 2px;
+            background: linear-gradient(90deg, #fff, #d8d8d8);
+        }
+        #view-movie #volRange::-moz-range-thumb {
+            width: 14px; height: 14px; border-radius: 50%; border: none;
+            background: linear-gradient(135deg, #ffffff, #d8d8d8);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .5);
+            cursor: pointer;
+        }
+
+        #view-movie #speedBox { position: relative; flex: none; }
+        #view-movie #speedMenu {
+            position: absolute; bottom: calc(100% + 12px); left: 50%;
+            transform: translateX(-50%) translateY(6px);
+            padding: 6px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, .15);
+            background: linear-gradient(135deg, rgba(48, 48, 58, .97), rgba(26, 26, 32, .97));
+            box-shadow: 0 10px 30px rgba(0, 0, 0, .6);
+            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            opacity: 0; pointer-events: none;
+            transition: opacity .2s, transform .2s;
+            display: flex; flex-direction: column; gap: 2px;
+            min-width: 92px;
+        }
+        #view-movie #speedMenu::before {
+            content: ""; position: absolute; left: 0; right: 0; bottom: -14px; height: 14px;
+        }
+        #view-movie #speedBox.open #speedMenu {
+            opacity: 1; pointer-events: auto;
+            transform: translateX(-50%) translateY(0);
+        }
+        #view-movie #speedMenu button {
+            width: 100%; text-align: center; padding: 7px 10px;
+            border: none; border-radius: 7px;
+            background: transparent;
+            font-size: 13px; color: #cfcfd8;
+            box-shadow: none;
+            letter-spacing: .4px;
+        }
+        html:not(.is-touch-input) #view-movie #speedMenu button:hover { transform: scale(1.04); }
+        #view-movie #speedMenu button.active {
+            background: rgba(255, 255, 255, .16);
+            color: #fff; font-weight: 700;
+        }
+
+        #view-movie #scrim {
+            position: absolute; inset: 0; z-index: 25; background: rgba(0, 0, 0, .5);
+            opacity: 0; pointer-events: none; transition: opacity .25s;
+        }
+        #view-movie #scrim.show { opacity: 1; pointer-events: auto; }
+
+        /* ===== 片单抽屉：外观用全站变量，深浅色自动跟随 ===== */
+        #view-movie #panel {
+            position: absolute; top: 0; right: 0; bottom: 0; z-index: 30;
+            width: min(360px, 88vw);
+            background: var(--color-bg);
+            border-left: 1px solid var(--color-border);
+            display: flex; flex-direction: column;
+            transform: translateX(101%); transition: transform .28s cubic-bezier(.4, 0, .2, 1);
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: env(safe-area-inset-bottom);
+            box-shadow: -12px 0 36px rgba(0, 0, 0, .12);
+            color: var(--color-text-primary);
+        }
+        #view-movie #panel.open { transform: none; }
+        #view-movie .p-head {
+            display: flex; align-items: center; gap: 10px; flex: none;
+            padding: 16px; border-bottom: 1px solid var(--color-border); font-weight: 600;
+            background: var(--color-bg);
+        }
+        #view-movie .p-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+        #view-movie .p-kicker { color: var(--color-text-tertiary); font-size: 10px; font-weight: 500; letter-spacing: .09em; }
+        #view-movie .p-heading strong { font-size: 15px; font-weight: 650; color: var(--color-text-primary); }
+        #view-movie #panel .icon-btn {
+            color: var(--color-text-secondary); border: 1px solid var(--color-border);
+            background: var(--color-surface); box-shadow: none;
+        }
+        html:not(.is-touch-input) #view-movie #panel .icon-btn:hover { transform: scale(1.04); }
+        #view-movie #list { list-style: none; margin: 0; padding: 10px 0; overflow-y: auto; flex: 1; }
+        #view-movie #list .empty { padding: 26px 16px; text-align: center; color: var(--color-text-tertiary); font-size: 13px; }
+        #view-movie .item {
+            display: flex; align-items: center; gap: 10px; padding: 11px 16px; cursor: pointer;
+            border-left: 3px solid transparent; transition: background .15s;
+        }
+        html:not(.is-touch-input) #view-movie .item:hover { background: var(--color-surface); }
+        #view-movie .item.active {
+            background: var(--color-tag-bg);
+            border-left-color: var(--color-accent);
+        }
+        #view-movie .item .idx { width: 18px; flex: none; text-align: center; color: var(--color-text-tertiary); font-size: 12px; }
+        #view-movie .item.active .idx { color: var(--color-text-primary); font-weight: 700; }
+        #view-movie .item .meta { flex: 1; min-width: 0; }
+        #view-movie .item .nm { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* 联系我们 / 我要投稿：片单底部两枚胶囊按钮（图标 + 文案） */
+        #view-movie .p-foot {
+            flex: none;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
+            border-top: 1px solid var(--color-border);
+            background: var(--color-bg);
+        }
+        #view-movie .movie-foot-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            min-width: 0;
+            height: 42px;
+            margin: 0;
+            padding: 0 14px;
+            border-radius: 12px;
+            font: inherit;
+            font-size: 0.8125rem;
+            font-weight: 600;
+            line-height: 1;
+            letter-spacing: .02em;
+            cursor: pointer;
+            transition: background-color .18s ease, border-color .18s ease, color .18s ease,
+                        transform .18s ease, box-shadow .18s ease;
+        }
+        #view-movie .movie-foot-ico {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: none;
+            width: 16px;
+            height: 16px;
+        }
+        #view-movie .movie-foot-ico svg {
+            display: block;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        #view-movie .movie-foot-text {
+            min-width: 0;
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+        #view-movie .movie-foot-btn--contact {
+            border: 1px solid var(--color-text-primary);
+            background: var(--color-text-primary);
+            color: var(--color-bg);
+            box-shadow: 0 8px 18px -12px rgba(0, 0, 0, .5);
+        }
+        #view-movie .movie-foot-btn--submit {
+            border: 1px solid var(--color-border);
+            background: var(--color-surface);
+            color: var(--color-text-primary);
+        }
+        @media (hover: hover) {
+            html:not(.is-touch-input) #view-movie .movie-foot-btn:hover { transform: translateY(-1px); }
+            html:not(.is-touch-input) #view-movie .movie-foot-btn--contact:hover {
+                background: var(--color-accent-hover);
+                border-color: var(--color-accent-hover);
+            }
+            html:not(.is-touch-input) #view-movie .movie-foot-btn--submit:hover {
+                border-color: var(--color-text-tertiary);
+                background: var(--color-bg);
+            }
+        }
+        #view-movie .movie-foot-btn:active { transform: scale(.98); }
+        #view-movie .movie-foot-btn:focus-visible {
+            outline: 2px solid var(--color-accent);
+            outline-offset: 2px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #view-movie .movie-foot-btn { transition: none; }
+        }
+
+        /* ===== 播放失败提示（盖在播放器上） ===== */
+        #view-movie #overlay {
+            position: absolute; inset: 0; z-index: 40;
+            display: flex; align-items: center; justify-content: center;
+            padding: 20px; overflow: auto;
+            background: rgba(15, 17, 21, .34);
+            -webkit-backdrop-filter: blur(6px);
+            backdrop-filter: blur(6px);
+            opacity: 0;
+            transition: opacity .24s ease;
+            color: var(--color-text-primary);
+        }
+        #view-movie #overlay.is-open { opacity: 1; }
+        #view-movie #overlay[hidden] { display: none; }
+        #view-movie .ov-card {
+            width: min(640px, 100%);
+            max-height: 100%;
+            overflow: auto;
+            margin: auto;
+            padding: 20px 22px;
+            border: 1px solid var(--color-border);
+            border-radius: 20px;
+            background: var(--color-bg);
+            box-shadow:
+                0 1px 2px rgba(15, 23, 42, .06),
+                0 24px 60px -12px rgba(15, 23, 42, .28);
+            opacity: 0;
+            transform: translateY(10px) scale(.985);
+            transition: opacity .2s ease, transform .28s cubic-bezier(.22, 1, .36, 1);
+        }
+        #view-movie #overlay.is-open .ov-card { opacity: 1; transform: translateY(0) scale(1); }
+        @media (prefers-reduced-motion: reduce) {
+            #view-movie #overlay,
+            #view-movie .ov-card { transition: none; }
+        }
+        #view-movie .ov-ico { font-size: 24px; line-height: 1; margin-bottom: 6px; }
+        #view-movie .ov-card h2 { margin: 0 0 8px; font-size: 16px; font-weight: 650; color: var(--color-text-primary); }
+        #view-movie .ov-detail {
+            margin: 0 0 12px;
+            padding: 9px 12px;
+            max-height: 170px;
+            overflow: auto;
+            border: 1px solid var(--color-border);
+            border-radius: 8px;
+            background: var(--color-surface);
+            font: 11.5px/1.55 ui-monospace, Menlo, Consolas, monospace;
+            color: var(--color-text-tertiary);
+            white-space: pre-wrap;
+            word-break: break-word;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+        #view-movie .ov-detail[hidden] { display: none; }
+        #view-movie .ov-contact {
+            margin: 0 0 10px;
+            font-size: 13px;
+            font-weight: 600;
+            line-height: 1.6;
+            color: var(--color-text-secondary);
+        }
+        #view-movie .ov-contact[hidden] { display: none; }
+        /* 操作按钮：对齐全站胶囊按钮（实心主按钮 = 音乐页「打开播放页面」那套，
+           描边次按钮 = 「播放模式」那套）；图标 + 文案横排，不再有那层模糊阴影 */
+        #view-movie .ov-btns {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 14px;
+            align-items: center;
+        }
+        #view-movie .ov-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            margin: 0;
+            padding: 9px 18px 9px 15px;
+            border-radius: 999px;
+            font: inherit;
+            font-size: .88rem;
+            font-weight: 600;
+            line-height: 1.4;
+            letter-spacing: .01em;
+            cursor: pointer;
+            transition: color .18s ease, background-color .18s ease, border-color .18s ease,
+                        box-shadow .18s ease, transform .18s ease;
+        }
+        #view-movie .ov-btn-ico {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: none;
+            width: 15px;
+            height: 15px;
+        }
+        #view-movie .ov-btn-ico svg {
+            display: block;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        #view-movie .ov-btn--primary {
+            border: 1px solid var(--color-text-primary);
+            background: var(--color-text-primary);
+            color: var(--color-bg);
+            box-shadow: 0 10px 22px -14px rgba(0, 0, 0, .55);
+        }
+        #view-movie .ov-btn--ghost {
+            border: 1px solid var(--color-border);
+            background: transparent;
+            color: var(--color-text-secondary);
+        }
+        @media (hover: hover) {
+            html:not(.is-touch-input) #view-movie .ov-btn--primary:hover {
+                transform: translateY(-1px);
+                background: var(--color-accent-hover);
+                border-color: var(--color-accent-hover);
+                box-shadow: 0 14px 26px -14px rgba(0, 0, 0, .6);
+            }
+            html:not(.is-touch-input) #view-movie .ov-btn--ghost:hover {
+                color: var(--color-text-primary);
+                border-color: var(--color-text-tertiary);
+                background: var(--color-surface);
+            }
+        }
+        #view-movie .ov-btn:active {
+            transform: scale(.98);
+            box-shadow: none;
+        }
+        #view-movie .ov-btn:focus-visible {
+            outline: 2px solid var(--color-text-primary);
+            outline-offset: 3px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #view-movie .ov-btn { transition: none; }
+        }
+
+        #view-movie #toast {
+            position: absolute; left: 50%; bottom: 110px; z-index: 50;
+            transform: translate(-50%, 10px);
+            background: linear-gradient(135deg, rgba(48, 48, 58, .97), rgba(26, 26, 32, .97));
+            border: 1px solid rgba(255, 255, 255, .14);
+            color: #fff; font-size: 13px; padding: 8px 16px; border-radius: 20px;
+            opacity: 0; pointer-events: none; transition: .22s;
+            box-shadow: 0 6px 22px rgba(0, 0, 0, .5);
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+            white-space: nowrap;
+            max-width: calc(100% - 32px);
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #view-movie #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+        @media (max-width: 600px) {
+            #view-movie .movie-frame { margin-top: 22px; }
+        }
+
+        /* ==================== 电影投稿浮窗 ====================
+           和「联系我们」同一套：桌面居中面板 + 毛玻璃遮罩；
+           ≤640px 改成从底部滑上来的抽屉（动效照 404.html 的联系浮窗）。
+           点击遮罩 / 标题栏 / 留白等任意非表单处、×、Esc、浏览器返回都能关。
+           iframe 装 submission.html?embedded=1，首次打开才建。 */
+        .movie-submission-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 1700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            --sk-base: #ececf2;
+            --sk-base-strong: #e1e1ea;
+            --sk-shine: rgba(255, 255, 255, 1);
+        }
+        html[data-theme="dark"] .movie-submission-modal {
+            --sk-base: #1c212a;
+            --sk-base-strong: #262c36;
+            --sk-shine: rgba(255, 255, 255, 0.07);
+        }
+        .movie-submission-modal[hidden] { display: none; }
+        .movie-submission-backdrop {
+            touch-action: none;
+            position: absolute;
+            inset: 0;
+            background: rgba(24, 24, 22, 0.44);
+            -webkit-backdrop-filter: blur(3px);
+            backdrop-filter: blur(3px);
+            animation: movieContactFade .24s ease both;
+        }
+        .movie-submission-panel {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            width: min(720px, 100%);
+            height: min(760px, calc(100dvh - 48px));
+            max-height: 100%;
+            overflow: hidden;
+            background: var(--color-bg);
+            border: 1px solid var(--color-border);
+            border-radius: 18px;
+            box-shadow: 0 32px 80px rgba(0, 0, 0, .26);
+            color: var(--color-text-primary);
+            outline: none;
+            animation: movieContactRise .34s cubic-bezier(.16, 1, .3, 1) both;
+        }
+        .movie-submission-panel-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex: none;
+            padding: 13px 14px 13px 22px;
+            border-bottom: 1px solid var(--color-border);
+            cursor: pointer;
+        }
+        .movie-submission-panel-head h2 {
+            margin: 0;
+            font-size: 15px;
+            font-weight: 500;
+            letter-spacing: .01em;
+            color: var(--color-text-primary);
+        }
+        .movie-submission-close {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: none;
+            width: 32px;
+            height: 32px;
+            padding: 0;
+            border: 1px solid transparent;
+            border-radius: 50%;
+            background: transparent;
+            color: var(--color-text-secondary);
+            cursor: pointer;
+            transition: background .2s ease, color .2s ease;
+        }
+        .movie-submission-close svg {
+            width: 15px;
+            height: 15px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.8;
+            stroke-linecap: round;
+        }
+        @media (hover: hover) and (pointer: fine) {
+            .movie-submission-close:hover {
+                background: rgba(0, 0, 0, .06);
+                color: var(--color-text-primary);
+            }
+            html[data-theme="dark"] .movie-submission-close:hover {
+                background: rgba(255, 255, 255, .1);
+            }
+        }
+        .movie-submission-close:focus-visible {
+            outline: 2px solid var(--color-accent);
+            outline-offset: 2px;
+        }
+        .movie-submission-body {
+            position: relative;
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+            background: var(--color-bg);
+        }
+        /* 关键：iframe 固定填满面板内容区，由投稿页自己在框内滚动。
+           以前把 iframe 撑到内容全高、让外层 .movie-submission-body 滚，
+           但滚轮 / 手指落在 iframe 里时事件不会冒泡到父文档，两个端都滚不动。 */
+        .movie-submission-frame {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border: 0;
+            background: var(--color-bg);
+            visibility: hidden;
+        }
+        .movie-submission-frame.is-ready { visibility: visible; }
+
+        /* 加载骨架：表单轮廓（标题条 / 标签 / 输入框 / 评分格 / 文本域 / 按钮） */
+        .movie-submission-loading {
+            position: absolute;
+            inset: 0;
+            overflow: hidden;
+        }
+        .movie-submission-loading[hidden] { display: none; }
+        .movie-submission-sr {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+            white-space: nowrap;
+        }
+        .movie-submission-sk-page {
+            display: flex;
+            flex-direction: column;
+            gap: 11px;
+            padding: 22px 24px 26px;
+        }
+        .movie-submission-sk-page > * {
+            display: block;
+            border-radius: 8px;
+            background: var(--sk-base-strong);
+            animation: movieSubmissionSkPulse 1.4s ease-in-out infinite;
+        }
+        .movie-submission-sk-line { height: 14px; }
+        .movie-submission-sk-line--sm { height: 10px; }
+        .movie-submission-sk-label { width: 108px; height: 10px; margin-top: 6px; border-radius: 5px; }
+        .movie-submission-sk-input {
+            height: 44px;
+            border-radius: 10px;
+            background: var(--sk-base);
+            border: 1px solid var(--color-border);
+        }
+        .movie-submission-sk-chips { display: flex; flex-wrap: wrap; gap: 8px; background: none; animation: none; }
+        .movie-submission-sk-chips > span {
+            display: block;
+            width: 42px;
+            height: 38px;
+            border-radius: 10px;
+            background: var(--sk-base);
+            border: 1px solid var(--color-border);
+            animation: movieSubmissionSkPulse 1.4s ease-in-out infinite;
+        }
+        .movie-submission-sk-area {
+            height: 108px;
+            border-radius: 10px;
+            background: var(--sk-base);
+            border: 1px solid var(--color-border);
+        }
+        .movie-submission-sk-btn { width: 136px; height: 40px; margin-top: 4px; border-radius: 10px; }
+        @keyframes movieSubmissionSkPulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: .55; }
+        }
+
+        /* 关闭：加 is-closing 走 @keyframes（不用 transition，同帧两次变更会被合并跳过） */
+        .movie-submission-modal.is-closing .movie-submission-backdrop { animation: movieContactFadeOut .2s ease both; }
+        .movie-submission-modal.is-closing .movie-submission-panel { animation: movieContactFall .2s ease both; }
+
+        @media (max-width: 640px) {
+            .movie-submission-modal {
+                padding: 0;
+                align-items: flex-end;
+                justify-content: flex-start;
+            }
+            .movie-submission-panel {
+                width: 100%;
+                height: 88vh;
+                height: 88dvh;
+                max-height: 88vh;
+                max-height: 88dvh;
+                border-radius: 20px 20px 0 0;
+                border-bottom: 0;
+                box-shadow: 0 -12px 44px rgba(0, 0, 0, .22);
+                animation-name: movieContactSheetIn;
+                animation-duration: .46s;
+                animation-timing-function: cubic-bezier(.32, .72, 0, 1);
+            }
+            .movie-submission-modal.is-closing .movie-submission-panel {
+                animation-name: movieContactSheetOut;
+                animation-duration: .22s;
+                animation-timing-function: cubic-bezier(.4, 0, 1, 1);
+            }
+            .movie-submission-panel-head { padding: 13px 12px 13px 16px; }
+            .movie-submission-body { padding-bottom: env(safe-area-inset-bottom); }
+            .movie-submission-sk-page { padding: 18px 18px 22px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .movie-submission-backdrop,
+            .movie-submission-panel,
+            .movie-submission-modal.is-closing .movie-submission-backdrop,
+            .movie-submission-modal.is-closing .movie-submission-panel { animation: none; }
+            .movie-submission-sk-page > *,
+            .movie-submission-sk-chips > span { animation: none; }
+        }
+
+        /* ==================== 联系我们浮窗 ====================
+           动效与 ui 照 404.html 的「获取联系」浮窗：iframe 装
+           project_subpage/blog/contact.html?embedded=1，首次打开才建。
+           浮窗挂在 document.body 上（不在 #view-movie 里），所以选择器
+           不带 #view-movie 前缀；颜色全部走全站变量 + 上面那套骨架色。 */
+        .movie-contact-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 1700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            --mvc-panel-bg: var(--color-bg);
+            --mvc-border: var(--color-border);
+            --mvc-text: var(--color-text-primary);
+            --mvc-muted: var(--color-text-secondary);
+            --sk-base: #ececf2;
+            --sk-base-strong: #e1e1ea;
+            --sk-shine: rgba(255, 255, 255, 1);
+        }
+        html[data-theme="dark"] .movie-contact-modal {
+            --sk-base: #1c212a;
+            --sk-base-strong: #262c36;
+            --sk-shine: rgba(255, 255, 255, 0.07);
+        }
+        /* display 会盖掉 [hidden] 的默认样式，必须显式收回来 */
+        .movie-contact-modal[hidden] { display: none; }
+
+        .movie-contact-backdrop {
+            touch-action: none;
+            position: absolute;
+            inset: 0;
+            background: rgba(24, 24, 22, 0.44);
+            -webkit-backdrop-filter: blur(3px);
+            backdrop-filter: blur(3px);
+            animation: movieContactFade .24s ease both;
+        }
+
+        .movie-contact-panel {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            width: min(880px, 100%);
+            /* 高度按内容走（框里那页把自身高度 postMessage 过来），
+               上限才是 780 / 视口。写死高度的话内容一少就剩一大块空白 */
+            max-height: min(780px, 100%);
+            overflow: hidden;
+            background: var(--mvc-panel-bg);
+            border: 1px solid var(--mvc-border);
+            border-radius: 18px;
+            box-shadow: 0 32px 80px rgba(0, 0, 0, .26);
+            outline: none;
+            /* 和文章页「获取联系」同一套节奏：0.34s、强 ease-out、16px 上浮 + 轻微放大收尾 */
+            animation: movieContactRise .34s cubic-bezier(.16, 1, .3, 1) both;
+            color: var(--mvc-text);
+        }
+
+        .movie-contact-panel-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex: none;
+            padding: 13px 14px 13px 22px;
+            border-bottom: 1px solid var(--mvc-border);
+        }
+        .movie-contact-panel-head h2 {
+            margin: 0;
+            font-size: 15px;
+            font-weight: 500;
+            letter-spacing: .01em;
+            color: var(--mvc-text);
+        }
+
+        /* 关闭按钮用内联 SVG 画叉（照 404.html 的那颗） */
+        .movie-contact-close {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: none;
+            width: 32px;
+            height: 32px;
+            padding: 0;
+            border: 1px solid transparent;
+            border-radius: 50%;
+            background: transparent;
+            color: var(--mvc-muted);
+            cursor: pointer;
+            transition: background .2s ease, color .2s ease;
+        }
+        .movie-contact-close svg {
+            width: 15px;
+            height: 15px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.8;
+            stroke-linecap: round;
+        }
+        @media (hover: hover) and (pointer: fine) {
+            .movie-contact-close:hover {
+                background: rgba(0, 0, 0, .06);
+                color: var(--mvc-text);
+            }
+            html[data-theme="dark"] .movie-contact-close:hover {
+                background: rgba(255, 255, 255, .1);
+            }
+        }
+        .movie-contact-close:focus-visible {
+            outline: 2px solid var(--color-accent);
+            outline-offset: 2px;
+        }
+
+        .movie-contact-body {
+            position: relative;
+            flex: 1;
+            min-height: 0;
+            /* 框里那页会把自己的高度报上来，正常情况下这里不会滚；
+               只有「内容高过 max-height」时才由这一层接住多余的滚动。
+               overflow-x 显式收成 hidden，免得多出 1px 宽度冒横向滚动条 */
+            overflow-x: hidden;
+            overflow-y: auto;
+        }
+
+        .movie-contact-frame {
+            display: block;
+            width: 100%;
+            /* 真实高度由 iframe 里那页 postMessage 上来，这个值只是量到之前的占位。
+               加载完换成真实高度时几乎不跳。 */
+            height: 272px;
+            border: 0;
+            background: transparent;
+            /* 这里刻意不做淡入：iframe 上的 opacity 动画一旦卡在起始帧
+               整个框就是一片空白。用 visibility 一步切到位。 */
+            visibility: hidden;
+        }
+        .movie-contact-frame.is-ready { visibility: visible; }
+
+        /* ==================== 加载骨架 ====================
+           等 iframe 的那几百毫秒里铺一层骨架，形状对齐 contact.html 的真实内容：
+           两列四张卡 + 底部两行说明（数值照 404.html 抄的，改那边布局要同步）。 */
+        .movie-contact-loading {
+            position: absolute;
+            inset: 0;
+            overflow: hidden;
+        }
+        .movie-contact-loading[hidden] { display: none; }
+
+        /* 只说给读屏听，屏幕上不占地方 */
+        .movie-contact-sr {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+            white-space: nowrap;
+        }
+        .movie-contact-sk-page {
+            max-width: 720px;
+            margin: 0 auto;
+            padding: 24px 0 30px;
+        }
+        .movie-contact-sk-channels {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+            gap: 12px;
+            align-items: start;
+        }
+        .movie-contact-sk-group {
+            display: grid;
+            gap: 12px;
+            min-width: 0;
+        }
+        .movie-contact-sk-card {
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            height: 77px;
+            padding: 16px 18px;
+            border: 1px solid var(--mvc-border);
+            border-radius: 14px;
+            background: var(--sk-base);
+        }
+        .movie-contact-sk-avatar {
+            flex: none;
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
+            background: var(--sk-base-strong);
+        }
+        .movie-contact-sk-lines {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+        .movie-contact-sk-bar {
+            display: block;
+            height: 10px;
+            border-radius: 5px;
+            background: var(--sk-base-strong);
+        }
+        .movie-contact-sk-bar-sm { width: 34px; }
+        .movie-contact-sk-bar-lg { width: 104px; }
+        .movie-contact-sk-note {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin: 16px 2px 0;
+        }
+        .movie-contact-sk-note .movie-contact-sk-bar { height: 13px; }
+
+        /* 光带扫在卡片这一层，一次盖过里面的圆形和文字条 */
+        .movie-contact-sk-card::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            transform: translateX(-100%);
+            background: linear-gradient(90deg, transparent 0%, var(--sk-shine) 50%, transparent 100%);
+            animation: movieContactSkeletonSweep 1.4s ease-in-out infinite;
+        }
+        @keyframes movieContactSkeletonSweep {
+            from { transform: translateX(-100%); }
+            to { transform: translateX(100%); }
+        }
+
+        /* 关闭是「加一个类」，用 @keyframes 而不是 transition：
+           同一帧里两次样式变更会被合并，transition 会被整条跳过 */
+        .movie-contact-modal.is-closing .movie-contact-backdrop { animation: movieContactFadeOut .2s ease both; }
+        .movie-contact-modal.is-closing .movie-contact-panel { animation: movieContactFall .2s ease both; }
+
+        @keyframes movieContactFade { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes movieContactFadeOut { from { opacity: 1; } to { opacity: 0; } }
+        @keyframes movieContactRise {
+            from { opacity: 0; transform: translateY(16px) scale(.982); }
+            to { opacity: 1; transform: none; }
+        }
+        @keyframes movieContactFall {
+            from { opacity: 1; transform: none; }
+            to { opacity: 0; transform: translateY(10px) scale(.99); }
+        }
+        /* 窄屏专用：从下沿浮起来 */
+        @keyframes movieContactSheetIn {
+            from { transform: translateY(100%); }
+            to { transform: none; }
+        }
+        @keyframes movieContactSheetOut {
+            from { transform: none; }
+            to { transform: translateY(100%); }
+        }
+
+        /* 浮窗打开时锁住背后页面：
+           · 桌面只拦滚动事件（js/page-scroll-guard.js 的 LOCK_CLASSES 认 html 上的
+             movie-contact-open），html 滚动条留着不动，不会左右跳；
+           · 触屏（≤640 抽屉 / 手机联系浮窗）才真的锁 overflow：html hidden + body clip
+             （body 不能写 hidden，否则变成滚动容器让 sticky 顶栏错位，同播放页做法）。
+           另外 html.is-embedded 的 overscroll-behavior:none 管住 iframe 到边后别再链给博客。 */
+        html.movie-contact-open { overscroll-behavior: none; }
+        .movie-submission-modal,
+        .movie-contact-modal { overscroll-behavior: none; }
+        @media (hover: none), (pointer: coarse) {
+            html.movie-contact-open {
+                overflow: hidden;
+                overscroll-behavior: none;
+            }
+            html.movie-contact-open body {
+                overflow: clip;
+                overscroll-behavior: none;
+            }
+        }
+        @media (hover: hover) and (pointer: fine) {
+            html.movie-contact-open body { overflow: hidden; }
+        }
+
+        @media (max-width: 640px) {
+            /* 窄屏做成从底部浮起的浮层：贴着下沿、上圆角 */
+            .movie-contact-modal {
+                padding: 0;
+                align-items: flex-end;
+                justify-content: flex-start;
+            }
+            .movie-contact-panel {
+                flex: none;
+                width: 100%;
+                max-height: 88vh;
+                max-height: 88dvh;
+                border-radius: 20px 20px 0 0;
+                border-bottom: 0;
+                box-shadow: 0 -12px 44px rgba(0, 0, 0, .22);
+                animation-name: movieContactSheetIn;
+                animation-duration: .46s;
+                animation-timing-function: cubic-bezier(.32, .72, 0, 1);
+            }
+            .movie-contact-modal.is-closing .movie-contact-panel {
+                animation-name: movieContactSheetOut;
+                animation-duration: .22s;
+                animation-timing-function: cubic-bezier(.4, 0, 1, 1);
+            }
+            .movie-contact-panel-head { padding: 13px 12px 13px 16px; }
+            .movie-contact-body { padding-bottom: env(safe-area-inset-bottom); }
+            .movie-contact-frame { height: 450px; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .movie-contact-backdrop,
+            .movie-contact-panel,
+            .movie-contact-modal.is-closing .movie-contact-backdrop,
+            .movie-contact-modal.is-closing .movie-contact-panel { animation: none; }
+            .movie-contact-sk-card::after { animation: none; }
+        }

@@ -34,8 +34,10 @@
 | 文件 | 作用 | 搜索词 |
 |---|---|---|
 | `js/feedback-view.js` | 站内反馈视图 `?view=feedback` 的表单标记与提交逻辑 | `access_key`、`api.web3forms.com` |
-| `project_subpage/blog/submission.html` | 电影投稿表单（被 `movie.html` 用 iframe 打开） | `access_key`、`api.web3forms.com` |
-| `js/script.js` | 反馈视图的按需注入、`?view=feedback` 路由、卡片「⋯」菜单里的入口 | `ensureFeedbackView`、`'feedback'` |
+| `project_subpage/blog/submission.html` | 电影投稿表单（被 `movie/player.js` 的投稿浮窗用 iframe 打开；内嵌时上报高度、点空白处回传关闭） | `access_key`、`api.web3forms.com`、`is-embedded` |
+| `movie/loader.js` | 电影模块启动器：index.html 只引这一行，首次进入 `?view=movie` 才加载 `movie/player.css` 与 `movie/player.js` | `movie/player.js`、`movie/player.css` |
+| `movie/player.js` | 电影模块（站内视图 `?view=movie`）：播放器、片单、联系 / 投稿浮窗与视图标记（标记 / 样式 / 逻辑全在 `movie/`，主干不写电影内容） | `SUBMIT_PAGE`、`annie-movie-submission` |
+| `js/script.js` | 反馈视图的按需注入、`?view=feedback` 路由、卡片「⋯」菜单里的入口；电影视图只做显隐切换（模块加载在 `movie/loader.js`） | `ensureFeedbackView`、`'feedback'` |
 | `css/feedback-view.css` | 反馈视图与感谢页样式 | — |
 
 两个表单都直接 POST 到 `https://api.web3forms.com/submit`，免费额度 250 提交/月（账号级，两处共享）。
@@ -55,7 +57,6 @@
 | 腾讯问卷 | `index.html` 音乐页「投稿」入口（`wj.qq.com/s2/28952923/g929/`） | 跳到 Annie 的问卷 |
 | giscus 评论 | `js/script.js` 两处（`dataset.repo` / `repoId` / `categoryId`）+ `tools/build-comment-counts.js` 的 `REPO`，共三处要一起改 | 评论进 Annie 的 GitHub Discussions |
 | 图床 | 文章图片 URL（`picgocloud.com`），在 `js/posts-data.js` / `posts/*.md` | 热链别人的图床 |
-| 地理信息 | `movie.html` 里的 `api.ip.sb/geoip` | 借第三方接口查访客地区 |
 
 ### D. 留在访客浏览器里的键（不是安全问题，删功能时顺手知道）
 
@@ -85,7 +86,7 @@
 ## 四、想彻底删掉电影投稿
 
 1. 删 `project_subpage/blog/submission.html` 里 `<form ... id="movieForm">` 整块。
-2. `movie.html` 里搜 `SUBMIT_URL`，把投稿按钮/入口去掉——否则点开是空白 iframe。
+2. `movie/player.js` 里搜 `btnSubmit`（投稿按钮）和 `SUBMIT_PAGE` / `openSubmission`，把投稿按钮 / 入口去掉——否则点开是空白 iframe。
 3. `project_subpage/blog/thanks.html` 可以一起删（投稿成功页），但注意反馈页也走
    `?view=thanks`，那是站内视图，不在这个文件里，别误删路由。
 

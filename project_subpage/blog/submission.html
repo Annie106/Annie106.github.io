@@ -8,6 +8,11 @@
 <link rel="icon" type="image/svg+xml" href="../../favicon.svg">
 <script>
   (function () {
+    /* 被电影模块的投稿浮窗用 iframe 装起来（?embedded=1）：去掉整页留白与返回链接，
+       只保留表单本体，由浮窗 iframe 填满面板、在框内自己滚动；也接住父页推来的主题。 */
+    if (/[?&]embedded=1(?:&|$)/.test(window.location.search)) {
+      document.documentElement.classList.add('is-embedded');
+    }
     const systemPrefersDark = window.matchMedia
       && window.matchMedia('(prefers-color-scheme: dark)').matches;
     let savedTheme = null;
@@ -18,6 +23,15 @@
         ? savedTheme
         : (systemPrefersDark ? 'dark' : 'light')
     );
+
+    /* 被投稿面板用 iframe 装起来时，主题跟着宿主页推过来的值走
+       （父页切换深浅色不必重载整个表单） */
+    window.addEventListener('message', function (event) {
+      const data = event.data;
+      if (data && data.type === 'annie-theme') {
+        document.documentElement.setAttribute('data-theme', data.theme === 'dark' ? 'dark' : 'light');
+      }
+    });
   })();
 </script>
 <link rel="stylesheet" href="../../css/style.css">
@@ -529,6 +543,44 @@
     .rating-group label { width: 40px; height: 40px; }
     .contact-input { padding: 16px; }
   }
+
+  /* ---------- 投稿浮窗内（?embedded=1） ----------
+     面板自己已有标题栏与圆角：这里清掉站点外壳的居中 / 留白 / 100vh。
+     ⚠️ 滚动交给 html 的视口；body 不能再带 overscroll-behavior: contain，
+        也不能靠 overflow-x: hidden 把 body 变成滚动容器 —— body 一旦成了
+        「不可滚的滚动容器」，滚轮会停在它上面、不再链到视口，整页就划不动
+        （实测 baseline scrollY 恒为 0，去掉 contain / 改 overflow 后立刻 300）。 */
+  html.is-embedded {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  html.is-embedded body {
+    min-height: 0;
+    display: block;
+    padding: 0;
+    overflow-x: clip;
+    overflow-y: visible;
+    overscroll-behavior: auto;
+  }
+  html.is-embedded body::before { content: none !important; }
+  html.is-embedded .main-container { max-width: none; }
+  html.is-embedded .feedback-page {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 20px 22px 26px;
+    animation: none;
+  }
+  html.is-embedded .back-link { display: none; }
+  html.is-embedded .feedback-intro h1 { display: none; }
+  html.is-embedded .feedback-intro .subtitle { margin-bottom: 20px; }
+  html.is-embedded .notice-card { margin-bottom: 22px; padding: 16px 18px; }
+  @media (max-width: 640px) {
+    html.is-embedded .feedback-page { padding: 18px 18px 24px; }
+    html.is-embedded .notice-card { padding: 15px 16px; margin-bottom: 20px; }
+  }
 </style>
 </head>
 <body>
@@ -542,15 +594,6 @@
     </a>
 
     <div class="feedback-intro">
-      <!-- 电影模块：仅在本页出现，不出现在首页 -->
-      <div id="movieContextCard" class="article-context-card" hidden>
-        <i class="ri-film-line"></i>
-        <div>
-          <span class="label">投稿的电影：</span>
-          <span class="article-title" id="movieContextTitle"></span>
-        </div>
-      </div>
-
       <h1>投稿</h1>
       <p class="subtitle">
         欢迎推荐、投稿内容，你的分享会让这里更丰富。请填写下方表单提交。
@@ -583,9 +626,9 @@
         <input type="hidden" name="subject" value="博客电影投稿">
         <input type="hidden" name="from_name" value="Annie 的博客">
 
-        <!-- 电影模块标识：让后台能区分这是「电影投稿」而不是普通反馈 -->
+        <!-- 电影模块标识：让后台能区分这是「电影投稿」而不是普通反馈。
+             只标类型，不再带当前在放的电影 id / 昵称。 -->
         <input type="hidden" name="module" value="movie">
-        <input type="hidden" name="movie_id" id="movie_id" value="">
 
         <!-- ⓪ 电影模块：电影名称 -->
         <div class="form-field">
@@ -700,10 +743,19 @@
 
 <!-- 滚动出现：抬头、说明、提示条、表单整块滚进视口时淡入上移（本页不引 script.js，用独立版）。
      表单挂成一整块、不拆到每个输入框：拆了以后 Tab 会落进还没显形的字段里。
-     参数见 js/scroll-reveal.js 头部注释。 -->
-<script src="../../js/scroll-reveal.js"
-        data-reveal-targets=".feedback-intro > *"
-        data-reveal-stagger="60"></script>
+     参数见 js/scroll-reveal.js 头部注释。
+     被投稿浮窗用 iframe 装起来（?embedded=1）时不加载：浮窗自己滚 .movie-submission-body，
+     父窗口不滚，滚动出现那套会把表单误判成「还在视口下方」而一直藏着。 -->
+<script>
+(function () {
+  if (/[?&]embedded=1(?:&|$)/.test(window.location.search)) return;
+  var s = document.createElement('script');
+  s.src = '../../js/scroll-reveal.js';
+  s.setAttribute('data-reveal-targets', '.feedback-intro > *');
+  s.setAttribute('data-reveal-stagger', '60');
+  document.body.appendChild(s);
+})();
+</script>
 
 <script>
 (function () {
@@ -713,10 +765,6 @@
   const typeOtherText     = document.getElementById('typeOtherText');
   const submitBtn         = document.getElementById('submitBtn');
   const submitHint        = document.getElementById('submitHint');
-  const movieIdInput      = document.getElementById('movie_id');
-  const movieTitleInput   = document.getElementById('movieTitle');
-  const movieContextCard  = document.getElementById('movieContextCard');
-  const movieContextTitle = document.getElementById('movieContextTitle');
 
   /* 提交来源识别：真站恒为 https://annie106.github.io，别的值就是别人部署的页面。 */
   const sourceOriginInput = document.getElementById('sourceOrigin');
@@ -766,28 +814,15 @@
       : '请填写必填项后提交';
   }
 
-  /* ---------- 从 URL 读取电影信息（电影模块，不在首页显示） ---------- */
+  /* ---------- 内嵌模式（?embedded=1）----------
+     投稿与当前播放的电影分离：不再从地址栏读 movie / title，
+     电影名称留给访客自己在表单里填。 */
   const urlParams = new URLSearchParams(window.location.search);
-  const movieId = urlParams.get('movie');
-  const rawTitle = urlParams.get('title') || '';
   const isEmbeddedMovieSubmission = urlParams.get('embedded') === '1';
-  let movieTitle = rawTitle;
-  if (/%[0-9a-fA-F]{2}/.test(rawTitle)) {
-    try { movieTitle = decodeURIComponent(rawTitle); } catch (e) { movieTitle = rawTitle; }
-  }
-
-  if (movieId) {
-    movieIdInput.value = movieId;
-  }
-  if (movieTitle) {
-    movieTitleInput.value = movieTitle;
-    movieContextCard.hidden = false;
-    movieContextTitle.textContent = movieTitle;
-  }
 
   if (isEmbeddedMovieSubmission && window.parent !== window) {
     function closeEmbeddedSubmission(event) {
-      event.preventDefault();
+      if (event) event.preventDefault();
       window.parent.postMessage(
         { type: 'annie-movie-submission', action: 'close' },
         '*'
@@ -795,12 +830,24 @@
     }
 
     document.querySelectorAll('a[href="../../index.html"]').forEach(function (link) {
+      link.textContent = '关闭';
       link.addEventListener('click', closeEmbeddedSubmission);
     });
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') {
         closeEmbeddedSubmission(event);
       }
+    });
+
+    /* 桌面端（iframe 宽 > 640px）：点击任意非表单处（说明文字 / 空白 / 页脚）都关闭浮窗；
+       移动端不接管空白点击，只保留 × / 表单里的「关闭」/ 浏览器返回，防止滚动或误触关掉。
+       输入框、按钮、标签、链接这些要操作的控件除外。 */
+    document.addEventListener('click', function (event) {
+      if (window.innerWidth <= 640) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest('a, button, input, textarea, select, label, option, .feedback-form')) return;
+      closeEmbeddedSubmission(event);
     });
   }
 

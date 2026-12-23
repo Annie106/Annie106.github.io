@@ -504,7 +504,7 @@ const NAV_TARGETS = {
     home: '/',
     blog: '/',
     archive: '/?view=archive',
-    movie: '/movie.html',
+    movie: '/?view=movie',
     about: '/?view=about',
 };
 
@@ -516,7 +516,7 @@ function siteHeaderMarkup() {
     // 标签页不属于任何一栏，首页那个 active 高亮要摘掉
     html = html.replace(/\sclass="active"/g, '').replace(/\saria-current="page"/g, '');
     // 「电影」原本是 role="link" 由脚本接管的，这里改成真链接
-    html = html.replace(/<a data-nav="movie"([^>]*)>/, '<a data-nav="movie" href="/movie.html"$1>');
+    html = html.replace(/<a data-nav="movie"([^>]*)>/, '<a data-nav="movie" href="/?view=movie"$1>');
     html = html.replace(/id="homeLink" href="#"/, 'id="homeLink" href="/"');
     html = html.replace(/<a([^>]*?)href="#"([^>]*?)>/g, function (whole, before, after) {
         const nav = /data-nav="([^"]+)"/.exec(before + after);

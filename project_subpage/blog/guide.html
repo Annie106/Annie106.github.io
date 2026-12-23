@@ -962,7 +962,7 @@
                 <pre><code>博客文件夹/
 │
 ├── index.html               ← 首页、文章、归档、折腾、电影、关于等视图
-├── movie.html               ← 电影播放页
+├── movie/                   ← 电影模块（全在这：loader.js 启动器、player.js 播放器 / VIDEO_LIST / 标记、player.css 样式；?view=movie 按需加载）
 ├── 404.html                 ← 找不到页面时的提示与旧链接兜底
 ├── favicon.svg              ← 浏览器标签页上的小图标
 ├── share_cover.jpg          ← 分享给微信/QQ 时的封面缩略图
@@ -1052,7 +1052,7 @@
 │   │   ├── article_14_baidu.html ← 文章 14 的内嵌页面
 │   │   ├── manor_photo.html ← 文章 11 的内嵌图文页
 │   │   ├── submission.html  ← 电影投稿表单
-│   │   ├── thanks.html      ← 投稿成功页（电影投稿面板还在用）
+│   │   ├── thanks.html      ← 投稿成功页（电影投稿浮窗还在用）
 │   │   ├── guide.html       ← 你正在看的这份指南
 │   │   ├── contact.html     ← 「获取联系」页（404 页和原因页的浮窗装的就是它）
 │   │   └── building.html    ← 未完成项目提示页
@@ -1072,7 +1072,7 @@
                     根目录
                 </h3>
                 <p><code>index.html</code> 是整个博客的骨架。导航里的首页、文章、归档、电影、关于，以及文章详情和「本周折腾」等视图都在这里；头像、名字、导航栏、社交图标、页脚也在这里改。</p>
-                <p><code>movie.html</code> 是独立的视频播放页，想加视频改它底部的 <code>VIDEO_LIST</code>。</p>
+                <p>电影模块整个放在 <code>movie/</code> 目录里（主干 <code>index.html</code> 只有一个空的 <code>#view-movie</code> 和一行 <code>movie/loader.js</code>）：<code>loader.js</code> 是启动器，第一次点导航「电影」才去加载 <code>player.css</code>（样式）与 <code>player.js</code>（播放器逻辑 + 抬头 / 播放器标记注入，版式同标签页的 <code>.tweaks-hero</code>）；想加视频改 <code>movie/player.js</code> 顶部的 <code>VIDEO_LIST</code>。</p>
                 <p><code>favicon.svg</code> 是浏览器标签页上那个小图标。<code>share_cover.jpg</code> 是把链接分享到微信、QQ 时显示的封面缩略图，改法见「6.9 换分享卡片封面」。<code>README.md</code> 是纯文字说明，不显示在网页上。</p>
 
                 <h3 class="guide-subtitle">
@@ -1479,14 +1479,16 @@ pinned: false
                     <i class="ri-film-line"></i>
                     6.11 改电影列表
                 </h3>
-                <p>打开 <code>movie.html</code>，搜索 <code>VIDEO_LIST</code>：</p>
+                <p>打开 <code>movie/player.js</code>，搜索 <code>VIDEO_LIST</code>：</p>
                 <pre><code>const VIDEO_LIST = [
     { name: '影片名', url: '播放地址' },
     { name: '另一部', url: '播放地址' },
 ];</code></pre>
                 <p><code>name</code> 是列表里显示的名字，<code>url</code> 是播放地址。照格式增删，注意逗号。</p>
-                <p>电影列表底部的「我要投稿」会在博客页面右下角打开投稿面板，不会离开电影页或重载播放器；当前播放状态会保留。面板中的表单会自动带上当前电影名称，提交成功后会在面板里显示感谢提示，关闭面板即可继续观看。点击关闭按钮、按 <kbd>Esc</kbd>，或点击表单里的「返回首页」都只会关闭面板。</p>
-                <p>投稿表单内容在 <code>project_subpage/blog/submission.html</code>，提交成功提示在 <code>project_subpage/blog/thanks.html</code>。若要调整面板外观，改 <code>css/style.css</code>；博客负责接收电影页打开请求及控制面板，逻辑在 <code>js/script.js</code>，电影页的投稿按钮在 <code>movie.html</code>。</p>
+                <p>电影列表底部的「我要投稿」会弹出投稿浮窗，不会离开电影页或重载播放器；当前播放状态会保留。投稿与当前在放的电影分离：浮窗地址只带 <code>embedded=1</code>，不再带上正在播放的片名 / id，表单里的「电影名称」由访客自己填写。浮窗与「联系我们」同一套外观：桌面居中面板、手机从底部滑上来的抽屉（动效参照 404 页的「获取联系」），加载时铺表单骨架；表单在浮窗里自己上下滚动（iframe 填满面板高度）。关闭方式：右上角 ×、按 <kbd>Esc</kbd>、浏览器返回，或点表单里的「关闭」；桌面端还支持点击遮罩 / 标题栏 / 浮窗内任意非表单处关闭，移动端为避免误触不接管空白点击。提交成功后会在浮窗里显示感谢提示，关闭即可继续观看。</p>
+                <p>播放失败时不再区分验证码 / 地区限制等原因：只提示「播放失败」，把控制台报错信息（MediaError、networkState、readyState 等，原始链接会替换成「[链接已隐藏]」）列出来，并提示「播放失败，请联系管理员」；可以点「重新加载」重试。如果浏览器已经进入播放状态、却始终没有画面（<code>videoWidth = 0</code> 持续约 1.2 秒，或解码失败），会弹出「此浏览器不支持该视频格式」。</p>
+                <p>电影视图的抬头右上角会显示正在播放的电影名；单击画面调出的功能栏停留 3 秒；选片后视频列表自动收起；在画面 / 片单 / 控件上右键会弹出电影专属二级菜单（播放 / 暂停、上 / 下一个、重新加载当前视频、打开 / 关闭视频列表、全屏、复制视频名称、联系我们、我要投稿）。</p><p>宽屏桌面两侧会出现电影卡片：左栏是「电影速览」「观看历史」「随机一篇」，右栏是最近更新 / 小站一览 / 今日一句 / 标签 / 快捷入口。观看历史保存在浏览器本地（<code>annie-movie-history-v1</code>），只记片名、看到的时间、总时长和更新时间，不保存任何播放地址；点一条记录会回到片单重播对应影片，右键可「播放这部 / 复制视频名称 / 清空观看历史」。最多保留 8 条，卡片只列最近 4 条。移动端不显示这些卡片。</p>
+                <p>投稿表单内容在 <code>project_subpage/blog/submission.html</code>，提交成功提示在 <code>project_subpage/blog/thanks.html</code>。电影模块的标记、样式、逻辑全在 <code>movie/</code>（<code>player.js</code> 的模板 / <code>player.css</code>）；电影里的「联系我们」会弹出 <code>project_subpage/blog/contact.html?embedded=1</code> 浮窗（动效与 ui 参照 404 页的「获取联系」：骨架加载、进场上浮、Esc / 遮罩 / × / 浏览器返回关闭，主题实时同步），投稿浮窗的 iframe 也会跟随主题切换。</p>
                 <p><strong>表单交给谁收</strong>：反馈表单和电影投稿都直接提交到 Web3Forms，用的是同一把 <code>access_key</code>，收件邮箱就是申请这把 key 时填的那个。它写在页面源码里（搜 <code>access_key</code> 能找到两处），这是这类服务的正常设计——key 只决定「投递到哪个邮箱」，不能读取你收到的提交，也不能进后台改设置。所以<strong>换收件人 = 换 key</strong>，换完两处要一起改，否则一半的投稿还会寄到旧邮箱。</p>
                 <p>两个表单里还各有一个 <code>source_origin</code> 隐藏字段，值由脚本自动填成当前域名：真正的博客上它恒为博客自己的域名，邮件里出现别的域名或者干脆是空的，说明这份页面是别人复制出去部署的。它只能帮你认出来，挡不住。所有相关文件、换 key 和整块删掉反馈/投稿的步骤、以及为什么不要自己搭代理中转（<code>workers.dev</code> 在国内经常打不开，接上之后投稿会整块失效），都写在仓库根目录的 <code>forms/README.md</code>；跑一次 <code>node forms/find-form-refs.js</code> 能列出全部位置。</p>
 
@@ -2025,9 +2027,9 @@ node tools/build-site.js
 
 # 4. 删掉它，再造一次「清单指向空气」
 rm about.html
-rm movie.html
+rm 404.html
 node tools/build-site.js
-#    预期：报错说 movie.html 在仓库里找不到（第一道检查）
+#    预期：报错说 404.html 在仓库里找不到（第一道检查）
 
 # 5. 收拾：回到上一级，删掉整个副本
 cd ..
@@ -2167,7 +2169,7 @@ rm -rf "$TMP"</code></pre>
                     看你用不用得上的
                 </h3>
                 <p><code>music/</code> 目录：不想要音乐就整份删掉，再把 <code>index.html</code> 里的音乐卡片（搜 <code>musicEntry</code>）和文件末尾那段启动脚本一起删掉。</p>
-                <p><code>movie.html</code>：不用电影功能就删掉，同时把导航栏里对应的那行 <code>&lt;li&gt;</code> 也删掉，不然点进去是空白。</p>
+                <p><code>movie/</code> 目录：不用电影功能就整份删掉（同时把 <code>tools/build-site.js</code> 里 <code>PUBLISH_DIRS</code> / <code>MUST_HAVE</code> 对应的 <code>movie</code> 条目删掉），并把导航栏里对应的那行 <code>&lt;li&gt;</code> 也删掉，不然点进去是空白。</p>
                 <p><code>project_subpage/</code> 里的页面也属于可选项。删了之后文章卡片「⋯」菜单里的「评论」「反馈」点进去会 404，页脚里指向它们的链接也会失效。不想用就把引用它们的链接一起改掉。</p>
 
                 <h3 class="guide-subtitle">
@@ -2244,7 +2246,7 @@ rm -rf "$TMP"</code></pre>
                             <tr>
                                 <td>标签总览</td>
                                 <td><code>?view=tags</code></td>
-                                <td>每个标签一张卡片，点进去是 <code>/tags/&lt;标签&gt;/</code> 独立页</td>
+                                <td>每个标签一张卡片，点进去是 <code>/tags/&lt;标签&gt;/</code> 标签详情（站内 <code>#view-tag</code> 视图，返回不整页重载；直接打开 / 刷新落到构建的静态标签页）</td>
                             </tr>
                             <tr>
                                 <td>歌单</td>
@@ -2273,8 +2275,8 @@ rm -rf "$TMP"</code></pre>
                             </tr>
                             <tr>
                                 <td>电影</td>
-                                <td>导航栏「电影」</td>
-                                <td>整屏播放的独立页 <code>movie.html</code>，不显示信息卡</td>
+                                <td><code>?view=movie</code>（导航栏「电影」）</td>
+                                <td>站内视图，版式同标签页；模块全在 <code>movie/</code>，首次进入才加载 <code>player.js</code> / <code>player.css</code>；宽屏桌面显示两侧信息卡，移动端不加</td>
                             </tr>
                         </tbody>
                     </table>
@@ -2326,14 +2328,14 @@ rm -rf "$TMP"</code></pre>
                             <tr><td>问题反馈</td><td>不显示两侧卡片</td></tr>
                             <tr><td>提交成功</td><td>不显示两侧卡片</td></tr>
                             <tr><td>评论</td><td>不显示两侧卡片</td></tr>
-                            <tr><td>电影</td><td>不显示两侧卡片</td></tr>
+                            <tr><td>电影（仅桌面）</td><td>电影速览、观看历史、随机一篇｜最近更新、小站一览、今日一句、标签、快捷入口（移动端不加）</td></tr>
                         </tbody>
                     </table>
                 </div>
                 <p>卡片上的按钮和链接都是真的：找文章会打开全站搜索，归档速览里的年份会跳到归档页对应年份，折腾速览会跳到对应小记，歌单速览的按钮打开播放页，快捷入口直接切站内页面，随机一篇可以「换一篇」。首页右栏顶部的<b>日历与时间卡</b>用浏览器本地时间按秒刷新（大号显示时:分，右侧小字秒），下面是「几月几日 · 周几」；下方是一列可上下滚动的连续月份日历，范围限制为今天前后各 10 年（各 120 个月，共 241 个月），最早 / 最晚月份的箭头会禁用，滚到上下边界就停住，不会露出空白也不会继续越界。鼠标滚轮每滚一格约移动两行日期（约 72px），滚动用 rAF 平滑缓动并带轻微惯性；今天滚出可视区域时在时间右侧出现纯文字「回到今日」按钮（透明无背景），点一下平滑滚回并把今天居中显示，今天重新完整露出时按钮自动隐藏。头部箭头可翻到上 / 下个月，点中间的 <code>2026.12</code> 打开年月面板，年份只能选范围内（今天−10 年 到 今天+10 年）、1–12 月里超出范围的月份会禁用，另有「回到今日」。日历按月份分块连续排列（周一开头），每格显示公历日 + 农历日 / 农历月首，节气（立春、清明、冬至、大雪等 24 个）与常见节日（春节、除夕、元宵、端午、七夕、中秋、国庆、圣诞等）会替换成节日名并加粗；相邻月的日期淡显、点一下会平滑滚到那个月并选中；点任意日期留下浅灰底 + 灰框的选中态，今天用深灰底白字标出（深色模式下今天 / 选中的明暗对调，保证对比）。卡片背景、描边和阴影沿用站内默认主题，灰黑主题只作用在字体（黑 / 灰层次）和日期选中状态上，左侧「日历」图标保持全站强调色不变。年月面板弹出 / 收起带缩放淡入淡出过渡（系统减少动态效果时直接显隐）。在卡片上点<strong>右键</strong>会弹出专属菜单：日历与时间卡可复制当前时间，随机一篇可换一篇 / 复制链接，今日一句可换一句，最近足迹可清空最近在读，本站其它卡片也能复制链接或回到首页。</p>
                 <p>切视图时卡片只换显示哪一组，不会重播入场动画：每张卡首次播完 <code>dr-card-in</code> 后由 <code>desktop-cards.js</code> 打上 <code>data-dr-entered</code>，之后被 <code>display:none</code> 隐藏再显示时不再动画（手机天气 / 欢迎卡同理）。两侧栏各自按视图记住滚动位置，离开时记下、回来时恢复；日历卡只有在隐藏期间尺寸变化或还没量过几何时才重测并重建月份块，几何没变就只恢复 <code>scrollTop</code>，不会每次回首页整块重画。鼠标滚轮热区只在真正的卡片上（左右侧栏卡片等宽、靠中间留白一侧的边界对称）：侧栏还能滚就交给浏览器原生平滑滚动（保留系统滚轮 / 触控板惯性），连续滚动期间卡片滑走露出的留白仍由侧栏接管；到顶 / 底或卡片栏本身不可滚时一律吞掉，不带动主页面；停手 220ms 后热区缩回卡片，栏内留白与卡片间隙直接滚主页面。栏内可独立滚动的小区域（天气位置搜索结果）仍优先自己滚，日历日期区继续走原有的内部滚轮逻辑。</p>
                 <p>卡片里的功能性按钮统一带过渡与按压反馈：日历翻月 / 年月面板 / 日期 / 回到今日、天气位置面板的定位与刷新 / 关闭 / 搜索 / 重试、随机一篇「换一篇」、标签胶囊、快捷入口、路由卡片按钮与行项目、标题链接都会平滑过渡颜色、描边或位移；按下去时轻微缩小或抬底（触屏没有 hover 也有 <code>:active</code> 反馈）。样式集中在 <code>css/desktop-cards.css</code> 末尾「卡片功能性按钮：过渡与按压反馈」段，系统开启减少动态效果时统一直切。</p>
-                <p>卡片里指向站内视图的链接也走 SPA，不整页跳转：快捷入口（归档 / 标签 / 折腾 / 歌单 / 反馈 / 关于）、最近常听的曲目、小站名片的「标签总览」、右键菜单的「打开归档 / 打开歌单 / 查看全部折腾」等 <code>index.html?view=xxx</code> 地址都由 <code>js/desktop-cards.js</code> 的 <code>openInternalViewLink()</code> 发出 <code>annie:open-view</code> 事件切视图；之前它们是原生链接，点一下整页重载，浏览器返回时首页和两侧卡片又得从骨架开始重新加载一遍。指向 <code>/tags/&lt;标签&gt;/</code> 的标签胶囊仍按原设计打开独立标签页。</p>
+                <p>卡片里指向站内视图的链接也走 SPA，不整页跳转：快捷入口（归档 / 标签 / 折腾 / 歌单 / 反馈 / 关于）、最近常听的曲目、小站名片的「标签总览」、右键菜单的「打开归档 / 打开歌单 / 查看全部折腾」等 <code>index.html?view=xxx</code> 地址都由 <code>js/desktop-cards.js</code> 的 <code>openInternalViewLink()</code> 发出 <code>annie:open-view</code> 事件切视图；之前它们是原生链接，点一下整页重载，浏览器返回时首页和两侧卡片又得从骨架开始重新加载一遍。指向 <code>/tags/&lt;标签&gt;/</code> 的标签胶囊 / 热门标签 / 标签总览条目同样走站内 <code>#view-tag</code> 标签详情视图（<code>renderTagView()</code> / <code>navigateToTag()</code>，地址仍是 <code>/tags/&lt;标签&gt;/</code>，返回不重载；直接打开 / 刷新 / 爬虫仍落到构建的静态标签页）。</p>
                 <div class="guide-tip">
                     <div class="guide-tip-title">
                         <i class="ri-music-2-line"></i>
@@ -2545,7 +2547,7 @@ rm -rf "$TMP"</code></pre>
                     10.9 卡片问题排查
                 </h3>
                 <ul>
-                    <li><strong>桌面看不到两侧卡片</strong>：先确认窗口至少 1500×740，并且没有开手机模拟 / 触屏模式；电影视图按规定不显示卡片；中间窄屏（721–1499px）不会加载这两个文件。再按 <span class="guide-kbd">F12</span> 看 Console 有没有 <code>desktop-cards.js</code> 的报错、Network 里有没有 404。</li>
+                    <li><strong>桌面看不到两侧卡片</strong>：先确认窗口至少 1500×740，并且没有开手机模拟 / 触屏模式；中间窄屏（721–1499px）和反馈 / 感谢 / 评论页不会加载这两个文件；电影视图只在宽屏桌面显示卡片，移动端不加。再按 <span class="guide-kbd">F12</span> 看 Console 有没有 <code>desktop-cards.js</code> 的报错、Network 里有没有 404。</li>
                     <li><strong>手机看不到卡片</strong>：确认宽度 ≤720px；卡片是懒加载的，等页面加载完、网络空闲后才会出现；首屏骨架会先占位。找不到就按 <span class="guide-kbd">F12</span> 切手机视图刷新一次，查 <code>css/desktop-cards.css</code> 与 <code>js/desktop-cards.js</code> 是否加载成功。</li>
                     <li><strong>滚动时卡片不渐显</strong>：首屏里已经露出来的元素按设计直接显示；确认系统没有开「减少动态效果」；再确认该元素在 <code>script.js</code> 的 <code>REVEAL_TARGETS</code> 里（移动端卡片对应 <code>.m-route-cards &gt; .m-card</code> 与首页的 <code>.m-extra-bottom &gt; .m-card</code>）。</li>
                     <li><strong>最近常听没有内容</strong>：它就在「最近足迹」卡的右半栏（桌面左栏，需要的话在左栏里往下滚）；没有播放记录时会显示歌单前两首；浏览器禁用了本地存储的话换一台设备或允许站点数据后再试。</li>

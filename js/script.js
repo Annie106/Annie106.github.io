@@ -124,14 +124,14 @@
             const viewArchive = $('#view-archive');
             const viewTweaks = $('#view-tweaks');
             const viewTags = $('#view-tags');
+            const viewTag = $('#view-tag');
             const viewMusic = $('#view-music');
             const tagLandingList = $('#tagLandingList');
+            /* 电影视图（?view=movie）：主干里只有一个空的 #view-movie，
+               标记 / 样式 / 逻辑都在 movie/ 目录（loader.js 首次进入时自己加载），
+               路由这边只负责显示 / 隐藏它。 */
             const viewMovie = $('#view-movie');
             const viewAbout = $('#view-about');
-            const movieFrame = $('#movieFrame');
-            const movieSubmissionPanel = $('#movieSubmissionPanel');
-            const movieSubmissionFrame = $('#movieSubmissionFrame');
-            const movieSubmissionClose = $('#movieSubmissionClose');
             const viewArticle = $('#view-article');
             /* 反馈 / 感谢两个视图是按需加载的（见 ensureFeedbackView）：
                首屏的 DOM 里没有它们，挂上之后才在这里补引用，所以不能用 const。 */
@@ -216,6 +216,8 @@
                 else homeTag = tag;
             }
             let currentArticleId = null;
+            /* 站内标签详情视图（#view-tag）当前显示的标签名；真实地址仍是 /tags/<标签>/ */
+            let currentTagName = '';
             /* 上一次真正写进 DOM 的是哪篇文章。
                从文章返回首页、再点开同一篇时，正文可以原样留着——
                重新写 innerHTML 会把图片、内嵌内容全部重建一遍，
@@ -281,8 +283,9 @@
             let articleHistoryEntryActive = false;
             let returningFromArticleButton = false;
             const viewScrollPositions = {
-                home: 0, blog: 0, movie: null, about: 0,
-                archive: 0, tweaks: 0, feedback: 0, thanks: 0, comments: 0,
+                home: 0, blog: 0, movie: 0, about: 0,
+                archive: 0, tweaks: 0, tags: 0, tag: 0, music: 0,
+                feedback: 0, thanks: 0, comments: 0,
             };
             /* 快速来回切换视图（首页 ⇄ 文章）时，每次切换都会让入场动画
                从 opacity:0 重新开始。间隔比 350ms 的动画还短的话，页面
@@ -294,18 +297,6 @@
                恢复定时器就全部作废——否则上一个视图的恢复逻辑会在
                新视图上继续把滚动条拽回旧位置，表现就是来回切时画面乱跳。 */
             let scrollRestoreToken = 0;
-
-            function centerMovieFrame(behavior = 'smooth') {
-                const frameRect = movieFrame.getBoundingClientRect();
-                const headerBottom = $('.site-header').getBoundingClientRect().bottom;
-                const viewportHeight = window.visualViewport?.height || window.innerHeight;
-                const visibleCenter = headerBottom + (viewportHeight - headerBottom) / 2;
-                const targetTop = window.scrollY + frameRect.top + frameRect.height / 2 - visibleCenter;
-                const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
-                const scrollTop = Math.max(0, Math.min(maxScroll, targetTop));
-                window.scrollTo({ top: scrollTop, behavior });
-                viewScrollPositions.movie = scrollTop;
-            }
 
             function restoreViewScroll(viewName) {
                 const scrollTop = viewScrollPositions[viewName] || 0;
@@ -360,7 +351,7 @@
             // 点击文章跳到独立 HTML 页面后，返回本站时恢复离开时所在的界面：
             // 视图（首页 / 文章列表 / 文章详情 / 电影 / 关于）、当前标签、滚动位置。
             const VIEW_STATE_KEY = 'annie-view-state';
-            const VALID_VIEWS = ['home', 'blog', 'archive', 'tweaks', 'tags', 'music', 'movie', 'about', 'article', 'feedback', 'thanks', 'comments'];
+            const VALID_VIEWS = ['home', 'blog', 'archive', 'tweaks', 'tags', 'tag', 'music', 'movie', 'about', 'article', 'feedback', 'thanks', 'comments'];
 
             function saveViewState() {
                 if (!VALID_VIEWS.includes(currentView)) return;
@@ -381,6 +372,7 @@
                         scrollPositions: viewScrollPositions,
                         returnView: articleReturnView,
                         returnScroll: articleReturnScroll,
+                        tagName: currentTagName,
                         feedbackArticle: feedbackContext.id,
                         feedbackTitle: feedbackContext.title,
                     }));
@@ -633,13 +625,22 @@
                     }
                     return;
                 }
+                /* 标签详情：地址保持真实的 /tags/<标签>/（可复制、刷新落到静态标签页），
+                   但视图在站内渲染，返回不再整页重载。 */
+                if (currentView === 'tag' && currentTagName) {
+                    const tagPath = siteBasePath() + 'tags/' + encodeURIComponent(currentTagName) + '/';
+                    if (tagPath !== window.location.pathname + window.location.search) {
+                        history.replaceState(history.state, '', tagPath);
+                    }
+                    return;
+                }
                 const url = new URL(window.location.href);
                 /* 从文章页离开时把路径收回站点根：这时 pathname 还停在
                    /posts/<id>/ 上，不重置的话首页会变成 /posts/<id>/?view=blog */
                 url.pathname = siteBasePath();
                 url.searchParams.delete(ARTICLE_PARAM);
                 if (currentView === 'about' || currentView === 'archive' || currentView === 'tweaks'
-                    || currentView === 'tags' || currentView === 'music'
+                    || currentView === 'tags' || currentView === 'music' || currentView === 'movie'
                     || currentView === 'feedback' || currentView === 'thanks'
                     || currentView === 'comments') {
                     url.searchParams.set(VIEW_PARAM, currentView);
@@ -1027,6 +1028,9 @@
                     articleReturnView = state.returnView;
                 }
                 if (typeof state.returnScroll === 'number') articleReturnScroll = state.returnScroll;
+                if (state.view === 'tag' && typeof state.tagName === 'string' && state.tagName) {
+                    currentTagName = state.tagName;
+                }
                 // 反馈页要还原「针对哪篇文章」的上下文，否则顶部那张卡片会空着
                 if (state.view === 'feedback') {
                     applyFeedbackContext({ id: state.feedbackArticle, title: state.feedbackTitle });
@@ -1127,129 +1131,6 @@
                 const activeView = document.querySelector('.view.active-view, .article-detail.active');
                 if (!activeView) return;
                 replayViewEnterAnimation(activeView);
-            });
-
-            function sizeMovieFrame() {
-                if (currentView !== 'movie') return;
-                if (window.innerWidth <= 700) {
-                    const frameWidth = movieFrame.getBoundingClientRect().width;
-                    movieFrame.style.height = `${Math.round(frameWidth * window.innerHeight / window.innerWidth)}px`;
-                } else {
-                    movieFrame.style.height = '';
-                }
-            }
-
-            /* 电影视图每次换 src 重装 movie.html 时，顶部进度条跟到 iframe 的
-               load 为止（movie.html 自己里面还有中央「加载中…」，那条管的是
-               视频，这条只管 iframe 文档本身）。切走时立刻收掉，不留给下一个视图。 */
-            let movieBarOn = false;
-            let movieBarToken = 0;
-            function finishMovieFrameLoad() {
-                if (!movieBarOn) return;
-                movieBarOn = false;
-                movieBarToken += 1;
-                if (window.AnniePageLoader && window.AnniePageLoader.done) window.AnniePageLoader.done();
-            }
-            function beginMovieFrameLoad() {
-                if (!window.AnniePageLoader || !window.AnniePageLoader.start) return;
-                if (movieBarOn) finishMovieFrameLoad();
-                movieBarOn = true;
-                const token = ++movieBarToken;
-                window.AnniePageLoader.start();
-                movieFrame.addEventListener('load', function () {
-                    if (token === movieBarToken) finishMovieFrameLoad();
-                }, { once: true });
-                window.setTimeout(function () {
-                    if (token === movieBarToken) finishMovieFrameLoad();
-                }, 8000);
-            }
-
-            window.addEventListener('resize', function() {
-                if (currentView !== 'movie') return;
-                sizeMovieFrame();
-                if (window.innerWidth <= 700) {
-                    window.requestAnimationFrame(() => centerMovieFrame());
-                }
-            });
-
-            movieFrame.addEventListener('load', function() {
-                const movieDocument = movieFrame.contentDocument;
-                if (!movieDocument) return;
-                const handleFullscreenChange = function() {
-                    if (movieDocument.fullscreenElement || movieDocument.webkitFullscreenElement) return;
-                    if (currentView !== 'movie' || window.innerWidth > 700) return;
-                    window.requestAnimationFrame(() => {
-                        sizeMovieFrame();
-                        centerMovieFrame();
-                    });
-                };
-                movieDocument.addEventListener('fullscreenchange', handleFullscreenChange);
-                movieDocument.addEventListener('webkitfullscreenchange', handleFullscreenChange);
-                    movieDocument.querySelector('#player')?.addEventListener('webkitendfullscreen', handleFullscreenChange);
-                movieDocument.querySelector('#player')?.addEventListener('webkitendfullscreen', handleFullscreenChange);
-            });
-
-            let movieSubmissionUrl = '';
-            function isMovieSubmissionMessageFromPage(event) {
-                return event.origin === window.location.origin
-                    || (window.location.protocol === 'file:' && event.origin === 'null');
-            }
-
-            function closeMovieSubmission(restoreFocus = true) {
-                if (!movieSubmissionPanel || movieSubmissionPanel.hidden) return;
-                movieSubmissionPanel.classList.remove('is-open');
-                movieSubmissionPanel.setAttribute('aria-hidden', 'true');
-                window.setTimeout(function() {
-                    if (!movieSubmissionPanel.classList.contains('is-open')) {
-                        movieSubmissionPanel.hidden = true;
-                    }
-                }, 300);
-                if (restoreFocus) movieFrame.focus({ preventScroll: true });
-            }
-
-            function openMovieSubmission(data) {
-                const url = new URL('project_subpage/blog/submission.html', window.location.href);
-                url.searchParams.set('embedded', '1');
-                if (data.movie) url.searchParams.set('movie', String(data.movie));
-                if (data.title) url.searchParams.set('title', String(data.title));
-
-                if (movieSubmissionUrl !== url.href) {
-                    movieSubmissionUrl = url.href;
-                    movieSubmissionFrame.src = movieSubmissionUrl;
-                }
-
-                movieSubmissionPanel.hidden = false;
-                movieSubmissionPanel.setAttribute('aria-hidden', 'false');
-                window.requestAnimationFrame(function() {
-                    movieSubmissionPanel.classList.add('is-open');
-                });
-                movieSubmissionClose.focus({ preventScroll: true });
-            }
-
-            movieSubmissionClose.addEventListener('click', closeMovieSubmission);
-            document.addEventListener('keydown', function(event) {
-                if (event.key === 'Escape' && movieSubmissionPanel
-                    && !movieSubmissionPanel.hidden) {
-                    closeMovieSubmission();
-                }
-            });
-
-            window.addEventListener('message', function(event) {
-                const data = event.data;
-                if (!data || data.type !== 'annie-movie-submission') return;
-
-                if (event.source === movieFrame.contentWindow
-                    && isMovieSubmissionMessageFromPage(event)
-                    && data.action === 'open') {
-                    openMovieSubmission(data);
-                    return;
-                }
-
-                if (event.source === movieSubmissionFrame.contentWindow
-                    && isMovieSubmissionMessageFromPage(event)
-                    && data.action === 'close') {
-                    closeMovieSubmission();
-                }
             });
 
             // ==================== 内嵌文章高度上报 ====================
@@ -2626,12 +2507,77 @@
             }
 
             /* 标签总览：每个标签都指向构建出来的 /tags/<标签>/ 独立页。
-               注意这里用的是**真链接**（不是按钮）：点开是一次整页跳转，
-               所以地址栏里那个地址天然可以复制、可以直接发人。
+               href 是**真链接**：地址栏里的地址天然可以复制、可以直接发人，
+               禁用 JS / 爬虫直接打开时也落到那份静态标签页；
+               有 JS 时由下面的点击拦截在站内 #view-tag 渲染，返回不整页重载。
                链接要按站点根拼，不能写相对路径 —— 站内某个视图的地址不一定是根，
                相对路径会拼到 /posts/<id>/tags/ 下面去。 */
             function buildTagUrl(tag) {
                 return siteBasePath() + 'tags/' + encodeURIComponent(tag) + '/';
+            }
+
+            /* 标签详情（#view-tag）：与构建出来的 /tags/<标签>/ 静态页同一套内容口径
+               （公开文章、按 updated/date 倒序、同日期 id 倒序）。 */
+            function renderTagView(tag) {
+                if (!viewTag) return;
+                const titleEl = document.getElementById('tagViewTitle');
+                const leadEl = document.getElementById('tagViewLead');
+                const listEl = document.getElementById('tagViewList');
+                const name = String(tag || '');
+                const posts = (Array.isArray(window.BLOG_POSTS) ? window.BLOG_POSTS : [])
+                    .filter(function (post) {
+                        return post && post.isPublic !== false && Array.isArray(post.tags)
+                            && post.tags.map(String).indexOf(name) >= 0;
+                    })
+                    .slice()
+                    .sort(function (a, b) {
+                        const diff = String(b.updated || b.date || '').localeCompare(String(a.updated || a.date || ''));
+                        return diff !== 0 ? diff : (Number(b.id) || 0) - (Number(a.id) || 0);
+                    });
+                const latest = posts.length ? String(posts[0].updated || posts[0].date || '').slice(0, 10) : '';
+                if (titleEl) titleEl.textContent = name;
+                if (leadEl) {
+                    leadEl.textContent = posts.length
+                        ? '共 ' + posts.length + ' 篇文章' + (latest ? '，最新一篇写于 ' + latest : '') + '。按时间倒序。'
+                        : '还没有这个标签下的文章。';
+                }
+                if (listEl) {
+                    listEl.innerHTML = posts.map(function (post) {
+                        const date = String(post.updated || post.date || '').slice(0, 10);
+                        return '<li><a class="tag-post-item" href="' + escapeHtml(buildArticleUrl(post.id)) + '" data-tag-article="' + post.id + '">' +
+                            '<span class="tag-post-date">' + escapeHtml(date) + '</span>' +
+                            '<span class="tag-post-title">' + escapeHtml(post.title || '') + '</span>' +
+                            '</a></li>';
+                    }).join('');
+                }
+            }
+
+            function navigateToTag(tag) {
+                const name = String(tag || '');
+                if (!name) return;
+                if (currentView === 'tag' && currentTagName === name) return;
+                if (currentView === 'article') {
+                    articleHistoryEntryActive = false;
+                    returningFromArticleButton = false;
+                    try {
+                        history.replaceState({ annieView: 'tag', annieTag: name }, '', window.location.href);
+                    } catch (e) {}
+                } else {
+                    rememberEntryScroll();
+                    try {
+                        /* 直接打开 ?view=xxx（历史记录里没有 annieView）时先给当前这条
+                           补上视图标记，返回键 / 「返回」才知道要回到哪一页。 */
+                        const currentState = Object.assign({}, history.state || {});
+                        if (!currentState.annieView) {
+                            currentState.annieView = currentView;
+                            history.replaceState(currentState, '', window.location.href);
+                        }
+                        history.pushState({ annieView: 'tag', annieTag: name }, '', window.location.href);
+                    } catch (e) {}
+                }
+                currentTagName = name;
+                switchView('tag');
+                window.scrollTo({ top: 0, behavior: 'instant' });
             }
 
             /* 和 tools/build-posts.js 的 TAG_PAGE_MIN_POSTS 保持一致：
@@ -2667,6 +2613,18 @@
                 back.addEventListener('click', function (e) {
                     e.preventDefault();
                     goHome();
+                });
+            })();
+
+            /* 站内标签详情的「返回」：和静态标签页同一套逻辑——有上一页就后退
+               （保留离开时的视图和滚动位置），直接进来才回首页。 */
+            (function bindTagViewBack() {
+                const back = document.getElementById('tagViewBack');
+                if (!back) return;
+                back.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    if (window.history.length > 1) window.history.back();
+                    else goHome();
                 });
             })();
 
@@ -2906,7 +2864,7 @@
             // location.replace() 切换内嵌页面：它只替换当前记录，不新增记录。
             function setFrameSource(frame, url) {
                 /* 基准用站点根，不用当前地址：打开文章后地址栏在 /posts/<id>/，
-                   拿它当基准会把 movie.html、project_subpage/… 拼进文章目录。 */
+                   拿它当基准会把 project_subpage/… 拼进文章目录。 */
                 const target = url ? new URL(url, siteBaseUrl()).href : 'about:blank';
                 let current = '';
                 try {
@@ -5070,6 +5028,7 @@
                         },
                         returnView: articleReturnView,
                         returnScroll: articleReturnScroll,
+                        tagName: currentTagName,
                     };
                     history.replaceState({ annieViewSnapshot: viewStateSnapshot }, '', window.location.href);
                 }
@@ -5178,6 +5137,10 @@
                 '#view-tags .tweaks-hero',
                 '#view-tags .tag-landing-item',
                 '#view-tags .tag-hub-back',
+                /* —— 标签详情（站内 #view-tag，点标签卡片不再整页跳） —— */
+                '#view-tag .tweaks-hero',
+                '#view-tag .tag-post-item',
+                '#view-tag .tag-hub-back',
                 /* —— 问题反馈（?view=feedback，按需注入）——
                    只挂抬头和 .feedback-body 的三块。别拆到每个输入框：
                    键盘 Tab 可能把焦点送进还没显形的字段，人看不见光标在哪。
@@ -5578,6 +5541,13 @@
                 navigateToView(target);
             });
 
+            /* 卡片右键菜单 / 卡片里的标签链接：标签详情也走站内视图，不整页跳。 */
+            document.addEventListener('annie:open-tag', function (event) {
+                const tag = event.detail && event.detail.tag;
+                if (!tag) return;
+                navigateToTag(tag);
+            });
+
             /* ---------- 懒加载视图的加载提示 ----------
                反馈 / 感谢视图要等 js/feedback-view.js 与 css/feedback-view.css 到位。
                等待期间旧画面一动不动，像点了没反应：这里同时亮顶部进度条
@@ -5672,7 +5642,7 @@
             }
 
             function switchView(viewName) {
-                /* 反馈 / 感谢是懒加载的视图：还没挂上时先拉资源，挂好了再切。
+                /* 反馈 / 感谢是懒加载的视图                /* 反馈 / 感谢是懒加载的视图：还没挂上时先拉资源，挂好了再切。
                    这里必须记一个令牌 —— 加载那几百毫秒里用户可能又点了首页 / 文章，
                    那次切换会立刻执行；等脚本回来时不能再把画面抢回反馈页。 */
                 if ((viewName === 'feedback' || viewName === 'thanks') && !feedbackViewMounted()) {
@@ -5709,14 +5679,13 @@
                 lastViewSwitchAt = now;
                 // 切到别的视图时收起搜索浮层，回来时是干净的页面
                 dismissSearchOnViewChange(viewName);
-                if (viewName !== 'movie') closeMovieSubmission(false);
                 if (previousView !== 'article') {
                     viewScrollPositions[previousView] = window.scrollY;
                 }
                 currentView = viewName;
                 // 离开感谢页就把倒计时停掉，别再偷偷把用户送回首页
                 if (viewName !== 'thanks') stopThanksCountdown();
-                [viewHome, viewBlog, viewArchive, viewTweaks, viewTags, viewMusic, viewMovie, viewAbout,
+                [viewHome, viewBlog, viewArchive, viewTweaks, viewTags, viewTag, viewMusic, viewMovie, viewAbout,
                     viewArticle, viewFeedback, viewThanks, viewComments].forEach(v => {
                     // 反馈 / 感谢在加载完成前是 null，跳过就好
                     if (!v) return;
@@ -5727,10 +5696,6 @@
                 // 所有视图都清干净了，这时候改动画开关不会引起重播
                 document.documentElement.classList.toggle('is-switch-throttled', suppressEnterAnimation);
 
-                if (previousView === 'movie' && viewName !== 'movie') {
-                    setFrameSource(movieFrame, null);
-                    finishMovieFrameLoad();
-                }
 
                 if (viewName === 'home') {
                     viewHome.style.display = 'block';
@@ -5762,6 +5727,12 @@
                     viewTags.style.display = 'block';
                     viewTags.classList.add('active-view');
                     renderTagLanding();
+                } else if (viewName === 'tag') {
+                    if (viewTag) {
+                        viewTag.style.display = 'block';
+                        viewTag.classList.add('active-view');
+                        renderTagView(currentTagName);
+                    }
                 } else if (viewName === 'music') {
                     /* 列表本身是 music/ui.js 画的（它在首屏就跑了），这里只负责显示。
                        音乐不占导航栏，所以 navMap 里映射成 null，不会有高亮。 */
@@ -5770,19 +5741,6 @@
                 } else if (viewName === 'movie') {
                     viewMovie.style.display = 'block';
                     viewMovie.classList.add('active-view');
-                    if (previousView !== 'movie' && setFrameSource(movieFrame, 'movie.html')) {
-                        beginMovieFrameLoad();
-                    }
-                    sizeMovieFrame();
-                    if (window.innerWidth <= 700) {
-                        window.requestAnimationFrame(() => {
-                            if (viewScrollPositions.movie === null) {
-                                centerMovieFrame();
-                            } else {
-                                restoreViewScroll('movie');
-                            }
-                        });
-                    }
                 } else if (viewName === 'about') {
                     viewAbout.style.display = 'block';
                     viewAbout.classList.add('active-view');
@@ -5803,7 +5761,7 @@
                     viewArticle.classList.add('active');
                 }
 
-                if (viewName !== 'movie' && viewName !== 'article') {
+                if (viewName !== 'article') {
                     restoreViewScrollSettled(viewName);
                 }
 
@@ -5814,7 +5772,7 @@
                 /* 反馈 / 感谢不属于导航里的任何一栏，映射成 null：
                    否则站在反馈页上会看到「首页」是选中态，比没有高亮更误导。
                    指示块那边找不到 .active 会自己收起，不用额外处理。 */
-                const navMap = { home: 'home', blog: 'blog', archive: 'archive', tweaks: 'home', tags: null, music: null, movie: 'movie', about: 'about', article: 'blog', feedback: null, thanks: null, comments: null };
+                const navMap = { home: 'home', blog: 'blog', archive: 'archive', tweaks: 'home', tags: null, tag: null, music: null, movie: 'movie', about: 'about', article: 'blog', feedback: null, thanks: null, comments: null };
                 const activeNav = (viewName in navMap) ? navMap[viewName] : 'home';
                 const navLink = activeNav
                     ? document.querySelector(`.nav-links a[data-nav="${activeNav}"]`)
@@ -6562,7 +6520,7 @@
                        必须含 archive：从归档点进文章后，先返回、再前进回文章，
                        这里不认 archive 就会被兜底成 home，再按返回就跑到首页去了。 */
                     articleReturnView = typeof state.annieReturnView === 'string'
-                        && ['home', 'blog', 'archive', 'movie', 'about'].includes(state.annieReturnView)
+                        && ['home', 'blog', 'archive', 'movie', 'about', 'tag', 'tags'].includes(state.annieReturnView)
                         ? state.annieReturnView
                         : 'home';
                     articleReturnScroll = typeof state.annieReturnScroll === 'number'
@@ -6586,7 +6544,13 @@
                     if (state && typeof state.annieScrollTop === 'number') {
                         viewScrollPositions[stateView] = state.annieScrollTop;
                     }
-                    if (stateView !== currentView) switchView(stateView);
+                    const previousTag = currentTagName;
+                    if (stateView === 'tag' && state && typeof state.annieTag === 'string' && state.annieTag) {
+                        currentTagName = state.annieTag;
+                    }
+                    if (stateView !== currentView || (stateView === 'tag' && currentTagName !== previousTag)) {
+                        switchView(stateView);
+                    }
                     return;
                 }
                 const returnView = articleReturnView;
@@ -6602,6 +6566,40 @@
                         window.requestAnimationFrame(applyReturnScroll);
                     });
                 });
+            });
+
+            /* 标签页链接（/tags/<标签>/）走站内导航：标签总览的卡片、卡片里的
+               标签胶囊 / 热门标签都落到这里。href 仍是真地址（新标签 / 禁用 JS /
+               爬虫直接打开走静态标签页），有 JS 时在 #view-tag 里无刷新打开，
+               这样返回不会整页重载首页、也不会重播卡片入场动画。 */
+            document.addEventListener('click', function(e) {
+                const link = e.target instanceof Element ? e.target.closest('a[href]') : null;
+                if (!link) return;
+                if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                const targetAttr = (link.getAttribute('target') || '').trim().toLowerCase();
+                if (targetAttr && targetAttr !== '_self') return;
+                if (link.hasAttribute('download') || link.hasAttribute('data-confirm-leave')) return;
+                let url;
+                try { url = new URL(link.href, window.location.href); } catch (error) { return; }
+                if (url.origin !== window.location.origin) return;
+                const prefix = siteBasePath() + 'tags/';
+                if (url.pathname.indexOf(prefix) !== 0) return;
+                const matched = /^([^/]+)\/(?:index\.html)?$/.exec(url.pathname.slice(prefix.length));
+                if (!matched) return;
+                let tag = '';
+                try { tag = decodeURIComponent(matched[1]); } catch (error) { return; }
+                if (!tag) return;
+                e.preventDefault();
+                navigateToTag(tag);
+            });
+
+            /* 站内标签详情里的文章条目：和归档 / 相关文章一样走 openArticle。 */
+            document.addEventListener('click', function(e) {
+                const link = e.target instanceof Element ? e.target.closest('[data-tag-article]') : null;
+                if (!link) return;
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                openArticle(Number(link.getAttribute('data-tag-article')));
             });
 
             /* 归档里的文章链接走站内导航，不要整页重载。
@@ -6876,7 +6874,7 @@
                 // 不受本地界面记忆影响。
                 const urlView = new URL(window.location.href).searchParams.get(VIEW_PARAM);
                 /* 音乐页已经内嵌为站内视图 ?view=music，和关于/归档/折腾一样直接打开。 */
-                /* 反馈 / 感谢视图不在首屏 HTML 里，得先把资源拉下来再切：
+                /* 反馈 / 感谢视图不在首屏 HTML 里，得先把资源拉下来再切：                /* 反馈 / 感谢视图不在首屏 HTML 里，得先把资源拉下来再切：
                    直接 switchView 也能用（它自己会排一次队），但入场动画会
                    演在还显示着的上一页上，所以这里显式等加载完成。 */
                 if (urlView === 'feedback' || urlView === 'thanks') {
@@ -6898,7 +6896,7 @@
                     return;
                 }
                 if (urlView === 'about' || urlView === 'archive' || urlView === 'tweaks'
-                    || urlView === 'tags' || urlView === 'music' || urlView === 'comments') {
+                    || urlView === 'tags' || urlView === 'music' || urlView === 'movie' || urlView === 'comments') {
                     // 评论的文章信息跟着地址栏走，直接打开也能带上
                     if (urlView === 'comments') applyCommentsContext(readCommentsContextFromUrl());
                     switchView(urlView);

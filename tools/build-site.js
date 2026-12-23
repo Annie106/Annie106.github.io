@@ -55,7 +55,6 @@ const OUT = path.join(ROOT, 'dist');
 const PUBLISH_FILES = [
     'index.html',
     '404.html',
-    'movie.html',
     'favicon.svg',
     'share_cover.jpg',
     'feed.xml',
@@ -73,6 +72,7 @@ const PUBLISH_DIRS = [
     'fonts',
     'images',
     'music',        /* 音乐模块资源：tracks/ui/core/dock/player（音乐视图内嵌在首页 ?view=music） */
+    'movie',        /* 电影模块资源：loader.js（启动器，index.html 引一行）/ player.js / player.css（首次进入 ?view=movie 才加载） */
     'project_subpage',
 ];
 
@@ -98,6 +98,12 @@ const MUST_HAVE = [
        所以也在这里点名，构建时就把它拦住。 */
     'css/desktop-cards.css',
     'js/desktop-cards.js',
+    /* 电影模块全在 movie/ 里：index.html 只引 loader.js，首次进入 ?view=movie 时
+       再由它加载 player.css 与 player.js。缺了任何一个电影页都会打不开或裸着，
+       所以在这里点名，构建时就拦住。 */
+    'movie/loader.js',
+    'movie/player.js',
+    'movie/player.css',
     'fonts/remixicon.woff2',
     'feed.xml',
 ];
@@ -235,7 +241,7 @@ function fail(msg) {
        的静态文档，源码里不想为了右键多两行脚本；
      · 但线上它们也会被单独访问，没有菜单就是浏览器原生菜单，和站内不一致。
    判断条件：引了 css/style.css（菜单皮肤在里头）、还没引过 context-menu.js。
-   404 / movie 没引 style.css，自动跳过 —— 没皮肤的菜单不如不给。 */
+   404 没引 style.css，自动跳过 —— 没皮肤的菜单不如不给。 */
 const CTX_SCRIPT = 'context-menu.js';
 const CTX_COPY_SCRIPT = 'copyToClipboard.js';
 const CTX_COMMENT = '<!-- 构建时注入：桌面端右键菜单。源码 HTML 里不写这两行，见 tools/build-site.js -->';

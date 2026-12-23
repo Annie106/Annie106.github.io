@@ -630,9 +630,9 @@
 
     /* ---------------- 对外接口 ---------------- */
 
-    /* movie.html 开始放视频时会往父页面 postMessage 一条 'background-music-pause'。
-       以前那个引擎就在父页面里，换成这个模块之后这条约定还得接着守，
-       否则电影和背景音乐一起响。 */
+    /* movie/player.js 开始放视频时会调 AnnieMusic.pause()（同文档直接调用），
+       也兼容旧的那条 window.postMessage 'background-music-pause' 约定；
+       两条都接住，否则电影和背景音乐一起响。 */
     if (global.addEventListener) {
         global.addEventListener('message', function (event) {
             if (!event.data || event.data.type !== 'background-music-pause') return;

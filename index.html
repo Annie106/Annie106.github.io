@@ -1063,13 +1063,28 @@
             </p>
         </div>
 
-        <!-- ==================== 电影视图 ==================== -->
-        <div id="view-movie" class="view" style="display:none;">
-            <div class="section-header">
-                <span class="section-label">电影</span>
-            </div>
-            <iframe class="movie-frame" id="movieFrame" src="about:blank" title="电影播放器" allow="autoplay; picture-in-picture" allowfullscreen></iframe>
+        <!-- ==================== 标签详情 ====================
+             站内点击标签（标签总览 / 卡片里的标签胶囊 / 热门标签）不再整页跳到
+             /tags/<标签>/，由 script.js 压历史记录后在本视图渲染，返回不重载首页。
+             直接打开或刷新 /tags/<标签>/ 仍落到构建出来的独立标签页。 -->
+        <div id="view-tag" class="view tag-hub" style="display:none;">
+            <header class="tweaks-hero">
+                <p class="tweaks-eyebrow">// TAG</p>
+                <h1 class="tweaks-title" id="tagViewTitle"></h1>
+                <p class="tweaks-lead" id="tagViewLead"></p>
+            </header>
+            <ul class="tag-post-list" id="tagViewList"></ul>
+            <p class="tag-hub-back">
+                <a class="back-link" id="tagViewBack" href="index.html?view=tags">
+                    <i class="ri-arrow-left-line" aria-hidden="true"></i> 返回
+                </a>
+            </p>
         </div>
+
+        <!-- ==================== 电影视图 ==================== -->
+        <!-- 站内视图 ?view=movie。这里只留一个空容器：抬头 / 播放器 / 失败弹窗的标记、
+             样式和逻辑都在 movie/ 目录里（loader.js 首次进入本视图时才去加载）。 -->
+        <div id="view-movie" class="view" style="display:none;"></div>
 
         <!-- ==================== 关于视图 ==================== -->
         <div id="view-about" class="view about-view" style="display:none;">
@@ -1125,7 +1140,7 @@
             </section>
 
             <!-- 版本号：从页脚挪到这里，收在关于页右下角 -->
-            <p class="about-version">版本 0.4.32.032</p>
+            <p class="about-version">版本 0.4.33.020</p>
         </div>
 
         <!-- ==================== 文章详情视图 ==================== -->
@@ -1358,19 +1373,6 @@
         </section>
     </div>
 
-    <section class="movie-submission-panel" id="movieSubmissionPanel" role="dialog"
-             aria-labelledby="movieSubmissionTitle" aria-modal="false" aria-hidden="true" hidden>
-        <div class="movie-submission-panel-head">
-            <h2 id="movieSubmissionTitle">电影投稿</h2>
-            <button class="movie-submission-close" id="movieSubmissionClose" type="button"
-                    aria-label="关闭投稿窗口">
-                <i class="ri-close-line" aria-hidden="true"></i>
-            </button>
-        </div>
-        <iframe class="movie-submission-frame" id="movieSubmissionFrame"
-                title="电影投稿表单" loading="lazy"></iframe>
-    </section>
-
     <div class="feedback-success-toast" id="feedbackSuccessToast" role="status" aria-live="polite" hidden>
         <i class="ri-checkbox-circle-line" aria-hidden="true"></i>
         <span>反馈已提交，谢谢！</span>
@@ -1425,8 +1427,6 @@
     <!-- 卡片上的真实评论数：构建时由 tools/build-comment-counts.js 写入。
          仓库里那份是空表占位，所以本地不跑构建也不会 404。 -->
     <script src="js/comment-counts.js"></script>
-    <!-- 电影板块的停服公告在 movie.html 内部实现（阴影 + 卡片同一文档，
-         滚动时不会错位），父页面不再挂浮层 -->
 
     <!-- ⚠️ 这两个必须排在 script.js **前面**。地址栏会在 init() 里被改写成
          /posts/<id>/，而相对路径的 <script src="js/…"> 是在解析到它的那一刻
@@ -1437,6 +1437,9 @@
          真正重的播放引擎 core.js 和它的 dock.css 仍然要等第一次点播放才加载。 -->
     <script src="music/tracks.js"></script>
     <script src="music/ui.js"></script>
+    <!-- 电影模块：首屏只多这一个启动器（约 2KB），第一次进入 ?view=movie 时才去加载
+         movie/player.css + movie/player.js，并自带标记注入；主干里只有一个空的 #view-movie。 -->
+    <script src="movie/loader.js"></script>
     <!-- 外链确认弹窗（<a data-confirm-leave="GitHub">）。和 guide.html 这类
          独立页共用同一份，逻辑不在 script.js 里。独立页要自己引这一行。 -->
     <script src="js/leave-confirm.js"></script>
@@ -1480,136 +1483,5 @@
         })();
     </script>
 
-    <!-- ==================== 电影错误弹窗 ==================== -->
-    <!-- 电影模块在 iframe 里，弹窗会被那个框裁掉；
-         所以由模块把错误上报到这里，在博客层弹出，样式与站内浮层一致。 -->
-    <div class="movie-error-overlay" id="movieErrorOverlay" hidden>
-        <div class="movie-error-backdrop" id="movieErrorBackdrop"></div>
-        <div class="movie-error-panel" role="dialog" aria-modal="true" aria-labelledby="movieErrorTitle">
-            <div class="movie-error-icon" id="movieErrorIcon">⚠️</div>
-            <h3 class="movie-error-title" id="movieErrorTitle"></h3>
-            <p class="movie-error-reason" id="movieErrorReason"></p>
-            <p class="movie-error-detail" id="movieErrorDetail" hidden></p>
-            <ul class="movie-error-steps" id="movieErrorSteps" hidden></ul>
-            <div class="movie-error-actions" id="movieErrorActions"></div>
-        </div>
-    </div>
-
-    <script>
-        (function () {
-            const overlay = document.getElementById('movieErrorOverlay');
-            const backdrop = document.getElementById('movieErrorBackdrop');
-            const iconEl = document.getElementById('movieErrorIcon');
-            const titleEl = document.getElementById('movieErrorTitle');
-            const reasonEl = document.getElementById('movieErrorReason');
-            const detailEl = document.getElementById('movieErrorDetail');
-            const stepsEl = document.getElementById('movieErrorSteps');
-            const actionsEl = document.getElementById('movieErrorActions');
-            const frame = document.getElementById('movieFrame');
-
-            if (!overlay || !frame) return;
-
-            let closeTimer = null;
-
-            function post(action) {
-                if (frame.contentWindow) {
-                    frame.contentWindow.postMessage({ type: 'annie-movie-action', action: action }, '*');
-                }
-            }
-
-            function makeButton(label, primary, onClick) {
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'movie-error-btn' + (primary ? ' primary' : '');
-                btn.textContent = label;
-                btn.addEventListener('click', onClick);
-                return btn;
-            }
-
-            function close() {
-                overlay.classList.remove('is-open');
-                window.clearTimeout(closeTimer);
-                closeTimer = window.setTimeout(function () {
-                    if (!overlay.classList.contains('is-open')) overlay.hidden = true;
-                }, 240);
-            }
-
-            function open(data) {
-                iconEl.textContent = data.icon || '⚠️';
-                titleEl.textContent = data.title || '播放出错';
-                reasonEl.textContent = data.reason || '';
-
-                if (data.detail) {
-                    detailEl.textContent = data.detail;
-                    detailEl.hidden = false;
-                } else {
-                    detailEl.hidden = true;
-                }
-
-                /* 原因与解决办法：与播放器内的提示保持一致 */
-                if (stepsEl) {
-                    if (data.steps && data.steps.length) {
-                        stepsEl.innerHTML = '';
-                        data.steps.forEach(function (step) {
-                            const li = document.createElement('li');
-                            li.innerHTML = step;
-                            stepsEl.appendChild(li);
-                        });
-                        stepsEl.hidden = false;
-                    } else {
-                        stepsEl.innerHTML = '';
-                        stepsEl.hidden = true;
-                    }
-                }
-
-                actionsEl.innerHTML = '';
-
-                if (data.priority === 'captcha' && data.url) {
-                    actionsEl.appendChild(makeButton('打开直链完成验证', true, function () {
-                        window.open(data.url, '_blank', 'noopener');
-                        close();
-                    }));
-                    actionsEl.appendChild(makeButton('重新加载', false, function () {
-                        post('reload');
-                        close();
-                    }));
-                } else if (data.priority === 'novideo') {
-                    actionsEl.appendChild(makeButton('打开视频列表', true, function () {
-                        post('list');
-                        close();
-                    }));
-                } else {
-                    actionsEl.appendChild(makeButton('重新加载', true, function () {
-                        post('reload');
-                        close();
-                    }));
-                    if (data.canList) {
-                        actionsEl.appendChild(makeButton('换一个视频', false, function () {
-                            post('list');
-                            close();
-                        }));
-                    }
-                }
-
-                window.clearTimeout(closeTimer);
-                overlay.hidden = false;
-                void overlay.offsetWidth;
-                overlay.classList.add('is-open');
-            }
-
-            window.addEventListener('message', function (event) {
-                if (event.source !== frame.contentWindow) return;
-                if (event.data && event.data.type === 'annie-movie-error') open(event.data);
-            });
-
-            backdrop.addEventListener('click', close);
-            document.addEventListener('keydown', function (e) {
-                if (e.key === 'Escape' && !overlay.hidden) close();
-            });
-
-            // 切走电影视图时 iframe 会重新加载，顺手清掉残留弹窗
-            frame.addEventListener('load', close);
-        })();
-    </script>
 </body>
 </html>

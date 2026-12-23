@@ -53,6 +53,9 @@ const TARGETS = [
        core.js 的注释比代码还长，不压等于白传 */
     { dir: 'music', ext: '.js', loader: 'js' },
     { dir: 'music', ext: '.css', loader: 'css' },
+    /* 电影模块同样是按需加载的：loader.js 首屏引一行，player.js / player.css 进视图才拉 */
+    { dir: 'movie', ext: '.js', loader: 'js' },
+    { dir: 'movie', ext: '.css', loader: 'css' },
     { dir: 'css', ext: '.css', loader: 'css' },
     { dir: 'fonts', ext: '.css', loader: 'css' },
 ];
@@ -72,6 +75,10 @@ const ASSERTIONS = {
     'music/core.js': ['AnnieMusic'],
     'music/ui.js': ['AnnieMusicUI'],
     'music/tracks.js': ['window.ANNIE_MUSIC_TRACKS'],
+    /* 电影模块：入口名 / 资源路径被改名或压没，电影视图会静默挂不上 */
+    'movie/loader.js': ['movie/player.js', 'movie/player.css', 'AnnieMovie'],
+    'movie/player.js': ['window.AnnieMovie', 'VIDEO_LIST'],
+    'movie/player.css': ['#view-movie', '.movie-submission-panel'],
     'js/script.js': ['function openArticle', 'function switchView'],
     /* 顶部加载条：全局名被改名 / 压没不会报错，只会在切页时静默不显示 */
     'js/page-loader.js': ['window.AnniePageLoader'],

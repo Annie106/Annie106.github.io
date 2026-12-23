@@ -30,7 +30,7 @@
 (function () {
     'use strict';
 
-    const LOCK_CLASSES = ['search-open', 'mp-modal-open', 'ctx-viewer-open', 'music-sheet-open'];
+    const LOCK_CLASSES = ['search-open', 'mp-modal-open', 'ctx-viewer-open', 'music-sheet-open', 'movie-contact-open'];
     const root = document.documentElement;
     const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
 
@@ -149,20 +149,23 @@
     const article = document.getElementById('view-article');
     if (!desktopMedia || !mobileMedia || !home) return;
 
-    /* 桌面两侧卡支持的视图（首页 + 子页）；电影 / 反馈 / 感谢 / 评论视图不加载侧栏卡片 */
+    /* 桌面两侧卡支持的视图（首页 + 子页）；反馈 / 感谢 / 评论视图不加载侧栏卡片。
+       电影视图只在桌面端加载（移动端不加电影卡片，见 wantedView）。 */
     const CARD_VIEW_IDS = ['view-home', 'view-blog', 'view-archive', 'view-tweaks', 'view-tags',
-        'view-about', 'view-music'];
+        'view-about', 'view-music', 'view-movie'];
 
     function wantedView() {
-        var active = false;
-        if (article && article.classList.contains('active')) active = true;
-        if (!active) {
+        let activeId = '';
+        if (article && article.classList.contains('active')) activeId = 'view-article';
+        if (!activeId) {
             for (let i = 0; i < CARD_VIEW_IDS.length; i += 1) {
                 const el = document.getElementById(CARD_VIEW_IDS[i]);
-                if (el && el.classList.contains('active-view')) { active = true; break; }
+                if (el && el.classList.contains('active-view')) { activeId = CARD_VIEW_IDS[i]; break; }
             }
         }
-        if (!active) return false;
+        if (!activeId) return false;
+        /* 电影视图：只给宽屏桌面挂两侧卡片；手机端什么都不加载 */
+        if (activeId === 'view-movie') return !!(desktopMedia && desktopMedia.matches);
         if (desktopMedia && desktopMedia.matches) return true;
         if (mobileMedia && mobileMedia.matches) return true;
         return false;
