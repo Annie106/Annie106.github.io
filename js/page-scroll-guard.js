@@ -30,7 +30,7 @@
 (function () {
     'use strict';
 
-    const LOCK_CLASSES = ['search-open', 'mp-modal-open', 'ctx-viewer-open', 'music-sheet-open', 'movie-contact-open'];
+    const LOCK_CLASSES = ['search-open', 'mp-modal-open', 'ctx-viewer-open', 'music-sheet-open', 'movie-contact-open', 'movie-web-fullscreen-open', 'movie-error-open'];
     const root = document.documentElement;
     const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
 

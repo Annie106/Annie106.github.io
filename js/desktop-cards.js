@@ -3660,8 +3660,6 @@
             ? fmtMovieClock(state.currentTime) + ' / ' + (state.duration > 0 ? fmtMovieClock(state.duration) : '--:--')
             : '选一部开始看';
         var pct = state.duration > 0 ? Math.min(100, Math.max(0, state.currentTime / state.duration * 100)) : 0;
-        var playLabel = has ? (state.playing ? '暂停' : '播放') : '选片';
-        var playIcon = has && state.playing ? 'ri-pause-line' : 'ri-play-line';
         return ''
             + '<section class="dr-card dr-route-movie' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="电影速览">'
             +   '<div class="dr-card-head">'
@@ -3676,14 +3674,6 @@
             +   '</div>'
             +   '<strong class="dr-route-movie-title" data-dr-movie-title>' + esc(title) + '</strong>'
             +   '<span class="dr-route-movie-progress" aria-hidden="true"><span data-dr-movie-fill style="width:' + pct.toFixed(2) + '%"></span></span>'
-            +   '<div class="dr-route-actions">'
-            +       '<button class="dr-route-btn" type="button" data-dr-movie-play>'
-            +           '<i class="' + playIcon + '" aria-hidden="true" data-dr-movie-play-icon></i><span data-dr-movie-play-label>' + esc(playLabel) + '</span>'
-            +       '</button>'
-            +       '<button class="dr-route-btn" type="button" data-dr-movie-open>'
-            +           '<i class="ri-menu-2-line" aria-hidden="true"></i>视频列表'
-            +       '</button>'
-            +   '</div>'
             + '</section>';
     }
 
@@ -3696,6 +3686,19 @@
             +   '</div>'
             +   '<div class="dr-route-movie-history-list" data-dr-movie-history-list>'
             +       '<p class="dr-route-movie-history-empty">还没有观看记录，点开一部片子就会记在这里。</p>'
+            +   '</div>'
+            + '</section>';
+    }
+
+    function moviePlaylistCardHtml(index, views, tier) {
+        return ''
+            + '<section class="dr-card dr-route-movie-playlist' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="片单速览">'
+            +   '<div class="dr-card-head">'
+            +       '<span class="dr-card-label"><i class="ri-list-check" aria-hidden="true"></i>片单速览</span>'
+            +       '<span class="dr-card-side" data-dr-movie-pl-count>片单</span>'
+            +   '</div>'
+            +   '<div class="dr-route-movie-pl-list" data-dr-movie-pl-list>'
+            +       '<p class="dr-route-movie-pl-empty">正在读取片单…</p>'
             +   '</div>'
             + '</section>';
     }
@@ -3742,8 +3745,9 @@
             push(musicNowCardHtml(0, 'music', 'pri'));
             push(movieOverviewCardHtml(0, 'movie', 'pri'));
             push(movieHistoryCardHtml(1, 'movie', 'pri'));
+            push(moviePlaylistCardHtml(2, 'movie', 'sec'));
             push(articleInfoCardHtml(0, 'article', 'pri'));
-            push(randomCardHtml(2, routeTier('blog archive tweaks tags about music movie', 'sec')));
+            push(randomCardHtml(2, routeTier('blog archive tweaks tags about music', 'sec')));
             push(pinnedCardHtml(posts, 1, routeTier('article', 'sec')));
         } else {
             var latest = latestPost(posts);
@@ -3939,10 +3943,8 @@
             ? fmtMovieClock(state.currentTime) + ' / ' + (state.duration > 0 ? fmtMovieClock(state.duration) : '--:--')
             : '选一部开始看';
         var countText = state.total ? state.total + ' 部' : '片单';
-        var playLabel = has ? (state.playing ? '暂停' : '播放') : '选片';
-        var playIcon = has && state.playing ? 'ri-pause-line' : 'ri-play-line';
         var pct = state.duration > 0 ? Math.min(100, Math.max(0, state.currentTime / state.duration * 100)) : 0;
-        var sig = [title, status, timeText, countText, playLabel, playIcon, pct.toFixed(1)].join('\u0001');
+        var sig = [title, status, timeText, countText, pct.toFixed(1)].join('\u0001');
         for (var i = 0; i < cards.length; i += 1) {
             var card = cards[i];
             if (card._drMovieSig === sig) continue;
@@ -3951,11 +3953,8 @@
             setTextIfChanged(card.querySelector('[data-dr-movie-status]'), status);
             setTextIfChanged(card.querySelector('[data-dr-movie-time]'), timeText);
             setTextIfChanged(card.querySelector('[data-dr-movie-count]'), countText);
-            setTextIfChanged(card.querySelector('[data-dr-movie-play-label]'), playLabel);
             var statusEl = card.querySelector('.dr-route-movie-status');
             if (statusEl) statusEl.setAttribute('data-dr-movie-state', stateKey);
-            var playIconEl = card.querySelector('[data-dr-movie-play-icon]');
-            if (playIconEl) playIconEl.className = playIcon;
             var fillEl = card.querySelector('[data-dr-movie-fill]');
             if (fillEl) fillEl.style.width = pct.toFixed(2) + '%';
         }
@@ -4009,6 +4008,52 @@
             setTextIfChanged(card.querySelector('[data-dr-movie-history-count]'), countText);
             var listNode = card.querySelector('[data-dr-movie-history-list]');
             if (listNode) listNode.innerHTML = html;
+        }
+    }
+
+    /* 电影视图左栏「片单速览」：列出全部影片 + 一句简介，点一行切到那部；
+       当前播放 / 暂停用行高亮和小喇叭区分（和电影速览、观看历史一起凑成电影三卡）。 */
+    function syncMoviePlaylistCard() {
+        var cards = document.querySelectorAll('.dr-route-movie-playlist');
+        if (!cards.length) return;
+        var list = [];
+        if (window.AnnieMovie && typeof window.AnnieMovie.getPlaylist === 'function') {
+            try { list = window.AnnieMovie.getPlaylist() || []; } catch (error) { list = []; }
+        }
+        if (!list.length) return;
+        var state = movieStateSnapshot();
+        var sig = [state.index, state.playing ? 1 : 0, list.length].concat(list.map(function (it) {
+            return (it && it.name || '') + '\u0002' + (it && it.desc || '');
+        })).join('\u0001');
+        var rows = '';
+        for (var i = 0; i < list.length; i += 1) {
+            var it = list[i] || {};
+            var name = String(it.name || '');
+            var desc = String(it.desc || '') || '暂无简介';
+            var active = i === state.index;
+            var icon = active && state.playing ? 'ri-volume-up-line' : 'ri-play-line';
+            rows += '<button type="button" class="dr-route-movie-pl-item' + (active ? ' active' : '') + '"'
+                + ' data-dr-movie-pl-index="' + i + '"'
+                + ' data-dr-movie-pl-name="' + esc(name) + '"'
+                + (active ? ' aria-current="true"' : '')
+                + ' aria-label="播放 ' + esc(name) + '">'
+                +   '<span class="dr-route-movie-pl-idx" aria-hidden="true">' + String(i + 1).padStart(2, '0') + '</span>'
+                +   '<span class="dr-route-movie-pl-meta">'
+                +       '<span class="dr-route-movie-pl-name">' + esc(name) + '</span>'
+                +       '<span class="dr-route-movie-pl-desc">' + esc(desc) + '</span>'
+                +   '</span>'
+                +   '<i class="' + icon + '" aria-hidden="true"></i>'
+                + '</button>';
+        }
+        var countText = '共 ' + list.length + ' 部';
+        var fullSig = sig + '\u0001' + rows;
+        for (var c = 0; c < cards.length; c += 1) {
+            var card = cards[c];
+            if (card._drMoviePlSig === fullSig) continue;
+            card._drMoviePlSig = fullSig;
+            setTextIfChanged(card.querySelector('[data-dr-movie-pl-count]'), countText);
+            var listNode = card.querySelector('[data-dr-movie-pl-list]');
+            if (listNode) listNode.innerHTML = rows;
         }
     }
 
@@ -4130,14 +4175,25 @@
                         }
                     });
             }
-            add('打开视频列表', 'ri-menu-2-line', function () {
-                if (window.AnnieMovie && typeof window.AnnieMovie.openList === 'function') {
-                    window.AnnieMovie.openList();
-                }
-            });
             if (movieState.title) {
                 add('复制视频名称', 'ri-file-copy-line', function () {
                     copyCardText(movieState.title, '视频名称已复制');
+                });
+            }
+            return items;
+        }
+        if (card.classList.contains('dr-route-movie-playlist')) {
+            var plRow = target && target.closest ? target.closest('[data-dr-movie-pl-index]') : null;
+            if (plRow) {
+                var plIdx = parseInt(plRow.getAttribute('data-dr-movie-pl-index'), 10);
+                var plName = plRow.getAttribute('data-dr-movie-pl-name') || '';
+                add('播放这部', 'ri-play-line', function () {
+                    if (isFinite(plIdx) && window.AnnieMovie && typeof window.AnnieMovie.playIndex === 'function') {
+                        window.AnnieMovie.playIndex(plIdx);
+                    }
+                });
+                add('复制视频名称', 'ri-file-copy-line', function () {
+                    if (plName) copyCardText(plName, '视频名称已复制');
                 });
             }
             return items;
@@ -4635,10 +4691,12 @@
             if (openBtn) openBtn.click();
             return;
         }
-        if (target.closest('[data-dr-movie-open]')) {
+        var playlistRow = target.closest('[data-dr-movie-pl-index]');
+        if (playlistRow) {
             event.preventDefault();
-            if (window.AnnieMovie && typeof window.AnnieMovie.openList === 'function') {
-                window.AnnieMovie.openList();
+            var plIndex = parseInt(playlistRow.getAttribute('data-dr-movie-pl-index'), 10);
+            if (isFinite(plIndex) && window.AnnieMovie && typeof window.AnnieMovie.playIndex === 'function') {
+                window.AnnieMovie.playIndex(plIndex);
             }
             return;
         }
@@ -4648,18 +4706,6 @@
             var historyName = historyPlay.getAttribute('data-dr-movie-history-name') || '';
             if (historyName && window.AnnieMovie && typeof window.AnnieMovie.playByName === 'function') {
                 window.AnnieMovie.playByName(historyName);
-            }
-            return;
-        }
-        if (target.closest('[data-dr-movie-play]')) {
-            event.preventDefault();
-            var movieState = movieStateSnapshot();
-            if (window.AnnieMovie) {
-                if (movieState.title && typeof window.AnnieMovie.togglePlay === 'function') {
-                    window.AnnieMovie.togglePlay();
-                } else if (typeof window.AnnieMovie.openList === 'function') {
-                    window.AnnieMovie.openList();
-                }
             }
             return;
         }
@@ -4980,10 +5026,14 @@
         scheduleRailScrollHints();
         watchWeatherVisibility();
         /* 电影模块：播放状态 / 观看历史变化时同步桌面卡片（只在桌面挂） */
-        document.addEventListener('annie:movie-state', function () { syncMovieCards(); });
+        document.addEventListener('annie:movie-state', function () {
+            syncMovieCards();
+            syncMoviePlaylistCard();
+        });
         document.addEventListener('annie:movie-history', function () { syncMovieHistoryCard(); });
         syncMovieCards();
         syncMovieHistoryCard();
+        syncMoviePlaylistCard();
     }
 
     window.AnnieDesktopCards = {

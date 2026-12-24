@@ -6,11 +6,28 @@
 
         /* ==================== 电影视图（?view=movie） ====================
            版式和标签 / 音乐这些站内子页一致：.tweaks-hero 抬头 + 内容。
-           压在黑色画面上的播放器控件保持原来的白字 / 深色浮层；片单抽屉、
-           投稿面板、失败弹窗这些「博客界面」一律用全站变量，深浅色跟着
-           html[data-theme] 走，不再单独存一套主题色。 */
+           内容 = 左侧播放器卡片（顶部标题条 + 画面 + 底部控件）与右侧
+           「影片信息 + 选集」栏（桌面并排、≤860px 上下叠放，参考视频站版式）。
+           压在黑色画面上的标题条 / 控件保持白字深色浮层；右侧信息栏、
+           失败弹窗这些「博客界面」一律用全站变量，深浅色跟着 html[data-theme] 走。 */
         #view-movie {
             padding-bottom: 8px;
+            /* 功能栏悬浮层：纯半透明深底 + 浅虚化（白字压在黑画面上，不跟随博客主题）。
+               只做一层半透明底色 + 很轻的 backdrop-filter 柔化，不写死彩色、
+               不加噪点 / 高光 / 描边。 */
+            --mv-translucent-panel: rgba(16, 17, 23, .38);
+            --mv-translucent-chip: rgba(255, 255, 255, .12);
+            --mv-translucent-blur: blur(6px);
+            --mv-translucent-chip-blur: blur(4px);
+        }
+        /* 入场只淡入、不改 transform：#view-movie 不能成为 fixed 的包含块，
+           否则网页全屏时 fixed 的播放器只会在正文容器里“全屏”而不是铺满视口 */
+        #view-movie.active-view {
+            animation: movieViewFadeIn 0.35s ease both;
+        }
+        @keyframes movieViewFadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
         }
         /* 抬头：左侧 // MOVIE + 电影，右上角显示正在播放的电影（超长省略） */
         #view-movie .movie-hero {
@@ -103,47 +120,93 @@
         }
         html:not(.is-touch-input) #view-movie button.primary:hover { transform: scale(1.04); }
 
-        /* ===== 播放器外框：宽高跟着视口走，整个都能看见 =====
-           电脑端缩放较大时（浏览器缩放 / 系统缩放），视口高度会明显变小，
-           只按 vw 定高会让播放器超出屏幕、底部控制条看不到；
-           这里同时受视口高度约束，并按 16:9 换算宽度。 */
+        /* ===== 整体构图：左播放器 + 右信息/选集 ===== */
+        #view-movie .movie-layout {
+            /* 对照参考图的主次比例：画面区约 76%，信息 / 选集栏约 24%。
+               抬头（// MOVIE 电影 + 正在播放胶囊）放在第一列第一行，
+               右缘与播放器右缘对齐；右侧选集栏从第二行开始，和播放器顶端对齐。 */
+            --movie-side-w: clamp(276px, 23.5%, 318px);
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) var(--movie-side-w);
+            column-gap: 16px;
+            row-gap: 26px;
+            align-items: stretch;
+        }
+        #view-movie .movie-layout > .movie-hero {
+            grid-column: 1;
+            grid-row: 1;
+            min-width: 0;
+            width: auto;
+            margin-left: 0;
+            transform: none;
+        }
+        /* 桌面端整体放大：整块（抬头 + 播放器 / 选集栏）破出 1080 正文宽度（最多 1320，两侧留 24px）；
+           ≤900px 仍按容器满宽，下面叠放 */
+        @media (min-width: 901px) {
+            #view-movie .movie-layout {
+                width: min(1320px, calc(100vw - 48px));
+                margin-left: 50%;
+                transform: translateX(-50%);
+            }
+        }
+        /* 宽屏桌面（会出两侧信息卡的尺寸）：电影视图一开始就按最终版式铺开——
+           **不要等桌面卡片懒加载后打上 html.dr-rail-visible 才变宽**，否则进入页瞬间
+           先显示居中的 1320 缩窄版，1～2 秒后才跳到铺满的宽版（“缩小又正常”的闪动）。
+           这里只认「电影视图激活 + 视口断点」，与卡片加载时机解耦；左侧卡片之后
+           在同一位置淡入，布局尺寸不再变化。左边按卡片右边 +24px 起、右缘留 48px，
+           选集栏落在原右侧卡片区（数值随 --max-width / 卡片宽度公式同步）。 */
+        @media (min-width: 1500px) and (min-height: 740px) and (hover: hover) and (pointer: fine) {
+            html[data-dr-view="movie"] .desktop-aside--right {
+                display: none !important;
+            }
+            #view-movie.active-view .movie-layout {
+                --mv-rail: calc((100vw - var(--max-width)) / 2 - 24px);
+                --mv-card: clamp(178px, var(--mv-rail), 280px);
+                --mv-left: calc((var(--mv-rail) + var(--mv-card)) / 2 + 24px);
+                width: min(1680px, calc(100vw - var(--mv-left) - 48px));
+                margin-left: calc(var(--mv-left) - (100vw - var(--max-width)) / 2);
+                transform: none;
+            }
+        }
+        #view-movie .movie-layout.is-list-collapsed {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        #view-movie .movie-layout.is-list-collapsed .movie-side-wrap { display: none; }
+
+        #view-movie .movie-main {
+            grid-column: 1;
+            grid-row: 2;
+            min-width: 0;
+            align-self: start;
+            overflow: hidden;
+            border: 1px solid var(--color-border);
+            border-radius: 14px;
+            background: #0b0c0f;
+            box-shadow: var(--shadow-md);
+            color: #fff;
+        }
+        /* ===== 播放器画面区（嵌在卡片里，16:9 黑框，圆角交给外层裁） ===== */
         #view-movie .movie-frame {
-            --movie-h: min(clamp(360px, 56vw, 720px), max(260px, calc(100vh - 190px)));
-            --movie-h: min(clamp(360px, 56vw, 720px), max(260px, calc(100dvh - 190px)));
             display: block;
             position: relative;
-            width: min(100%, calc(var(--movie-h) * 16 / 9));
+            width: 100%;
             height: auto;
             aspect-ratio: 16 / 9;
-            margin: 30px auto 0;
+            margin: 0;
             overflow: hidden;
             border: 0;
-            border-radius: var(--radius-md);
+            border-radius: 0;
             background: #000;
-            box-shadow: var(--shadow-md);
             outline: none;
         }
-        /* 老浏览器不认 aspect-ratio 时退回满宽定高，宁可上下留黑边也不裁掉画面 */
+        /* 老浏览器不认 aspect-ratio 时退回 16:9 的定高写法 */
         @supports not (aspect-ratio: 16 / 9) {
             #view-movie .movie-frame {
-                width: 100%;
-                height: var(--movie-h);
+                height: 56.25vw;
+                max-height: 70vh;
             }
         }
-        @media (max-width: 700px) {
-            #view-movie.active-view {
-                animation: movieViewFadeIn 0.35s ease both;
-            }
-            @keyframes movieViewFadeIn {
-                from { opacity: 0; }
-                to { opacity: 1; }
-            }
-            #view-movie .movie-frame {
-                width: 100%;
-                height: auto;
-            }
-        }
-        /* 全屏时把外框铺满整个屏幕（UA 的 :fullscreen 规则不一定盖得过上面的 width/height） */
+        /* 全屏时把画面区铺满整个屏幕（UA 的 :fullscreen 规则不一定盖得过上面的 width/height） */
         #view-movie .movie-frame:fullscreen,
         #view-movie .movie-frame:-webkit-full-screen {
             width: 100vw !important;
@@ -159,6 +222,15 @@
 
         #view-movie #player {
             width: 100%; height: 100%; object-fit: contain; background: #000; display: block; outline: none;
+        }
+        /* 移动端画面比例调高（16:9 → 3:2）：同一屏里画面更大；
+           普通模式视频用 cover 裁掉左右少量边缘铺满，网页全屏 / 原生全屏仍按 contain 完整显示。
+           宽屏桌面不受影响，保持 16:9。 */
+        #view-movie.is-mobile:not(.is-web-fullscreen) .movie-frame {
+            aspect-ratio: 3 / 2;
+        }
+        #view-movie.is-mobile:not(.is-web-fullscreen) .movie-frame:not(:fullscreen) #player {
+            object-fit: cover;
         }
 
         /* 左上角水印 */
@@ -233,7 +305,7 @@
         #view-movie #playIcon.show-pause .container .pause { opacity: 1; transform: scale(1); }
 
         #view-movie #bar {
-            position: absolute; left: 0; right: 0; bottom: 0; z-index: 15;
+            position: absolute; left: 0; right: 0; bottom: 0; z-index: 20;
             display: flex; flex-direction: column; gap: 8px;
             padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
             background: linear-gradient(to top, rgba(0, 0, 0, .9), rgba(0, 0, 0, .5) 60%, transparent);
@@ -241,12 +313,45 @@
         }
         #view-movie #bar.show { opacity: 1; pointer-events: auto; }
 
-        #view-movie.is-mobile .icon-btn { width: 44px; height: 44px; }
-        #view-movie.is-mobile .icon-btn svg { width: 20px; height: 20px; }
-        #view-movie.is-mobile .icon-btn.big svg { width: 24px; height: 24px; }
-        #view-movie.is-mobile #btnSpeed { width: 50px; height: 44px; font-size: 14px; }
+        /* 移动端功能栏收小一档：字号 / 按钮 / 内边距都压下来，少挡画面 */
+        #view-movie.is-mobile #bar {
+            gap: 4px;
+            padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+        }
+        #view-movie.is-mobile #progressRow { gap: 8px; }
+        #view-movie.is-mobile #timeCurrent,
+        #view-movie.is-mobile #timeTotal { font-size: 11px; min-width: 36px; }
+        #view-movie.is-mobile #controlsRow { gap: 3px; }
+        #view-movie.is-mobile .icon-btn { width: 34px; height: 34px; }
+        #view-movie.is-mobile .icon-btn svg { width: 17px; height: 17px; }
+        #view-movie.is-mobile .icon-btn.big svg { width: 18px; height: 18px; }
+        #view-movie.is-mobile #btnSpeed { width: auto; min-width: 40px; height: 34px; padding: 0 5px; font-size: 12px; }
+        /* 移动端倍速菜单：默认左 50% 居中会向右溢出屏幕、竖排 6 项太高会向上
+           超出 .movie-main 被 overflow:hidden 裁掉顶部。改成右对齐贴倍速按钮右缘、
+           排成 3 列 × 2 行网格（高约 56px），既不溢出、也不被裁；z-index 已在
+           弹层公共规则提到 20，完整浮在播放图标之上、文字清晰。播放图标保持显示。 */
+        #view-movie.is-mobile #speedMenu {
+            left: auto;
+            right: 0;
+            transform: translateY(6px);
+            min-width: 150px;
+            padding: 4px;
+            gap: 2px;
+            border-radius: 12px;
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+        }
+        #view-movie.is-mobile #speedBox.open #speedMenu {
+            transform: translateY(0);
+        }
+        #view-movie.is-mobile #speedMenu button {
+            padding: 5px 4px;
+            font-size: 12px;
+            letter-spacing: .1px;
+        }
 
         #view-movie #progressRow { display: flex; align-items: center; gap: 10px; padding: 0 2px; }
+        /* 时间标签：白字压在黑色画面上 */
         #view-movie #timeCurrent,
         #view-movie #timeTotal {
             font-size: 12px; color: #c3c3ce;
@@ -258,6 +363,7 @@
         #view-movie #timeTotal { text-align: left; }
 
         #view-movie #progressBar { flex: 1; height: 16px; position: relative; cursor: pointer; touch-action: none; }
+        /* 进度条轨道：白色半透明细条 */
         #view-movie #progressBar::before {
             content: ""; position: absolute; left: 0; right: 0; top: 50%;
             transform: translateY(-50%);
@@ -301,61 +407,86 @@
         #view-movie #progressBar.dragging #progressThumb { transform: translate(-50%, -50%) scale(1.2); }
 
         #view-movie #controlsRow { display: flex; align-items: center; gap: 8px; }
+        /* 左侧一组播放键 + 右侧倍速 / 音量 / 全屏（中间弹性留白） */
+        #view-movie #speedBox { margin-left: auto; }
 
+        /* 功能栏按钮：平时裸白图标；悬停 / 按下 / 激活时铺纯半透明白底 + 浅虚化 */
         #view-movie .icon-btn {
             width: 38px; height: 38px; flex: none; display: grid; place-items: center; padding: 0;
-            color: #fff; line-height: 1;
-            border: 1px solid rgba(255, 255, 255, .20);
+            color: rgba(255, 255, 255, .9); line-height: 1;
+            border: 0;
             border-radius: 10px;
-            background: linear-gradient(135deg,
-                        rgba(255, 255, 255, .24) 0%,
-                        rgba(255, 255, 255, .10) 45%,
-                        rgba(255, 255, 255, .04) 100%);
-            box-shadow: 0 1px 0 rgba(255, 255, 255, .22) inset, 0 3px 12px rgba(0, 0, 0, .4);
-            backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-            transition: .18s;
+            background: transparent;
+            box-shadow: none;
+            transition: background-color .18s ease, color .18s ease, transform .18s ease;
         }
-        html:not(.is-touch-input) #view-movie .icon-btn:hover { transform: scale(1.04); }
-        #view-movie .icon-btn:active { transform: scale(.95); }
-        #view-movie .icon-btn svg { width: 18px; height: 18px; display: block; pointer-events: none; }
+        html:not(.is-touch-input) #view-movie .icon-btn:is(:hover, .is-ctx-target) {
+            color: #fff;
+            background-color: var(--mv-translucent-chip);
+            -webkit-backdrop-filter: var(--mv-translucent-chip-blur);
+            backdrop-filter: var(--mv-translucent-chip-blur);
+        }
+        #view-movie .icon-btn:active {
+            color: #fff;
+            background-color: rgba(255, 255, 255, .18);
+            -webkit-backdrop-filter: var(--mv-translucent-chip-blur);
+            backdrop-filter: var(--mv-translucent-chip-blur);
+            transform: scale(.94);
+        }
+        #view-movie .icon-btn svg { width: 19px; height: 19px; display: block; pointer-events: none; }
         #view-movie .icon-btn.big svg { width: 20px; height: 20px; }
+        /* 网页全屏开启时对应按钮保持半透明按下态 */
+        #view-movie .icon-btn.active {
+            color: #fff;
+            background-color: rgba(255, 255, 255, .16);
+            -webkit-backdrop-filter: var(--mv-translucent-chip-blur);
+            backdrop-filter: var(--mv-translucent-chip-blur);
+        }
 
         #view-movie #btnSpeed {
-            width: 44px; height: 38px; flex: none;
-            display: grid; place-items: center; padding: 0;
-            font-size: 13px; font-weight: 700; color: #fff; letter-spacing: .3px;
-            border: 1px solid rgba(255, 255, 255, .20);
+            width: auto; min-width: 48px; height: 38px; flex: none;
+            display: grid; place-items: center; padding: 0 8px;
+            font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .9);
+            letter-spacing: .04em; font-variant-numeric: tabular-nums;
+            border: 0;
             border-radius: 10px;
-            background: linear-gradient(135deg,
-                        rgba(255, 255, 255, .24) 0%,
-                        rgba(255, 255, 255, .10) 45%,
-                        rgba(255, 255, 255, .04) 100%);
-            box-shadow: 0 1px 0 rgba(255, 255, 255, .22) inset, 0 3px 12px rgba(0, 0, 0, .4);
-            backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-            transition: .18s;
+            background: transparent;
+            box-shadow: none;
+            transition: background-color .18s ease, color .18s ease;
         }
-        html:not(.is-touch-input) #view-movie #btnSpeed:hover { transform: scale(1.04); }
+        html:not(.is-touch-input) #view-movie #btnSpeed:is(:hover, .is-ctx-target) {
+            color: #fff;
+            background-color: var(--mv-translucent-chip);
+            -webkit-backdrop-filter: var(--mv-translucent-chip-blur);
+            backdrop-filter: var(--mv-translucent-chip-blur);
+        }
         #view-movie #btnSpeed.active {
-            background: linear-gradient(135deg, #555, #222);
-            border-color: rgba(255, 255, 255, .28);
-            box-shadow: 0 1px 0 rgba(255, 255, 255, .2) inset, 0 3px 12px rgba(0, 0, 0, .35);
-        }
-
-        #view-movie #nowTitle {
-            flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-            font-size: 13.5px; color: #e9e9f0; text-shadow: 0 1px 4px rgba(0, 0, 0, .85);
-            padding: 0 4px;
+            color: #fff;
+            background-color: rgba(255, 255, 255, .16);
+            -webkit-backdrop-filter: var(--mv-translucent-chip-blur);
+            backdrop-filter: var(--mv-translucent-chip-blur);
         }
 
         #view-movie #volBox { position: relative; flex: none; }
+        /* 音量和倍速弹层：纯半透明深底 + 浅虚化 + 柔和外阴影 */
+        #view-movie #volSlider,
+        #view-movie #speedMenu {
+            /* z-index 高于中央播放图标（18），弹层打开时完整浮在最上，不被播放按钮压住 */
+            z-index: 20;
+            border: 0;
+            background-color: var(--mv-translucent-panel);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, .32);
+            -webkit-backdrop-filter: var(--mv-translucent-blur);
+            backdrop-filter: var(--mv-translucent-blur);
+        }
+        /* 音量弹层：竖直滑条面板（细高的半透明条，滑块上下拖动） */
         #view-movie #volSlider {
             position: absolute; bottom: calc(100% + 12px); right: -6px;
-            padding: 13px 14px;
-            border-radius: 12px;
-            border: 1px solid rgba(255, 255, 255, .15);
-            background: linear-gradient(135deg, rgba(48, 48, 58, .97), rgba(26, 26, 32, .97));
-            box-shadow: 0 10px 30px rgba(0, 0, 0, .6);
-            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 14px 12px;
+            border-radius: 16px;
             opacity: 0; pointer-events: none;
             transform: translateY(6px);
             transition: opacity .2s, transform .2s;
@@ -363,14 +494,31 @@
         #view-movie #volSlider::before {
             content: ""; position: absolute; left: 0; right: 0; bottom: -14px; height: 14px;
         }
+        /* 竖直滑条的占位槽：固定 120px 高，滑块在内部旋转居中，面板因此是细高条 */
+        #view-movie #volSlider {
+            width: 40px;
+            height: 148px;
+            justify-content: center;
+        }
         #view-movie #volBox:hover #volSlider,
         #view-movie #volBox.open #volSlider {
             opacity: 1; pointer-events: auto; transform: translateY(0);
         }
+        /* 竖直滑条：input[type=range] 顺时针转 90°，轨道长边变成竖直；外层用
+           一个固定高的容器装它（120px 长轨道 + 14px 拇指的旋转中心），
+           --v 用渐变自下而上填充（底部 0 / 顶部 100）。轨道 / 拇指跟随博客主题文字色 */
         #view-movie #volRange {
             -webkit-appearance: none; appearance: none;
-            display: block; width: 112px; height: 4px; margin: 0;
-            border-radius: 2px; outline: none; cursor: pointer;
+            display: block;
+            width: 120px; height: 4px;
+            margin: 0;
+            border-radius: 2px;
+            outline: none;
+            cursor: pointer;
+            transform: rotate(-90deg);
+            /* 旋转后轨道左端（0%）落在屏幕底部、右端（100%）落在屏幕顶部。
+               已填充段贴底部（0 音量那端）：渐变从 0% 到 var(--v) 是白色，
+               其余是白半透明轨。 */
             background: linear-gradient(90deg,
                         #fff 0%,
                         #ddd var(--v, 100%),
@@ -386,11 +534,11 @@
         }
         #view-movie #volRange::-webkit-slider-thumb:hover { transform: scale(1.18); }
         #view-movie #volRange::-moz-range-track {
-            height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .18);
+            width: 4px; border-radius: 2px; background: rgba(255, 255, 255, .18);
         }
         #view-movie #volRange::-moz-range-progress {
-            height: 4px; border-radius: 2px;
-            background: linear-gradient(90deg, #fff, #d8d8d8);
+            width: 4px; border-radius: 2px;
+            background: linear-gradient(0deg, #fff, #d8d8d8);
         }
         #view-movie #volRange::-moz-range-thumb {
             width: 14px; height: 14px; border-radius: 50%; border: none;
@@ -404,11 +552,7 @@
             position: absolute; bottom: calc(100% + 12px); left: 50%;
             transform: translateX(-50%) translateY(6px);
             padding: 6px;
-            border-radius: 12px;
-            border: 1px solid rgba(255, 255, 255, .15);
-            background: linear-gradient(135deg, rgba(48, 48, 58, .97), rgba(26, 26, 32, .97));
-            box-shadow: 0 10px 30px rgba(0, 0, 0, .6);
-            backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+            border-radius: 14px;
             opacity: 0; pointer-events: none;
             transition: opacity .2s, transform .2s;
             display: flex; flex-direction: column; gap: 2px;
@@ -423,92 +567,142 @@
         }
         #view-movie #speedMenu button {
             width: 100%; text-align: center; padding: 7px 10px;
-            border: none; border-radius: 7px;
+            border: 0; border-radius: 8px;
             background: transparent;
-            font-size: 13px; color: #cfcfd8;
+            font-size: 13px; color: #d2d2da;
             box-shadow: none;
             letter-spacing: .4px;
+            transition: background-color .16s ease, color .16s ease, transform .16s ease;
         }
-        html:not(.is-touch-input) #view-movie #speedMenu button:hover { transform: scale(1.04); }
+        html:not(.is-touch-input) #view-movie #speedMenu button:hover {
+            transform: scale(1.03);
+            color: #fff;
+            background-color: rgba(255, 255, 255, .10);
+        }
         #view-movie #speedMenu button.active {
-            background: rgba(255, 255, 255, .16);
             color: #fff; font-weight: 700;
+            background-color: rgba(255, 255, 255, .16);
         }
 
-        #view-movie #scrim {
-            position: absolute; inset: 0; z-index: 25; background: rgba(0, 0, 0, .5);
-            opacity: 0; pointer-events: none; transition: opacity .25s;
+        /* ===== 右侧：影片信息 + 操作 + 选集（博客卡片外观，全站变量） ===== */
+        #view-movie .movie-side-wrap {
+            grid-column: 2;
+            grid-row: 2;
+            position: relative;
+            min-width: 0;
         }
-        #view-movie #scrim.show { opacity: 1; pointer-events: auto; }
-
-        /* ===== 片单抽屉：外观用全站变量，深浅色自动跟随 ===== */
-        #view-movie #panel {
-            position: absolute; top: 0; right: 0; bottom: 0; z-index: 30;
-            width: min(360px, 88vw);
+        /* 绝对定位铺满网格行高（行高由左侧播放器决定），内容多时只滚侧栏内部 */
+        #view-movie .movie-side {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            border: 1px solid var(--color-border);
+            border-radius: 14px;
             background: var(--color-bg);
-            border-left: 1px solid var(--color-border);
-            display: flex; flex-direction: column;
-            transform: translateX(101%); transition: transform .28s cubic-bezier(.4, 0, .2, 1);
-            padding-top: env(safe-area-inset-top);
-            padding-bottom: env(safe-area-inset-bottom);
-            box-shadow: -12px 0 36px rgba(0, 0, 0, .12);
+            box-shadow: var(--shadow-sm);
             color: var(--color-text-primary);
         }
-        #view-movie #panel.open { transform: none; }
-        #view-movie .p-head {
-            display: flex; align-items: center; gap: 10px; flex: none;
-            padding: 16px; border-bottom: 1px solid var(--color-border); font-weight: 600;
-            background: var(--color-bg);
+        /* 内容超出才滚侧栏内部；没超出 / 到底后滚轮照常交还页面（不写 contain） */
+        #view-movie .movie-side-scroll {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
         }
-        #view-movie .p-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-        #view-movie .p-kicker { color: var(--color-text-tertiary); font-size: 10px; font-weight: 500; letter-spacing: .09em; }
-        #view-movie .p-heading strong { font-size: 15px; font-weight: 650; color: var(--color-text-primary); }
-        #view-movie #panel .icon-btn {
-            color: var(--color-text-secondary); border: 1px solid var(--color-border);
-            background: var(--color-surface); box-shadow: none;
+        #view-movie .movie-info {
+            display: flex;
+            flex-direction: column;
+            padding: 15px 16px 14px;
+            border-bottom: 1px solid var(--color-border);
         }
-        html:not(.is-touch-input) #view-movie #panel .icon-btn:hover { transform: scale(1.04); }
-        #view-movie #list { list-style: none; margin: 0; padding: 10px 0; overflow-y: auto; flex: 1; }
-        #view-movie #list .empty { padding: 26px 16px; text-align: center; color: var(--color-text-tertiary); font-size: 13px; }
-        #view-movie .item {
-            display: flex; align-items: center; gap: 10px; padding: 11px 16px; cursor: pointer;
-            border-left: 3px solid transparent; transition: background .15s;
-        }
-        html:not(.is-touch-input) #view-movie .item:hover { background: var(--color-surface); }
-        #view-movie .item.active {
-            background: var(--color-tag-bg);
-            border-left-color: var(--color-accent);
-        }
-        #view-movie .item .idx { width: 18px; flex: none; text-align: center; color: var(--color-text-tertiary); font-size: 12px; }
-        #view-movie .item.active .idx { color: var(--color-text-primary); font-weight: 700; }
-        #view-movie .item .meta { flex: 1; min-width: 0; }
-        #view-movie .item .nm { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-        /* 联系我们 / 我要投稿：片单底部两枚胶囊按钮（图标 + 文案） */
-        #view-movie .p-foot {
-            flex: none;
-            display: grid;
-            grid-template-columns: 1fr 1fr;
+        #view-movie .movie-info-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
             gap: 10px;
-            padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
-            border-top: 1px solid var(--color-border);
-            background: var(--color-bg);
         }
+        #view-movie .movie-info-titles { min-width: 0; }
+        #view-movie .movie-side .p-kicker {
+            display: block;
+            color: var(--color-text-tertiary);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 10px;
+            font-weight: 500;
+            line-height: 1;
+            letter-spacing: .12em;
+        }
+        #view-movie .movie-info-title {
+            margin: 7px 0 0;
+            font-size: 1.1rem;
+            font-weight: 750;
+            line-height: 1.35;
+            letter-spacing: -.01em;
+            color: var(--color-text-primary);
+            overflow-wrap: anywhere;
+        }
+        #view-movie .movie-info-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 10px;
+        }
+        #view-movie .movie-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            height: 23px;
+            padding: 0 10px;
+            border-radius: 999px;
+            background: var(--color-tag-bg);
+            color: var(--color-tag-text);
+            font-size: 11.5px;
+            font-weight: 500;
+            line-height: 1;
+            white-space: nowrap;
+        }
+        #view-movie .movie-chip--state::before {
+            content: "";
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: currentColor;
+            opacity: .45;
+        }
+        #view-movie .movie-chip--state[data-state="playing"] {
+            color: var(--color-text-primary);
+            font-weight: 600;
+        }
+        #view-movie .movie-chip--state[data-state="playing"]::before { opacity: 1; }
+        #view-movie .movie-info-desc {
+            margin: 10px 0 0;
+            color: var(--color-text-secondary);
+            font-size: .8rem;
+            line-height: 1.68;
+        }
+        #view-movie .movie-info-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        /* 联系我们 / 我要投稿：两枚并排胶囊按钮（图标 + 文案） */
         #view-movie .movie-foot-btn {
+            flex: 1 1 0;
             display: inline-flex;
             align-items: center;
             justify-content: center;
             gap: 7px;
             min-width: 0;
-            height: 42px;
+            height: 36px;
             margin: 0;
-            padding: 0 14px;
-            border-radius: 12px;
+            padding: 0 10px;
+            border-radius: 10px;
             font: inherit;
-            font-size: 0.8125rem;
+            font-size: .78rem;
             font-weight: 600;
             line-height: 1;
-            letter-spacing: .02em;
+            letter-spacing: .01em;
             cursor: pointer;
             transition: background-color .18s ease, border-color .18s ease, color .18s ease,
                         transform .18s ease, box-shadow .18s ease;
@@ -518,8 +712,8 @@
             align-items: center;
             justify-content: center;
             flex: none;
-            width: 16px;
-            height: 16px;
+            width: 15px;
+            height: 15px;
         }
         #view-movie .movie-foot-ico svg {
             display: block;
@@ -545,18 +739,19 @@
             color: var(--color-text-primary);
         }
         @media (hover: hover) {
-            html:not(.is-touch-input) #view-movie .movie-foot-btn:hover { transform: translateY(-1px); }
-            html:not(.is-touch-input) #view-movie .movie-foot-btn--contact:hover {
+            html:not(.is-touch-input) #view-movie .movie-foot-btn:is(:hover, .is-ctx-target) { transform: translateY(-1px); }
+            html:not(.is-touch-input) #view-movie .movie-foot-btn--contact:is(:hover, .is-ctx-target) {
                 background: var(--color-accent-hover);
                 border-color: var(--color-accent-hover);
             }
-            html:not(.is-touch-input) #view-movie .movie-foot-btn--submit:hover {
+            html:not(.is-touch-input) #view-movie .movie-foot-btn--submit:is(:hover, .is-ctx-target) {
                 border-color: var(--color-text-tertiary);
                 background: var(--color-bg);
             }
         }
         #view-movie .movie-foot-btn:active { transform: scale(.98); }
-        #view-movie .movie-foot-btn:focus-visible {
+        #view-movie .movie-foot-btn:focus-visible,
+        #view-movie #list .item:focus-visible {
             outline: 2px solid var(--color-accent);
             outline-offset: 2px;
         }
@@ -564,86 +759,412 @@
             #view-movie .movie-foot-btn { transition: none; }
         }
 
-        /* ===== 播放失败提示（盖在播放器上） ===== */
-        #view-movie #overlay {
-            position: absolute; inset: 0; z-index: 40;
-            display: flex; align-items: center; justify-content: center;
-            padding: 20px; overflow: auto;
-            background: rgba(15, 17, 21, .34);
-            -webkit-backdrop-filter: blur(6px);
-            backdrop-filter: blur(6px);
-            opacity: 0;
-            transition: opacity .24s ease;
+        /* 选集列表：海报卡（片名首字 + 序号）+ 片名 + 状态 / 上次进度 */
+        #view-movie .movie-picks { padding: 12px 10px 8px; }
+        #view-movie .movie-picks-head {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 0 6px 8px;
+        }
+        #view-movie .movie-picks-head strong {
+            font-size: .9rem;
+            font-weight: 700;
+            letter-spacing: .01em;
             color: var(--color-text-primary);
         }
-        #view-movie #overlay.is-open { opacity: 1; }
-        #view-movie #overlay[hidden] { display: none; }
-        #view-movie .ov-card {
-            width: min(640px, 100%);
-            max-height: 100%;
-            overflow: auto;
-            margin: auto;
-            padding: 20px 22px;
+        #view-movie .movie-picks-count {
+            font-size: .72rem;
+            color: var(--color-text-tertiary);
+        }
+        #view-movie #list {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        #view-movie #list .empty {
+            padding: 22px 12px;
+            text-align: center;
+            color: var(--color-text-tertiary);
+            font-size: .8rem;
+        }
+        #view-movie .item {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            padding: 7px 8px;
+            border: 1px solid transparent;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: background-color .16s ease, border-color .16s ease;
+        }
+        html:not(.is-touch-input) #view-movie .item:is(:hover, .is-ctx-target) {
+            background: var(--color-surface);
+        }
+        #view-movie .item.active {
+            background: var(--color-tag-bg);
+            border-color: var(--color-border);
+        }
+        #view-movie .item-cover {
+            position: relative;
+            flex: none;
+            width: 96px;
+            height: 54px;
+            display: grid;
+            place-items: center;
+            overflow: hidden;
+            border: 1px solid var(--color-border);
+            border-radius: 8px;
+            background: linear-gradient(135deg, var(--color-tag-bg), var(--color-surface));
+            color: var(--color-text-tertiary);
+        }
+        #view-movie .item.active .item-cover { border-color: var(--color-text-primary); }
+        #view-movie .item-cover-ch {
+            font-size: 22px;
+            font-weight: 800;
+            line-height: 1;
+            opacity: .68;
+            transform: translateY(-2px);
+        }
+        #view-movie .item-cover-idx {
+            position: absolute;
+            left: 6px;
+            bottom: 5px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 9px;
+            font-weight: 600;
+            letter-spacing: .06em;
+            color: var(--color-text-tertiary);
+        }
+        #view-movie .item-cover-play {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            background: rgba(10, 10, 12, .48);
+            color: #fff;
+            opacity: 0;
+            transition: opacity .16s ease;
+        }
+        #view-movie .item-cover-play svg { width: 18px; height: 18px; display: block; }
+        html:not(.is-touch-input) #view-movie .item:is(:hover, .is-ctx-target) .item-cover-play,
+        #view-movie .item.active .item-cover-play { opacity: 1; }
+        #view-movie .item .meta {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        #view-movie .item .nm {
+            font-size: .84rem;
+            font-weight: 600;
+            line-height: 1.35;
+            color: var(--color-text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #view-movie .item .sub {
+            font-size: .71rem;
+            line-height: 1.3;
+            color: var(--color-text-tertiary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #view-movie .item.active .sub { color: var(--color-text-secondary); }
+
+        /* ===== 续播提示：有历史进度、从头开始播时弹出；位置在进度条左上方（参考图 1），
+           左侧 × 关闭，右侧「回到上次观看 12:34」跳到历史位置继续播 ===== */
+        #view-movie .movie-resume {
+            position: absolute;
+            left: 14px;
+            bottom: calc(100px + env(safe-area-inset-bottom));
+            z-index: 17;
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            max-width: calc(100% - 28px);
+            padding: 4px;
+            border: 0;
+            border-radius: 12px;
+            background: rgba(16, 17, 23, .52);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, .4);
+            -webkit-backdrop-filter: var(--mv-translucent-blur);
+            backdrop-filter: var(--mv-translucent-blur);
+            color: #fff;
+            opacity: 0;
+            transform: translateY(6px);
+            pointer-events: none;
+            transition: opacity .18s ease, transform .18s ease;
+        }
+        #view-movie .movie-resume[hidden] { display: none; }
+        #view-movie .movie-resume.show {
+            opacity: 1;
+            transform: translateY(0);
+            pointer-events: auto;
+        }
+        #view-movie .movie-resume-close {
+            flex: none;
+            width: 28px;
+            height: 28px;
+            margin: 0;
+            padding: 0;
+            display: grid;
+            place-items: center;
+            border: 0;
+            border-radius: 8px;
+            background: transparent;
+            box-shadow: none;
+            color: rgba(255, 255, 255, .74);
+            cursor: pointer;
+            transition: background-color .16s ease, color .16s ease;
+        }
+        #view-movie .movie-resume-close svg {
+            width: 13px;
+            height: 13px;
+            display: block;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 2;
+            stroke-linecap: round;
+            pointer-events: none;
+        }
+        #view-movie .movie-resume-go {
+            flex: 1 1 auto;
+            min-width: 0;
+            height: 28px;
+            margin: 0;
+            padding: 0 9px 0 5px;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            border: 0;
+            border-radius: 8px;
+            background: transparent;
+            box-shadow: none;
+            color: #fff;
+            font: inherit;
+            font-size: 12.5px;
+            font-weight: 600;
+            line-height: 1;
+            letter-spacing: .01em;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: background-color .16s ease, color .16s ease;
+        }
+        #view-movie .movie-resume-label {
+            color: rgba(255, 255, 255, .78);
+            font-weight: 500;
+        }
+        #view-movie .movie-resume-time {
+            color: #fff;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: .02em;
+        }
+        html:not(.is-touch-input) #view-movie .movie-resume-close:is(:hover, .is-ctx-target),
+        html:not(.is-touch-input) #view-movie .movie-resume-go:is(:hover, .is-ctx-target) {
+            transform: none;
+            background: rgba(255, 255, 255, .14);
+            color: #fff;
+        }
+        #view-movie .movie-resume-close:focus-visible,
+        #view-movie .movie-resume-go:focus-visible {
+            outline: 2px solid var(--color-text-primary);
+            outline-offset: 2px;
+        }
+        #view-movie.is-mobile .movie-resume {
+            left: 10px;
+            bottom: calc(84px + env(safe-area-inset-bottom));
+            max-width: calc(100% - 20px);
+        }
+        #view-movie.is-mobile .movie-resume-go {
+            padding-right: 8px;
+            font-size: 12px;
+        }
+        #view-movie.is-web-fullscreen .movie-resume {
+            left: 22px;
+            bottom: calc(108px + env(safe-area-inset-bottom));
+            max-width: calc(100% - 44px);
+        }
+        #view-movie.is-web-fullscreen.is-mobile .movie-resume {
+            left: 10px;
+            bottom: calc(84px + env(safe-area-inset-bottom));
+            max-width: calc(100% - 20px);
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #view-movie .movie-resume,
+            #view-movie .movie-resume-close,
+            #view-movie .movie-resume-go { transition: none; }
+        }
+
+        /* ===== 站内报错浮窗（挂 body，不再塞进视频画面里） =====
+           桌面居中卡片、手机底部抽屉；宽度 / 字号 / 内边距按整页比例来，
+           报错详情单独滚动，窄屏也能看全。z 1720 压在网页全屏（1400）与右键菜单（1520）上方。 */
+        html.movie-error-open { overscroll-behavior: none; }
+        @media (hover: none), (pointer: coarse) {
+            html.movie-error-open {
+                overflow: hidden;
+                overscroll-behavior: none;
+            }
+            html.movie-error-open body {
+                overflow: clip;
+                overscroll-behavior: none;
+            }
+        }
+        @media (hover: hover) and (pointer: fine) {
+            html.movie-error-open body { overflow: hidden; }
+        }
+        .movie-error-modal {
+            position: fixed;
+            inset: 0;
+            z-index: 1720;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            overflow: hidden;
+        }
+        .movie-error-modal[hidden] { display: none; }
+        .movie-error-backdrop {
+            position: absolute;
+            inset: 0;
+            background: rgba(12, 13, 16, .52);
+            -webkit-backdrop-filter: blur(8px);
+            backdrop-filter: blur(8px);
+            opacity: 0;
+            transition: opacity .24s ease;
+            touch-action: none;
+        }
+        .movie-error-modal.is-open .movie-error-backdrop { opacity: 1; }
+        .movie-error-panel {
+            position: relative;
+            width: min(560px, 100%);
+            max-height: min(720px, calc(100dvh - 48px));
+            overflow-y: auto;
+            padding: 22px 24px 24px;
             border: 1px solid var(--color-border);
             border-radius: 20px;
             background: var(--color-bg);
             box-shadow:
                 0 1px 2px rgba(15, 23, 42, .06),
                 0 24px 60px -12px rgba(15, 23, 42, .28);
+            color: var(--color-text-primary);
+            outline: none;
             opacity: 0;
-            transform: translateY(10px) scale(.985);
+            transform: translateY(12px) scale(.98);
             transition: opacity .2s ease, transform .28s cubic-bezier(.22, 1, .36, 1);
         }
-        #view-movie #overlay.is-open .ov-card { opacity: 1; transform: translateY(0) scale(1); }
-        @media (prefers-reduced-motion: reduce) {
-            #view-movie #overlay,
-            #view-movie .ov-card { transition: none; }
+        .movie-error-modal.is-open .movie-error-panel { opacity: 1; transform: translateY(0) scale(1); }
+        .movie-error-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
         }
-        #view-movie .ov-ico { font-size: 24px; line-height: 1; margin-bottom: 6px; }
-        #view-movie .ov-card h2 { margin: 0 0 8px; font-size: 16px; font-weight: 650; color: var(--color-text-primary); }
-        #view-movie .ov-detail {
+        .movie-error-panel .ov-ico {
+            display: grid;
+            place-items: center;
+            width: 42px;
+            height: 42px;
+            border-radius: 12px;
+            background: var(--color-tag-bg);
+            font-size: 22px;
+            line-height: 1;
+        }
+        .movie-error-close {
+            flex: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 34px;
+            height: 34px;
+            padding: 0;
+            border: 1px solid transparent;
+            border-radius: 50%;
+            background: transparent;
+            color: var(--color-text-secondary);
+            cursor: pointer;
+            transition: background-color .2s ease, color .2s ease;
+        }
+        .movie-error-close svg {
+            width: 15px;
+            height: 15px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.8;
+            stroke-linecap: round;
+            pointer-events: none;
+        }
+        @media (hover: hover) {
+            html:not(.is-touch-input) .movie-error-close:is(:hover, .is-ctx-target) {
+                background: var(--color-tag-bg);
+                color: var(--color-text-primary);
+            }
+        }
+        .movie-error-close:focus-visible {
+            outline: 2px solid var(--color-accent);
+            outline-offset: 2px;
+        }
+        .movie-error-panel h2 {
+            margin: 14px 0 10px;
+            font-size: 1.22rem;
+            font-weight: 700;
+            line-height: 1.4;
+            letter-spacing: -.005em;
+            color: var(--color-text-primary);
+        }
+        .movie-error-panel .ov-detail {
             margin: 0 0 12px;
-            padding: 9px 12px;
-            max-height: 170px;
+            padding: 12px 14px;
+            max-height: 240px;
             overflow: auto;
             border: 1px solid var(--color-border);
-            border-radius: 8px;
+            border-radius: 10px;
             background: var(--color-surface);
-            font: 11.5px/1.55 ui-monospace, Menlo, Consolas, monospace;
-            color: var(--color-text-tertiary);
+            font: 12px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            color: var(--color-text-secondary);
             white-space: pre-wrap;
             word-break: break-word;
             user-select: text;
             -webkit-user-select: text;
         }
-        #view-movie .ov-detail[hidden] { display: none; }
-        #view-movie .ov-contact {
-            margin: 0 0 10px;
-            font-size: 13px;
+        .movie-error-panel .ov-detail[hidden] { display: none; }
+        .movie-error-panel .ov-contact {
+            margin: 0;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: var(--color-tag-bg);
+            font-size: .82rem;
             font-weight: 600;
-            line-height: 1.6;
+            line-height: 1.65;
             color: var(--color-text-secondary);
         }
-        #view-movie .ov-contact[hidden] { display: none; }
-        /* 操作按钮：对齐全站胶囊按钮（实心主按钮 = 音乐页「打开播放页面」那套，
-           描边次按钮 = 「播放模式」那套）；图标 + 文案横排，不再有那层模糊阴影 */
-        #view-movie .ov-btns {
+        .movie-error-panel .ov-contact[hidden] { display: none; }
+        .movie-error-panel .ov-btns {
             display: flex;
             flex-wrap: wrap;
-            gap: 10px;
-            margin-top: 14px;
             align-items: center;
+            gap: 10px;
+            margin-top: 16px;
         }
-        #view-movie .ov-btn {
+        .movie-error-panel .ov-btn {
             display: inline-flex;
             align-items: center;
             justify-content: center;
             gap: 7px;
             margin: 0;
-            padding: 9px 18px 9px 15px;
+            min-height: 40px;
+            padding: 9px 20px 9px 16px;
             border-radius: 999px;
             font: inherit;
-            font-size: .88rem;
+            font-size: .86rem;
             font-weight: 600;
             line-height: 1.4;
             letter-spacing: .01em;
@@ -651,7 +1172,7 @@
             transition: color .18s ease, background-color .18s ease, border-color .18s ease,
                         box-shadow .18s ease, transform .18s ease;
         }
-        #view-movie .ov-btn-ico {
+        .movie-error-panel .ov-btn-ico {
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -659,57 +1180,75 @@
             width: 15px;
             height: 15px;
         }
-        #view-movie .ov-btn-ico svg {
+        .movie-error-panel .ov-btn-ico svg {
             display: block;
             width: 100%;
             height: 100%;
             pointer-events: none;
         }
-        #view-movie .ov-btn--primary {
+        .movie-error-panel .ov-btn--primary {
             border: 1px solid var(--color-text-primary);
             background: var(--color-text-primary);
             color: var(--color-bg);
             box-shadow: 0 10px 22px -14px rgba(0, 0, 0, .55);
         }
-        #view-movie .ov-btn--ghost {
+        .movie-error-panel .ov-btn--ghost {
             border: 1px solid var(--color-border);
             background: transparent;
             color: var(--color-text-secondary);
         }
         @media (hover: hover) {
-            html:not(.is-touch-input) #view-movie .ov-btn--primary:hover {
+            html:not(.is-touch-input) .movie-error-panel .ov-btn--primary:is(:hover, .is-ctx-target) {
                 transform: translateY(-1px);
                 background: var(--color-accent-hover);
                 border-color: var(--color-accent-hover);
                 box-shadow: 0 14px 26px -14px rgba(0, 0, 0, .6);
             }
-            html:not(.is-touch-input) #view-movie .ov-btn--ghost:hover {
+            html:not(.is-touch-input) .movie-error-panel .ov-btn--ghost:is(:hover, .is-ctx-target) {
                 color: var(--color-text-primary);
                 border-color: var(--color-text-tertiary);
                 background: var(--color-surface);
             }
         }
-        #view-movie .ov-btn:active {
-            transform: scale(.98);
-            box-shadow: none;
-        }
-        #view-movie .ov-btn:focus-visible {
+        .movie-error-panel .ov-btn:active { transform: scale(.98); box-shadow: none; }
+        .movie-error-panel .ov-btn:focus-visible {
             outline: 2px solid var(--color-text-primary);
             outline-offset: 3px;
         }
+        @media (max-width: 640px) {
+            .movie-error-modal { align-items: flex-end; padding: 0; }
+            .movie-error-panel {
+                width: 100%;
+                max-height: calc(100dvh - 24px);
+                padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
+                border-radius: 18px 18px 0 0;
+                border-left: 0;
+                border-right: 0;
+                border-bottom: 0;
+                transform: translateY(18px);
+            }
+            .movie-error-modal.is-open .movie-error-panel { transform: translateY(0); }
+            .movie-error-panel h2 { margin-top: 12px; font-size: 1.12rem; }
+            .movie-error-panel .ov-detail { max-height: 40dvh; font-size: 11.5px; line-height: 1.6; }
+            .movie-error-panel .ov-btns { gap: 8px; }
+            .movie-error-panel .ov-btn { flex: 1 1 auto; min-height: 42px; }
+        }
         @media (prefers-reduced-motion: reduce) {
-            #view-movie .ov-btn { transition: none; }
+            .movie-error-backdrop,
+            .movie-error-panel,
+            .movie-error-panel .ov-btn { transition: none; }
         }
 
         #view-movie #toast {
             position: absolute; left: 50%; bottom: 110px; z-index: 50;
             transform: translate(-50%, 10px);
-            background: linear-gradient(135deg, rgba(48, 48, 58, .97), rgba(26, 26, 32, .97));
-            border: 1px solid rgba(255, 255, 255, .14);
+            background: rgba(16, 17, 23, .52);
+            border: 0;
+            box-shadow: 0 6px 22px rgba(0, 0, 0, .4);
+            -webkit-backdrop-filter: var(--mv-translucent-blur);
+            backdrop-filter: var(--mv-translucent-blur);
             color: #fff; font-size: 13px; padding: 8px 16px; border-radius: 20px;
             opacity: 0; pointer-events: none; transition: .22s;
-            box-shadow: 0 6px 22px rgba(0, 0, 0, .5);
-            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
             white-space: nowrap;
             max-width: calc(100% - 32px);
             overflow: hidden;
@@ -717,8 +1256,92 @@
         }
         #view-movie #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
-        @media (max-width: 600px) {
-            #view-movie .movie-frame { margin-top: 22px; }
+        /* ===== 窄屏：信息 / 选集收到播放器下方（参考图的侧栏版式保留在桌面） ===== */
+        @media (max-width: 900px) {
+            #view-movie .movie-layout {
+                grid-template-columns: minmax(0, 1fr);
+                row-gap: 20px;
+                width: auto;
+                margin-left: 0;
+                transform: none;
+            }
+            #view-movie .movie-hero,
+            #view-movie .movie-main,
+            #view-movie .movie-side-wrap {
+                grid-column: auto;
+                grid-row: auto;
+            }
+            #view-movie .movie-side-wrap { position: static; }
+            #view-movie .movie-side { position: static; }
+            #view-movie .movie-side-scroll { overflow: visible; }
+            #view-movie .movie-info { padding: 16px 16px 14px; }
+            #view-movie .movie-picks { padding: 14px 10px 12px; }
+        }
+        @media (max-width: 330px) {
+            #view-movie.is-mobile #controlsRow { gap: 3px; }
+        }
+
+        /* ==================== 网页全屏（参考图 3） ====================
+           播放器卡片 fixed 铺满整个浏览器窗口（保留顶部片名条），选集栏被盖住；
+           控件仍是画面底部浮层、照旧自动隐藏。Esc / 再点按钮 / 浏览器返回即退出。
+           桌面端不隐藏滚动条（滚动守卫拦滚轮 / 翻页键），触屏才真锁 overflow。 */
+        html.movie-web-fullscreen-open { overscroll-behavior: none; }
+        @media (hover: none), (pointer: coarse) {
+            html.movie-web-fullscreen-open {
+                overflow: hidden;
+                overscroll-behavior: none;
+            }
+            html.movie-web-fullscreen-open body {
+                overflow: clip;
+                overscroll-behavior: none;
+            }
+        }
+        @media (hover: hover) and (pointer: fine) {
+            html.movie-web-fullscreen-open body { overflow: hidden; }
+        }
+        /* 抬到页头（100）/ 音乐浮条（880）上方；仍低于右键菜单（1520）与浮窗（1700） */
+        html.movie-web-fullscreen-open #view-movie {
+            position: relative;
+            z-index: 1400;
+        }
+        #view-movie.is-web-fullscreen .movie-layout {
+            transform: none !important;
+            margin-left: 0 !important;
+            min-height: var(--movie-wfs-h, 0px);
+        }
+        #view-movie.is-web-fullscreen .movie-main {
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            display: flex;
+            flex-direction: column;
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
+            max-width: none;
+            max-height: none;
+            margin: 0;
+            border: 0;
+            border-radius: 0;
+            background: #000;
+            box-shadow: none;
+        }
+        #view-movie.is-web-fullscreen .movie-frame {
+            flex: 1 1 auto;
+            width: 100%;
+            height: auto;
+            min-height: 0;
+            max-height: none;
+            aspect-ratio: auto;
+            border-radius: 0;
+        }
+        #view-movie.is-web-fullscreen #bar {
+            gap: 10px;
+            padding: 16px 22px calc(16px + env(safe-area-inset-bottom));
+        }
+        #view-movie.is-web-fullscreen.is-mobile #bar {
+            gap: 4px;
+            padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
         }
 
         /* ==================== 电影投稿浮窗 ====================

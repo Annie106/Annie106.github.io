@@ -4873,6 +4873,108 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-route-movie-hist
     padding: 0 4px;
 }
 
+/* ==================== 电影 · 片单速览（桌面左栏） ==================== */
+.desktop-aside .dr-route-movie-pl-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+.desktop-aside .dr-route-movie-pl-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color var(--transition-fast);
+}
+.desktop-aside .dr-route-movie-pl-idx {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    background: var(--color-tag-bg);
+    color: var(--color-text-tertiary);
+    font-size: 0.62rem;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+.desktop-aside .dr-route-movie-pl-meta {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.desktop-aside .dr-route-movie-pl-name {
+    overflow: hidden;
+    color: var(--color-text-primary);
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.desktop-aside .dr-route-movie-pl-desc {
+    overflow: hidden;
+    color: var(--color-text-tertiary);
+    font-size: 0.64rem;
+    line-height: 1.45;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.desktop-aside .dr-route-movie-pl-item > i {
+    flex: none;
+    color: var(--color-text-tertiary);
+    font-size: 0.8rem;
+    line-height: 1;
+}
+.desktop-aside .dr-route-movie-pl-item.active {
+    background: var(--color-tag-bg);
+}
+.desktop-aside .dr-route-movie-pl-item.active .dr-route-movie-pl-idx {
+    background: var(--color-text-primary);
+    color: var(--color-bg);
+}
+.desktop-aside .dr-route-movie-pl-item.active > i {
+    color: var(--card-accent);
+}
+html:not(.is-touch-input) .desktop-aside .dr-route-movie-pl-item:is(:hover, .is-ctx-target) {
+    background: var(--color-tag-bg);
+}
+html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-route-movie-pl-item:is(:hover, .is-ctx-target) {
+    background: var(--card-control-bg-hover);
+}
+.desktop-aside .dr-route-movie-pl-item:focus-visible {
+    outline: 2px solid var(--card-accent);
+    outline-offset: 2px;
+}
+.desktop-aside .dr-route-movie-pl-empty {
+    margin: 0;
+    color: var(--color-text-tertiary);
+    font-size: 0.7rem;
+    line-height: 1.65;
+}
+
+/* 电影视图左栏三张电影卡（电影速览 / 观看历史 / 片单速览）不再强制黑底：
+   卡片底色 / 文字 / 描边全部跟随博客主题（浅色白卡、深色深卡），
+   只有强调色不沿用文章卡的玫瑰粉，改成全站强调色（浅色近黑 / 深色白），
+   和博客黑白灰基调一致。 */
+html[data-dr-view="movie"] .desktop-aside .dr-card.dr-route-movie,
+html[data-dr-view="movie"] .desktop-aside .dr-card.dr-route-movie-history,
+html[data-dr-view="movie"] .desktop-aside .dr-card.dr-route-movie-playlist {
+    --card-accent: var(--color-accent);
+}
+
 /* 行式按钮 / 链接的悬停底色 */
 html:not(.is-touch-input) .desktop-aside .dr-route-year:hover,
 html:not(.is-touch-input) .desktop-aside .dr-route-ov-item:hover,
