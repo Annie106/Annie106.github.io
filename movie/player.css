@@ -748,8 +748,22 @@
                 border-color: var(--color-text-tertiary);
                 background: var(--color-bg);
             }
+            /* 投稿暂停：入口置灰、悬停不再提亮（仍可点，点了弹 toast） */
+            html:not(.is-touch-input) #view-movie .movie-foot-btn--submit.is-paused:is(:hover, .is-ctx-target) {
+                border-color: var(--color-border);
+                background: var(--color-surface);
+                transform: none;
+            }
+        }
+        #view-movie .movie-foot-btn--submit.is-paused {
+            border-style: dashed;
+            border-color: var(--color-border);
+            background: var(--color-surface);
+            color: var(--color-text-tertiary);
+            box-shadow: none;
         }
         #view-movie .movie-foot-btn:active { transform: scale(.98); }
+        #view-movie .movie-foot-btn--submit.is-paused:active { transform: none; }
         #view-movie .movie-foot-btn:focus-visible,
         #view-movie #list .item:focus-visible {
             outline: 2px solid var(--color-accent);

@@ -51,6 +51,11 @@
     const SUBMIT_PAGE = 'project_subpage/blog/submission.html';
     const CONTACT_PAGE = 'project_subpage/blog/contact.html';
 
+    /* 电影投稿暂停开关：true 时信息栏的投稿按钮 / 右键「我要投稿」只弹提示、不开表单。
+       恢复时改 false，并同步 project_subpage/blog/submission.html 里的同名开关。 */
+    const SUBMISSION_PAUSED = true;
+    const SUBMISSION_PAUSED_TEXT = '上游服务调整，暂停投稿';
+
     /* =========================================================
        ② 常量
        ========================================================= */
@@ -1121,7 +1126,7 @@
         add('联系我们', 'ri-chat-3-line', function () {
             openContact();
         });
-        add('我要投稿', 'ri-send-plane-line', function () {
+        add(SUBMISSION_PAUSED ? '我要投稿（暂停）' : '我要投稿', 'ri-send-plane-line', function () {
             openSubmission();
         });
         return entries;
@@ -1736,7 +1741,13 @@
     }
 
     async function openSubmission() {
-        if (!submissionModal || submissionOpen) return;
+        if (submissionOpen) return;
+        /* 暂停期间（上游服务调整）：入口只弹提示，不挂载投稿 iframe */
+        if (SUBMISSION_PAUSED) {
+            toast(SUBMISSION_PAUSED_TEXT);
+            return;
+        }
+        if (!submissionModal) return;
         await exitFullscreenIfNeeded();
         if (!active) return;
         if (contactOpen) closeContact(true, true);
@@ -2158,6 +2169,17 @@
         $('btnSubmit').addEventListener('click', async function () {
             await openSubmission();
         });
+        /* 投稿暂停时按钮置灰但仍可点（点击弹 toast 说明原因） */
+        if (SUBMISSION_PAUSED) {
+            const submitBtn = $('btnSubmit');
+            if (submitBtn) {
+                submitBtn.classList.add('is-paused');
+                submitBtn.setAttribute('aria-disabled', 'true');
+                submitBtn.title = SUBMISSION_PAUSED_TEXT;
+                const submitText = submitBtn.querySelector('.movie-foot-text');
+                if (submitText) submitText.textContent = '投稿暂停';
+            }
+        }
 
         /* ---- 联系我们浮窗（404 页同款：iframe 首次打开才建，骨架 + 进出场动画） ---- */
         contactClose.addEventListener('click', function () { closeContact(false, false); });

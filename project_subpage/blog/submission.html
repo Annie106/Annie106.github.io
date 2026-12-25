@@ -231,6 +231,8 @@
     display: grid;
     gap: 24px;
   }
+  /* 作者样式的 display:grid 会盖掉 UA 的 [hidden]{display:none} */
+  .feedback-form[hidden] { display: none !important; }
 
   .form-field,
   .field {
@@ -599,11 +601,17 @@
         欢迎推荐、投稿内容，你的分享会让这里更丰富。请填写下方表单提交。
       </p>
 
-      <div class="notice-card">
+      <div class="notice-card" id="submissionNotice">
         <p>每位访客每天仅可提交 <strong>一次</strong> 投稿，提交后请耐心等待，我们会尽快处理。</p>
         <p class="disclaimer">
           提交的数据会被保留。你的信息会在第三方服务商中保留30天，请勿在表单中填写密码或其他敏感信息。
         </p>
+      </div>
+
+      <!-- 投稿暂停提示：默认隐藏；页内脚本的 SUBMISSION_PAUSED 为 true 时显示它并隐藏下方表单 -->
+      <div class="notice-card" id="submissionPausedNotice" hidden>
+        <p><strong>上游服务调整，暂停投稿</strong></p>
+        <p class="disclaimer">投稿暂时关闭，恢复后会重新开放，感谢理解。</p>
       </div>
 
       <!-- 直连 web3forms。access_key 天生公开（官方设计如此），谁都能拿它提交，
@@ -766,6 +774,15 @@
   const submitBtn         = document.getElementById('submitBtn');
   const submitHint        = document.getElementById('submitHint');
 
+  /* ============================================================
+     ★ 投稿暂停开关（上游服务调整）
+     true 时显示暂停提示卡并整块隐藏表单、拦掉提交；
+     与 movie/player.js 顶部的 SUBMISSION_PAUSED 一起改。
+     ============================================================ */
+  const SUBMISSION_PAUSED = true;
+  const SUBMISSION_PAUSED_TEXT = '上游服务调整，暂停投稿';
+  const pausedNotice = document.getElementById('submissionPausedNotice');
+
   /* 提交来源识别：真站恒为 https://annie106.github.io，别的值就是别人部署的页面。 */
   const sourceOriginInput = document.getElementById('sourceOrigin');
   if (sourceOriginInput) sourceOriginInput.value = window.location.origin;
@@ -801,6 +818,12 @@
      ★ 核心：一句 checkValidity() 搞定所有必填校验
      ============================================================ */
   function updateSubmitState() {
+    if (SUBMISSION_PAUSED) {
+      submitBtn.disabled = true;
+      submitBtn.classList.remove('loading');
+      submitHint.textContent = SUBMISSION_PAUSED_TEXT;
+      return;
+    }
     if (submittedToday) {
       submitBtn.disabled = true;
       submitBtn.classList.remove('loading');
@@ -927,6 +950,14 @@
   form.addEventListener('change', updateSubmitState);
 
   /* 初始化 */
+  if (SUBMISSION_PAUSED) {
+    form.hidden = true;
+    if (pausedNotice) pausedNotice.hidden = false;
+    const submissionNotice = document.getElementById('submissionNotice');
+    if (submissionNotice) submissionNotice.hidden = true;
+    const subtitle = document.querySelector('.feedback-intro .subtitle');
+    if (subtitle) subtitle.textContent = '感谢你的关注，投稿目前暂停开放，恢复后会在这里重新开启。';
+  }
   updateContactField();
   updateSubmitState();
 
@@ -948,6 +979,11 @@
   const CAN_USE_FETCH = /^https?:$/.test(window.location.protocol);
 
   form.addEventListener('submit', function (e) {
+    if (SUBMISSION_PAUSED) {
+      e.preventDefault();
+      updateSubmitState();
+      return;
+    }
     if (submittedToday) {
       e.preventDefault();
       updateSubmitState();
