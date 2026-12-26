@@ -175,6 +175,14 @@
 }
 
 /* ==================== 子页上下文卡片：显隐 ==================== */
+/* 电影视图：右栏整体收起，位置留给影片信息 / 选集面板。
+   movie/player.css 里也有同名规则，但那份是按需加载的 —— 从首页切进电影视图时
+   player.css 还没到，右栏的「最近更新 / 站一览 / 今日一句…」会先压在骨架屏右侧
+   卡片上。放这里后，卡片脚本一挂上、data-dr-view 切到 movie 就立刻收起，
+   不依赖电影模块加载进度。 */
+html[data-dr-view="movie"] .desktop-aside--right {
+    display: none !important;
+}
 /* 首页卡片（dr-home-only）只在首页显示；子页卡片只在 data-dr-view 命中的视图显示 */
 html:not(.dr-home-visible) .desktop-aside .dr-card.dr-home-only {
     display: none !important;

@@ -4239,7 +4239,8 @@
                 list.innerHTML = posts.map(post => {
                     const tag = post.tags && post.tags[0] ? ' · ' + escapeHtml(post.tags[0]) : '';
                     return `
-                    <button class="search-recent-item" type="button" data-search-recent="${post.id}">
+                    <button class="search-recent-item" type="button" data-search-recent="${post.id}"
+                            data-search-url="${escapeHtml(buildArticleUrl(post.id))}">
                         <span class="search-recent-dot" aria-hidden="true"></span>
                         <span class="search-recent-main">
                             <span class="search-recent-title">${escapeHtml(post.title)}</span>
@@ -4366,6 +4367,7 @@
                     return `
                         <button class="search-result" type="button" role="option"
                                 id="searchResult${index}" data-search-result="${index}"
+                                data-search-url="${escapeHtml(buildArticleUrl(post.id))}"
                                 aria-selected="false" tabindex="-1"
                                 style="--result-delay:${Math.min(index * 24, 168)}ms">
                             <span class="search-result-icon"><i class="ri-article-line" aria-hidden="true"></i></span>

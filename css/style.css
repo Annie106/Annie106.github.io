@@ -1388,7 +1388,7 @@
             cursor: pointer;
             transition: color var(--transition-fast), background var(--transition-fast);
         }
-        html:not(.is-touch-input) .search-block-action:hover,
+        html:not(.is-touch-input) .search-block-action:is(:hover, .is-ctx-target),
         .search-block-action:focus-visible {
             background: rgba(17, 17, 17, 0.06);
             color: var(--color-text-primary);
@@ -1427,12 +1427,12 @@
             font-size: 0.85rem;
             line-height: 1;
         }
-        html:not(.is-touch-input) .search-chip:hover {
+        html:not(.is-touch-input) .search-chip:is(:hover, .is-ctx-target) {
             border-color: var(--color-text-primary);
             background: var(--color-text-primary);
             color: var(--color-bg);
         }
-        html:not(.is-touch-input) .search-chip:hover i {
+        html:not(.is-touch-input) .search-chip:is(:hover, .is-ctx-target) i {
             color: inherit;
         }
         html.is-touch-input .search-chip:active {
@@ -1476,7 +1476,7 @@
             font-size: 0.95rem;
             line-height: 1;
         }
-        html:not(.is-touch-input) .search-quick-item:hover {
+        html:not(.is-touch-input) .search-quick-item:is(:hover, .is-ctx-target) {
             border-color: rgba(17, 17, 17, 0.16);
             background: var(--color-bg);
             color: var(--color-text-primary);
@@ -1540,7 +1540,7 @@
             background: var(--color-border-light);
             pointer-events: none;
         }
-        .search-result:hover,
+        .search-result:is(:hover, .is-ctx-target),
         .search-result.is-active {
             background: var(--color-surface);
         }
@@ -1567,7 +1567,7 @@
             transition: background var(--transition-fast), color var(--transition-fast);
         }
         .search-result.is-active .search-result-icon,
-        .search-result:hover .search-result-icon {
+        .search-result:is(:hover, .is-ctx-target) .search-result-icon {
             background: var(--color-text-primary);
             color: var(--color-bg);
         }
@@ -1633,7 +1633,7 @@
             transition: opacity var(--transition-fast), transform var(--transition-fast);
         }
         .search-result.is-active .search-result-go,
-        .search-result:hover .search-result-go {
+        .search-result:is(:hover, .is-ctx-target) .search-result-go {
             opacity: 1;
             transform: translateX(0);
         }
@@ -1771,7 +1771,7 @@
             background: var(--color-border-light);
             pointer-events: none;
         }
-        .search-recent-item:hover,
+        .search-recent-item:is(:hover, .is-ctx-target),
         .search-recent-item:focus-visible {
             background: var(--color-surface);
             outline: none;
@@ -1817,7 +1817,7 @@
             transform: translateX(-3px);
             transition: opacity var(--transition-fast), transform var(--transition-fast);
         }
-        .search-recent-item:hover .search-recent-arrow,
+        .search-recent-item:is(:hover, .is-ctx-target) .search-recent-arrow,
         .search-recent-item:focus-visible .search-recent-arrow {
             opacity: 1;
             transform: translateX(0);
@@ -1869,14 +1869,14 @@
             font-size: 0.64rem;
             font-variant-numeric: tabular-nums;
         }
-        .search-cloud-tag:hover,
+        .search-cloud-tag:is(:hover, .is-ctx-target),
         .search-cloud-tag:focus-visible {
             border-color: rgba(17, 17, 17, 0.16);
             background: var(--color-bg);
             color: var(--color-text-primary);
             outline: none;
         }
-        .search-cloud-tag:hover .search-cloud-count,
+        .search-cloud-tag:is(:hover, .is-ctx-target) .search-cloud-count,
         .search-cloud-tag:focus-visible .search-cloud-count {
             color: var(--color-text-secondary);
         }
@@ -7231,7 +7231,7 @@
             background: rgba(255, 255, 255, 0.08);
             color: #e7e9ee;
         }
-        html:not(.is-touch-input)[data-theme="dark"] .search-block-action:hover,
+        html:not(.is-touch-input)[data-theme="dark"] .search-block-action:is(:hover, .is-ctx-target),
         [data-theme="dark"] .search-block-action:focus-visible {
             background: rgba(255, 255, 255, 0.08);
             color: #e7e9ee;
@@ -7240,7 +7240,7 @@
             border-color: rgba(255, 255, 255, 0.12);
             color: #b6bcc6;
         }
-        html:not(.is-touch-input)[data-theme="dark"] .search-chip:hover,
+        html:not(.is-touch-input)[data-theme="dark"] .search-chip:is(:hover, .is-ctx-target),
         html.is-touch-input[data-theme="dark"] .search-chip:active {
             border-color: #e7e9ee;
             background: #e7e9ee;
@@ -7251,12 +7251,12 @@
             background: rgba(255, 255, 255, 0.04);
             color: #b6bcc6;
         }
-        html:not(.is-touch-input)[data-theme="dark"] .search-quick-item:hover {
+        html:not(.is-touch-input)[data-theme="dark"] .search-quick-item:is(:hover, .is-ctx-target) {
             border-color: rgba(255, 255, 255, 0.22);
             background: rgba(255, 255, 255, 0.08);
             color: #e7e9ee;
         }
-        [data-theme="dark"] .search-result:hover,
+        [data-theme="dark"] .search-result:is(:hover, .is-ctx-target),
         [data-theme="dark"] .search-result.is-active {
             background: rgba(255, 255, 255, 0.055);
         }
@@ -7271,7 +7271,7 @@
             color: #b6bcc6;
         }
         [data-theme="dark"] .search-result.is-active .search-result-icon,
-        [data-theme="dark"] .search-result:hover .search-result-icon {
+        [data-theme="dark"] .search-result:is(:hover, .is-ctx-target) .search-result-icon {
             background: #e7e9ee;
             color: #111111;
         }
@@ -7294,7 +7294,7 @@
             border-color: rgba(255, 255, 255, 0.12);
             color: #b6bcc6;
         }
-        [data-theme="dark"] .search-recent-item:hover,
+        [data-theme="dark"] .search-recent-item:is(:hover, .is-ctx-target),
         [data-theme="dark"] .search-recent-item:focus-visible,
         [data-theme="dark"] .search-recent-item:active {
             background: rgba(255, 255, 255, 0.06);
@@ -7310,7 +7310,7 @@
         [data-theme="dark"] .search-cloud-tag[data-weight="2"] {
             color: #b6bcc6;
         }
-        [data-theme="dark"] .search-cloud-tag:hover,
+        [data-theme="dark"] .search-cloud-tag:is(:hover, .is-ctx-target),
         [data-theme="dark"] .search-cloud-tag:focus-visible {
             color: #e7e9ee;
         }

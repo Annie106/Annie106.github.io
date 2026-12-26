@@ -13,7 +13,10 @@
      · 按住 Shift            —— 紧急逃生口（和不少站点、IDE 的习惯一致），
                                输入框里要拼写检查 / 系统菜单也走这里
      · 触屏设备              —— 长按菜单里还有「选择文字 / 分享」，换掉更差
-     · 播放器 / 搜索面板 / 提示条这类浮层内部 —— 层级和焦点都是它们自己的
+     · 提示条 / 外链确认这类浮层内部 —— 层级和焦点都是它们自己的
+
+   搜索面板也接管（以前放行）：它虽然模态，但在桌面上右键仍然该弹站内菜单，
+   否则同一块页面会出现两套外观。面板里按位置给对应动作（见 buildSearchMenu）。
 
    可输入区域（input / textarea / contenteditable）也接管：给「剪切 / 复制 /
    粘贴 / 全选」这一组和原生对等的编辑动作（见 buildEditableMenu）。
@@ -32,6 +35,9 @@
      · 音乐播放器 → 打开播放页面 / 复制本页链接 / 站内搜索 / 回到顶部 / 切换主题
                      （右键封面再多一项「查看原图」）
      · 播放页     → 关闭播放页 / 复制歌曲信息 / 复制本页链接 / 切换主题
+     · 搜索面板   → 搜索结果 / 最近更新：打开文章 / 在新标签页打开 / 复制文章链接；
+                     标签：按这个标签搜索 / 复制标签名；历史与建议词：再搜一次 / 复制关键词；
+                     快速前往：前往对应视图；面板空白与背板：关闭搜索 / 复制本页链接 / 切换主题
      · 文章页     → 返回 / 复制本页链接 / 站内搜索 / 回到顶部 / 切换主题
      · 其它空白处 → 复制本页链接 / 站内搜索 / 回到顶部 / 切换主题
 */
@@ -49,13 +55,13 @@
        （选项列表、浏览器播放条是原生的）；不带 controls 的自定义播放器（电影模块
        的 video 占满整个舞台）照常被站内菜单接管 —— 否则右键电影画面只会弹浏览器菜单。
        输入框 / 文本域 / contenteditable **不**在这里 —— 它们有自己的编辑菜单，
-       见下面的 buildEditableMenu。搜索面板也放行 —— 它本来就是模态的，
-       而且「站内搜索」这一项点下去只会把它自己关掉，摆在这里等于自相矛盾。
+       见下面的 buildEditableMenu。搜索面板**也不**在这里 —— 它虽然模态，但搜索
+       结果 / 标签 / 历史词 / 空白处都要弹站内菜单，见 buildSearchMenu。
        播放页（#mpModal）和歌单**不**在这里：它们有自己的一套菜单，
        见 buildMenu 里的 player / .mt-row 分支。 */
     const SKIP_SELECTOR = [
         'select', 'video[controls]', 'audio[controls]',
-        '.search-overlay', '#siteToast', '.leave-confirm', '.ctx-viewer',
+        '#siteToast', '.leave-confirm', '.ctx-viewer',
     ].join(', ');
 
     let menu = null;          // 懒创建，整个页面只有这一个节点
@@ -781,6 +787,106 @@
         return frag;
     }
 
+    /* ---------------- 搜索面板：按右键位置决定内容 ----------------
+       面板是模态的，但它盖在页面上时右键也该弹站内这一套，不然同一块页面
+       会出现两种菜单。动作一律点元素本身（搜索结果的收起面板、历史记录、
+       openArticle 全在 script.js 的点击委托里），这里不另写一套。 */
+    function searchArticleItems(frag, el) {
+        frag.appendChild(makeItem('打开文章', 'ri-article-line', function () {
+            el.click();
+        }));
+        /* 文章地址由 script.js 渲染时写进 data-search-url（和卡片标题 href 同源），
+           只拿得到标题的旧节点不给「新标签页 / 复制链接」，别猜地址 */
+        const url = el.getAttribute('data-search-url') || '';
+        if (!url) return frag;
+        frag.appendChild(makeItem('在新标签页打开', 'ri-external-link-line', function () {
+            openUrlInNewTab(url);
+        }));
+        frag.appendChild(makeItem('复制文章链接', 'ri-link', function () {
+            copyText(url, '文章链接已复制');
+        }));
+        return frag;
+    }
+
+    function buildSearchMenu(frag, target, overlay) {
+        /* 搜索条（放大镜图标 / 输入框两侧留白）也算可输入区：
+           右键点在图标上时借用输入框的编辑菜单，而不是整块只给「关闭搜索」。
+           清空按钮在条内但不属于输入区，别把它也当成输入框。 */
+        const bar = target.closest('.search-bar');
+        if (bar && !target.closest('button, a')) {
+            const input = bar.querySelector('input');
+            if (input && !input.disabled) {
+                buildEditableMenu(frag, snapshotEditable(input));
+                if (frag.childNodes.length) return frag;
+            }
+        }
+
+        /* 搜索结果 / 最近更新里的一行文章：和首页文章卡片同一组动作 */
+        const article = target.closest('.search-result, .search-recent-item');
+        if (article) return searchArticleItems(frag, article);
+
+        const tagButton = target.closest('[data-search-tag]');
+        if (tagButton) {
+            const tag = tagButton.getAttribute('data-search-tag') || '';
+            frag.appendChild(makeItem('按这个标签搜索', 'ri-search-line', function () {
+                tagButton.click();
+            }));
+            if (tag) {
+                frag.appendChild(makeItem('复制标签名', 'ri-price-tag-3-line', function () {
+                    copyText(tag, '标签已复制');
+                }));
+            }
+            return frag;
+        }
+
+        /* 历史搜索与空状态里的建议词：点一下会把词填进搜索框并重搜 */
+        const keywordButton = target.closest('[data-search-history], [data-search-suggest]');
+        if (keywordButton) {
+            const attr = keywordButton.hasAttribute('data-search-history')
+                ? 'data-search-history' : 'data-search-suggest';
+            const keyword = keywordButton.getAttribute(attr) || '';
+            frag.appendChild(makeItem('再搜一次', 'ri-search-line', function () {
+                keywordButton.click();
+            }));
+            if (keyword) {
+                frag.appendChild(makeItem('复制关键词', 'ri-file-copy-line', function () {
+                    copyText(keyword, '关键词已复制');
+                }));
+            }
+            return frag;
+        }
+
+        /* 快速前往 / 「全部文章」：都是收起面板后切到别的视图 */
+        const viewButton = target.closest('[data-search-view]');
+        if (viewButton) {
+            const label = textOf(viewButton) || '该页面';
+            frag.appendChild(makeItem('前往' + label, 'ri-arrow-right-line', function () {
+                viewButton.click();
+            }));
+            return frag;
+        }
+        const moreButton = target.closest('#searchRecentMore');
+        if (moreButton) {
+            frag.appendChild(makeItem('查看全部文章', 'ri-file-list-3-line', function () {
+                moreButton.click();
+            }));
+            return frag;
+        }
+
+        /* 面板其余空白 / 标题 / 底栏 / 背板：只做搜索面板自己的事。
+           不摆「站内搜索」——面板已经开着，那一下只会把它自己关掉。 */
+        const closeButton = overlay.querySelector('#searchClose');
+        if (closeButton) {
+            frag.appendChild(makeItem('关闭搜索', 'ri-close-line', function () {
+                closeButton.click();
+            }));
+        }
+        frag.appendChild(makeItem('复制本页链接', 'ri-file-copy-line', copyPageLink));
+        const theme = themeMenuItem();
+        if (theme) frag.appendChild(theme);
+        return frag;
+    }
+
     function buildMenu(target) {
         const frag = document.createDocumentFragment();
 
@@ -807,6 +913,12 @@
             frag.appendChild(makeItem('复制本页链接', 'ri-link', copyPageLink));
             return frag;
         }
+
+        /* 搜索面板（#searchOverlay）：模态浮层也归站内菜单管。
+           排在文章卡片 / 播放页前面 —— 面板里没有这些元素，但输入框分支
+           已经在上面先接走了，这里按搜索面板自己的结构分流。 */
+        const searchOverlay = target.closest('.search-overlay');
+        if (searchOverlay) return buildSearchMenu(frag, target, searchOverlay);
 
         /* 模块专属二级菜单：容器上标 data-ctx-menu-provider="全局名"，
            模块对外暴露 buildContextMenu(target) 返回 [{label, icon, run}]。
@@ -1050,10 +1162,12 @@
         restoreFocusTo = byKeyboard && document.activeElement instanceof HTMLElement
             ? document.activeElement
             : null;
-        /* 播放页里打开时记下面板，收起后把焦点还回去（见 close） */
+        /* 播放页 / 搜索面板里打开时记下面板，收起后把焦点还回去：
+           播放页是模态对话框，焦点不能掉到 body 上（Tab 顺序会跑出面板）；
+           搜索面板要把焦点还给输入框，关掉菜单后能继续打字。 */
         restoreToPanel = target.closest('#mpModal')
             ? document.querySelector('#mpModal .mp-panel')
-            : null;
+            : (target.closest('.search-overlay') ? document.getElementById('searchInput') : null);
 
         if (byKeyboard) focusItem(0);
         else menu.focus({ preventScroll: true });
@@ -1179,6 +1293,10 @@
 
         if (e.key === 'Escape') {
             e.preventDefault();
+            /* 菜单开在搜索面板 / 播放页这类模态浮层上时，Esc 只关菜单这一层：
+               别让文档上后注册的 Esc 处理（script.js 关搜索、播放页关自己）
+               跟着把整层也关掉。菜单的监听先注册，这里拦下来最合适。 */
+            e.stopImmediatePropagation();
             /* restoreFocusTo 由 close() 自己还回去，这里不用再补一次 */
             close('escape');
             return;

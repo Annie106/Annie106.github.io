@@ -1182,7 +1182,7 @@
             toast('这部视频已经不在片单里了');
             return;
         }
-        loadOnly(i);
+        loadOnly(i, true);
     }
 
     /* =========================================================
@@ -1201,7 +1201,7 @@
             const picked = playlist[i];
             if (picked) {
                 add('播放这个视频', 'ri-play-line', function () {
-                    loadOnly(i);
+                    loadOnly(i, true);
                 });
                 add('复制视频名称', 'ri-file-copy-line', function () {
                     copyText(picked.name, '视频名称已复制');
@@ -1579,8 +1579,12 @@
         return e.clientY >= rect.top - 40;
     }
 
-    function loadOnly(i) {
+    /* 载入第 i 部（不自动起播）。autoplay 为 true 时（选集点击、桌面片单 / 观看历史这类
+       「点片即播」入口）挂上地址后在同一轮调用 play() 直接开播：必须在用户手势里同步调用，
+       iOS Safari 才认；被浏览器自动播放策略拦下时退回「只加载 + 中央播放图标」，和普通载入一致。 */
+    function loadOnly(i, autoplay) {
         if (i < 0 || i >= playlist.length) return;
+        const wantPlay = autoplay === true;
         if (currentPlayStarted) recordHistory(true);
         clearTimeout(historySyncTimer);
         historySyncTimer = 0;
@@ -1629,23 +1633,47 @@
         video.src = toPlayableUrl(item.url, Date.now());
         try { video.playbackRate = currentRate; } catch (e) {}
         try { video.load(); } catch (e) {}
-        try { video.pause(); } catch (e) {}
+        if (!wantPlay) { try { video.pause(); } catch (e) {} }
         switching = false;
 
         updatePlayBtn();
 
         const onMeta = function () {
             video.removeEventListener('loadedmetadata', onMeta);
-            if (!video.paused) {
+            if (!wantPlay && !video.paused) {
                 try { video.pause(); } catch (e) {}
             }
             updateProgress();
             updateBuffer();
-            setTimeout(function () {
-                if (active && video.paused) showPauseIcon();
-            }, 60);
+            if (!wantPlay) {
+                setTimeout(function () {
+                    if (active && video.paused) showPauseIcon();
+                }, 60);
+            }
         };
         video.addEventListener('loadedmetadata', onMeta);
+
+        if (wantPlay) {
+            const fallBackToPaused = function () {
+                try { video.pause(); } catch (e) {}
+                updatePlayBtn();
+                setTimeout(function () {
+                    if (active && video.paused) showPauseIcon();
+                }, 60);
+            };
+            try {
+                const p = video.play();
+                if (p && typeof p.then === 'function') {
+                    p.catch(function (err) {
+                        /* 连续点别的片子 / 切走视图导致的 AbortError 不算被拦，保持静默 */
+                        if (err && err.name === 'AbortError') return;
+                        fallBackToPaused();
+                    });
+                }
+            } catch (e) {
+                fallBackToPaused();
+            }
+        }
 
         watchdog = setTimeout(function () {
             if (video.readyState < 1) {
@@ -2305,7 +2333,7 @@
         listEl.addEventListener('click', function (e) {
             const item = e.target.closest('.item');
             if (!item) return;
-            loadOnly(Number(item.dataset.i));
+            loadOnly(Number(item.dataset.i), true);
         });
         listEl.addEventListener('keydown', function (e) {
             if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -2314,7 +2342,7 @@
             /* 吞掉事件：否则空格会继续冒泡到全局快捷键，顺手把播放也切了 */
             e.preventDefault();
             e.stopPropagation();
-            loadOnly(Number(item.dataset.i));
+            loadOnly(Number(item.dataset.i), true);
         });
         $('btnPrev').addEventListener('click', function () {
             if (index > 0) loadOnly(index - 1); else toast('已经是第一个了');
@@ -2610,7 +2638,7 @@
         openList: function () { if (mounted && active) { setPanel(true); revealSide(); } },
         closeList: function () { if (mounted) setPanel(false); },
         togglePlay: function () { if (mounted && active) togglePlay(); },
-        playIndex: function (i) { if (mounted && active) loadOnly(Number(i)); },
+        playIndex: function (i) { if (mounted && active) loadOnly(Number(i), true); },
         next: function () { if (mounted && active && index + 1 < playlist.length) loadOnly(index + 1); },
         prev: function () { if (mounted && active && index > 0) loadOnly(index - 1); },
         reloadCurrent: function () { if (mounted && active && index >= 0) loadOnly(index); },
