@@ -216,5 +216,16 @@ window.ANNIE_MUSIC_TRACKS = [
         src: 'https://1837491863.cdn.123clouddisk.com/1837491863/46339020',
         duration: 118,
         accent: '#a9803f'
+    },
+    {
+        id: 'jump-machine',
+        title: '跳楼机',
+        artist: 'LBI利比',
+        album: '跳楼机',
+        src: 'https://1837491863.cdn.123clouddisk.com/1837491863/52669061',
+        cover: 'images/music_img/IMG_jump-machine.jpg',
+        duration: 201,
+        lyricFile: 'music/lyrics/jump-machine.lrc',
+        accent: '#b45f74'
     }
 ];
