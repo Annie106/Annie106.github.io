@@ -158,7 +158,7 @@ archive/                    留档的旧文件，不进产物（构建白名单�
 | 表单收件 / 删掉反馈与投稿 | `forms/README.md`（key 在哪、怎么换、怎么整块删）；`node forms/find-form-refs.js` 出位置清单 |
 | 文章卡片菜单 | `js/script.js` 的 `articleMenus`（按文章 id） |
 | 音乐 | `music/tracks.js`（加歌、换直链、换封面只改这里；页面是 `?view=music`） |
-| 视频列表 | `movie/player.js` 顶部的 `VIDEO_LIST`（站点里是 `?view=movie`） |
+| 视频列表 | `movie/player.js` 顶部的 `VIDEO_LIST`（站点里是 `?view=movie`）；`cdn.rlax.cn` 链接填原地址即可：模块自动加 `download=1` 走 302 签名直链，过期自动续播 |
 | 样式 | `css/style.css` |
 | 图标 | 直接写 `<i class="ri-xxx"></i>`，字体已在本地 |
 | 分享封面 | 换图后同步 `index.html` 里的三处地址与宽高 |

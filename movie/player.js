@@ -33,20 +33,50 @@
     const VIDEO_LIST = [
         {
             name: '默杀',
-            url: 'https://rlax.cn/s/7693ec9ff7830186f921027f/Silent%20kill%201080P.mp4',
+            url: 'https://cdn.rlax.cn/s/di3.mp4',
             desc: '2024 年上映的悬疑犯罪片，柯汶利执导，王传君、张钧甯、吴镇宇、王圣迪等主演。故事从一所中学里的校园霸凌事件切入，几个家庭在沉默与真相之间被卷进一连串案件。'
         },
         {
             name: '复仇者联盟3',
-            url: 'https://rlax.cn/s/6bd43a5d57cb67b435066593/Avengers%203.mp4',
+            url: 'https://cdn.rlax.cn/s/h8z.mp4',
             desc: '漫威电影宇宙 2018 年的超级英雄大片《复仇者联盟3：无限战争》。复仇者联盟与银河护卫队联手对抗灭霸，试图阻止他集齐无限宝石、抹去宇宙一半生命。'
         },
         {
             name: '视频',
-            url: 'https://rlax.cn/s/9600c932e5d55b2d09249d02/video01.mp4',
+            url: 'https://cdn.rlax.cn/s/m9a.mp4',
             desc: '站点自用的测试短片，用来演示直链视频的加载、进度拖动、倍速与音量调节，以及网页全屏、全屏等播放模式。'
         },
     ];
+
+    /* =========================================================
+       ①.1 片源地址归一化（只对 cdn.rlax.cn 生效）
+       cdn.rlax.cn 现在对 .mp4 直链返回的是 HTML 播放页而不是视频流，
+       <video> 直接挂原地址会报 MEDIA_ERR_SRC_NOT_SUPPORTED (code 4)。
+       加 download=1 让它 302 到支持 Range 的签名直链（约 15 分钟过期）：
+       过期后播放出错时，用新时间戳再走一次 302，并从原进度静默续播。
+       其它域名的地址原样使用，以后换成普通直链不用改这里。
+       ========================================================= */
+    const SIGNED_REDIRECT_HOST = 'cdn.rlax.cn';
+    const SOURCE_REFRESH_LIMIT = 2;     // 同一片源签名过期后最多静默续几次，再失败才弹报错
+    function isSignedRedirectUrl(rawUrl) {
+        try {
+            return new URL(String(rawUrl || ''), window.location.href).hostname === SIGNED_REDIRECT_HOST;
+        } catch (e) {
+            return false;
+        }
+    }
+    function toPlayableUrl(rawUrl, stamp) {
+        const raw = String(rawUrl || '');
+        if (!isSignedRedirectUrl(raw)) return raw;
+        try {
+            const u = new URL(raw, window.location.href);
+            if (!u.searchParams.has('download')) u.searchParams.set('download', '1');
+            if (stamp) u.searchParams.set('_r', String(stamp));
+            return u.href;
+        } catch (e) {
+            return raw;
+        }
+    }
 
     const SUBMIT_PAGE = 'project_subpage/blog/submission.html';
     const CONTACT_PAGE = 'project_subpage/blog/contact.html';
@@ -502,6 +532,13 @@
     let historySyncTimer = 0;
     let currentPlayStarted = false;
     let historyLoaded = false;
+    /* 签名直链续期用：本轮 src 有没有拿到过元数据 / 已续过几次 / 正在续 / 续播要用的进度与播放意图 */
+    let sourceReady = false;
+    let sourceRefreshCount = 0;
+    let refreshingSource = false;
+    let pendingRefreshMeta = null;
+    let lastKnownTime = 0;
+    let lastWasPlaying = false;
 
     let playlist = VIDEO_LIST.map(function (item) {
         return { name: item.name || item.url, url: item.url, desc: item.desc || '' };
@@ -753,6 +790,86 @@
                 }
             }] : [])
         });
+    }
+
+    /* 签名直链过期（约 15 分钟）后，后续 Range 请求会被拒，<video> 触发 error。
+       这里静默重新取一次 302 签名、跳回原进度并保持播放 / 暂停状态；
+       连续失败超过 SOURCE_REFRESH_LIMIT 次才回到普通报错浮窗。
+       首次加载就失败（sourceReady 还是 false）不做续期，直接报错。 */
+    function tryRefreshPlaybackSource() {
+        if (index < 0 || !(video.currentSrc || video.src)) return false;
+        const item = playlist[index];
+        if (!item || !isSignedRedirectUrl(item.url)) return false;
+        if (!sourceReady || sourceRefreshCount >= SOURCE_REFRESH_LIMIT) return false;
+
+        if (pendingRefreshMeta) {
+            video.removeEventListener('loadedmetadata', pendingRefreshMeta);
+            pendingRefreshMeta = null;
+        }
+
+        const resumeTime = (video.currentTime > 0.5 ? video.currentTime : lastKnownTime) || 0;
+        const shouldResume = lastWasPlaying && !video.ended;
+        let settled = false;
+
+        sourceRefreshCount++;
+        refreshingSource = true;
+        clearTimeout(watchdog);
+        clearTimeout(noPictureTimer);
+        noPictureTimer = 0;
+        unsupportedNotified = false;
+        timedOut = false;
+
+        switching = true;
+        try { video.pause(); } catch (e) {}
+        video.src = toPlayableUrl(item.url, Date.now());
+        try { video.playbackRate = currentRate; } catch (e) {}
+        try { video.load(); } catch (e) {}
+        switching = false;
+
+        showLoading();
+
+        const onMeta = function () {
+            video.removeEventListener('loadedmetadata', onMeta);
+            if (pendingRefreshMeta === onMeta) pendingRefreshMeta = null;
+            settled = true;
+            sourceRefreshCount = 0;
+            clearTimeout(watchdog);
+            clearTimeout(noPictureTimer);
+            noPictureTimer = 0;
+            if (resumeTime > 0.2) {
+                const dur = video.duration;
+                try {
+                    video.currentTime = (isFinite(dur) && dur > 1)
+                        ? Math.min(resumeTime, Math.max(0, dur - 0.5))
+                        : resumeTime;
+                } catch (e) {}
+            }
+            refreshingSource = false;
+            if (shouldResume) {
+                const p = video.play();
+                if (p && p.catch) p.catch(function () {});
+            } else {
+                try { video.pause(); } catch (e) {}
+                setTimeout(function () {
+                    if (active && video.paused) showPauseIcon();
+                }, 60);
+            }
+            updateProgress();
+            updateBuffer();
+            updateNowPlaying();
+            queueMovieState();
+        };
+        pendingRefreshMeta = onMeta;
+        video.addEventListener('loadedmetadata', onMeta);
+
+        watchdog = setTimeout(function () {
+            if (!settled && video.readyState < 1) {
+                refreshingSource = false;
+                timedOut = true;
+                showPlaybackError();
+            }
+        }, WATCHDOG_TIMEOUT);
+        return true;
     }
 
     function resetPictureWatch() {
@@ -1471,6 +1588,16 @@
         index = i;
         const item = playlist[i];
 
+        sourceReady = false;
+        sourceRefreshCount = 0;
+        refreshingSource = false;
+        if (pendingRefreshMeta) {
+            video.removeEventListener('loadedmetadata', pendingRefreshMeta);
+            pendingRefreshMeta = null;
+        }
+        lastKnownTime = 0;
+        lastWasPlaying = false;
+
         resumePromptShown = false;
         resumePromptDismissed = false;
         resumeCandidate = findResumeCandidate(item.name);
@@ -1499,7 +1626,7 @@
         timeCurrent.textContent = '00:00';
         timeTotal.textContent = '00:00';
 
-        video.src = item.url;
+        video.src = toPlayableUrl(item.url, Date.now());
         try { video.playbackRate = currentRate; } catch (e) {}
         try { video.load(); } catch (e) {}
         try { video.pause(); } catch (e) {}
@@ -1566,6 +1693,15 @@
         clearTimeout(historySyncTimer);
         historySyncTimer = 0;
         currentPlayStarted = false;
+        sourceReady = false;
+        sourceRefreshCount = 0;
+        refreshingSource = false;
+        if (pendingRefreshMeta) {
+            video.removeEventListener('loadedmetadata', pendingRefreshMeta);
+            pendingRefreshMeta = null;
+        }
+        lastKnownTime = 0;
+        lastWasPlaying = false;
         resetPictureWatch();
 
         timedOut = false;
@@ -1650,6 +1786,15 @@
         stateEmitTimer = 0;
         historySyncTimer = 0;
         currentPlayStarted = false;
+        sourceReady = false;
+        sourceRefreshCount = 0;
+        refreshingSource = false;
+        if (pendingRefreshMeta) {
+            video.removeEventListener('loadedmetadata', pendingRefreshMeta);
+            pendingRefreshMeta = null;
+        }
+        lastKnownTime = 0;
+        lastWasPlaying = false;
         resumeCandidate = null;
         resumePromptShown = false;
         resumePromptDismissed = false;
@@ -1949,17 +2094,22 @@
         video.addEventListener('play', pauseBackgroundMusic, true);
         video.addEventListener('timeupdate', function () {
             updateProgress();
+            if (!refreshingSource) {
+                lastKnownTime = video.currentTime;
+                lastWasPlaying = !video.paused && !video.ended;
+            }
             checkPictureSupport();
             queueMovieState();
             recordHistory(false);
         });
         video.addEventListener('progress', updateBuffer);
-        video.addEventListener('loadedmetadata', function () { updateProgress(); updateBuffer(); });
+        video.addEventListener('loadedmetadata', function () { sourceReady = true; updateProgress(); updateBuffer(); });
         video.addEventListener('durationchange', function () { updateProgress(); updateBuffer(); });
         video.addEventListener('seeked', updateProgress);
 
         video.addEventListener('volumechange', paintVolume);
         video.addEventListener('play', function () {
+            lastWasPlaying = true;
             clearTimeout(pauseIconTimer);
             updatePlayBtn();
             hidePlayIcon();
@@ -1978,6 +2128,7 @@
             hideLoading();
             updateNowPlaying();
             if (switching) return;
+            lastWasPlaying = false;
             if (currentPlayStarted) recordHistory(true);
             clearTimeout(pauseIconTimer);
             pauseIconTimer = setTimeout(function () {
@@ -1985,6 +2136,7 @@
             }, 180);
         });
         video.addEventListener('ended', function () {
+            lastWasPlaying = false;
             updatePlayBtn();
             hideLoading();
             updateNowPlaying();
@@ -2023,6 +2175,15 @@
             clearTimeout(watchdog);
             hidePlayIcon();
             if (!(video.currentSrc || video.src)) return;
+            /* 续期中的一次重试又失败了：清掉挂起回调，交给 tryRefreshPlaybackSource 决定再续还是报错 */
+            if (refreshingSource || pendingRefreshMeta) {
+                if (pendingRefreshMeta) {
+                    video.removeEventListener('loadedmetadata', pendingRefreshMeta);
+                    pendingRefreshMeta = null;
+                }
+                refreshingSource = false;
+            }
+            if (tryRefreshPlaybackSource()) return;
             if (video.error && video.error.code === 3) {
                 showUnsupportedFormatError('视频解码失败（MEDIA_ERR_DECODE）：浏览器不支持该视频编码或格式');
                 return;
