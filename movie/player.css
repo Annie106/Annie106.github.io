@@ -10,8 +10,8 @@
            「影片信息 + 选集」栏（桌面并排、≤860px 上下叠放，参考视频站版式）。
            压在黑色画面上的标题条 / 控件保持白字深色浮层；右侧信息栏、
            失败弹窗这些「博客界面」一律用全站变量，深浅色跟着 html[data-theme] 走。 */
-        #view-movie {
-            padding-bottom: 8px;
+        #view-movie,
+        html.movie-view-open {
             /* 功能栏悬浮层：纯半透明深底 + 浅虚化（白字压在黑画面上，不跟随博客主题）。
                只做一层半透明底色 + 很轻的 backdrop-filter 柔化，不写死彩色、
                不加噪点 / 高光 / 描边。 */
@@ -19,6 +19,41 @@
             --mv-translucent-chip: rgba(255, 255, 255, .12);
             --mv-translucent-blur: blur(6px);
             --mv-translucent-chip-blur: blur(4px);
+        }
+        #view-movie {
+            padding-bottom: 8px;
+        }
+
+        /* 电影视图里的右键菜单：沿用播放器倍速 / 音量弹层的同一套材质
+           （半透明深底 + 浅虚化 + 柔和投影 + 白字浅图标）。
+           菜单挂在 body 上，不在 #view-movie 里，靠 show()/hide() 给 html
+           挂的 movie-view-open 命中；离开电影视图自动恢复全站菜单样式。 */
+        html.movie-view-open .ctx-menu {
+            padding: 6px;
+            border: 0;
+            background-color: var(--mv-translucent-panel);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, .32);
+            -webkit-backdrop-filter: var(--mv-translucent-blur);
+            backdrop-filter: var(--mv-translucent-blur);
+        }
+        html.movie-view-open .ctx-menu .post-menu-item {
+            color: #d2d2da;
+        }
+        html.movie-view-open .ctx-menu .post-menu-item i {
+            color: rgba(255, 255, 255, .62);
+        }
+        html:not(.is-touch-input).movie-view-open .ctx-menu .post-menu-item:hover,
+        html.movie-view-open .ctx-menu .post-menu-item:focus-visible {
+            color: #fff;
+            background: rgba(255, 255, 255, .10);
+            outline: none;
+        }
+        html:not(.is-touch-input).movie-view-open .ctx-menu .post-menu-item:hover i,
+        html.movie-view-open .ctx-menu .post-menu-item:focus-visible i {
+            color: #fff;
+        }
+        html.movie-view-open .ctx-menu .post-menu-item:active {
+            background: rgba(255, 255, 255, .16);
         }
         /* 入场只淡入、不改 transform：#view-movie 不能成为 fixed 的包含块，
            否则网页全屏时 fixed 的播放器只会在正文容器里“全屏”而不是铺满视口 */
@@ -233,14 +268,24 @@
             object-fit: cover;
         }
 
-        /* 左上角水印 */
+        /* 左上角水印：只贴在视频实际画面（扣除 contain 黑边后的可见画面）的左上角，
+           位置 / 缩放由 player.js 的 layoutWatermark() 按画面矩形写入；没有画面时隐藏。 */
         #view-movie #watermark {
-            position: absolute; top: 20px; left: 30px; z-index: 12;
+            position: absolute; top: var(--wm-top, 20px); left: var(--wm-left, 30px); z-index: 12;
             pointer-events: none; user-select: none;
-            font-size: 18px; font-weight: 900; letter-spacing: 2.4px;
+            font-size: 25.92px; font-weight: 900; letter-spacing: 3.456px; /* 32.4px × 0.8（再缩小 0.2 倍） */
             color: rgba(255, 255, 255, .30);
-            text-shadow: 0 1px 8px rgba(0, 0, 0, .55);
-            filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .5));
+            transform-origin: 0 0;
+            transform: scale(var(--wm-scale, 1));
+            opacity: 0; visibility: hidden;
+        }
+        #view-movie #watermark.is-visible {
+            opacity: 1; visibility: visible;
+            animation: mvWatermarkIn .24s ease both;
+        }
+        @keyframes mvWatermarkIn { from { opacity: 0; } to { opacity: 1; } }
+        @media (prefers-reduced-motion: reduce) {
+            #view-movie #watermark.is-visible { animation: none; }
         }
 
         /* 中央加载动画 */
@@ -674,11 +719,77 @@
             font-weight: 600;
         }
         #view-movie .movie-chip--state[data-state="playing"]::before { opacity: 1; }
+        /* 简介：默认按 --mv-desc-lines 行折叠（超长片单不会把选集顶到很下面），
+           有溢出时 JS 才露出下方「展开简介」按钮；展开后完整显示 */
+        #view-movie .movie-info-desc-wrap {
+            --mv-desc-lines: 4;
+            margin-top: 10px;
+        }
         #view-movie .movie-info-desc {
-            margin: 10px 0 0;
+            margin: 0;
             color: var(--color-text-secondary);
             font-size: .8rem;
             line-height: 1.68;
+            overflow-wrap: anywhere;
+            /* 保留 desc 里的换行与空行：单换行折行、空行分段 */
+            white-space: pre-line;
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: var(--mv-desc-lines);
+            line-clamp: var(--mv-desc-lines);
+            overflow: hidden;
+        }
+        #view-movie .movie-info-desc.is-expanded {
+            display: block;
+            -webkit-line-clamp: unset;
+            line-clamp: unset;
+            overflow: visible;
+        }
+        #view-movie .movie-info-desc-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            margin: 6px 0 0;
+            padding: 0;
+            border: 0;
+            border-radius: 0;
+            background: transparent;
+            box-shadow: none;
+            color: var(--color-text-secondary);
+            font: inherit;
+            font-size: .76rem;
+            font-weight: 600;
+            line-height: 1.4;
+            letter-spacing: .01em;
+            transition: color .18s ease;
+        }
+        /* 作者样式的 display 会盖过 UA 的 [hidden]，这里显式收掉 */
+        #view-movie .movie-info-desc-toggle[hidden] { display: none; }
+        #view-movie .movie-info-desc-toggle::after {
+            content: "";
+            width: 5px;
+            height: 5px;
+            border-right: 1.5px solid currentColor;
+            border-bottom: 1.5px solid currentColor;
+            transform: translateY(-2px) rotate(45deg);
+            transition: transform .18s ease;
+        }
+        #view-movie .movie-info-desc-toggle[aria-expanded="true"]::after {
+            transform: translateY(1px) rotate(-135deg);
+        }
+        html:not(.is-touch-input) #view-movie .movie-info-desc-toggle:hover {
+            color: var(--color-text-primary);
+            transform: none;
+        }
+        #view-movie .movie-info-desc-toggle:active { transform: none; }
+        #view-movie .movie-info-desc-toggle:focus-visible {
+            outline: 2px solid var(--color-accent);
+            outline-offset: 2px;
+            border-radius: 4px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #view-movie .movie-info-desc-toggle,
+            #view-movie .movie-info-desc-toggle::after { transition: none; }
         }
         #view-movie .movie-info-actions {
             display: flex;
@@ -765,7 +876,8 @@
         #view-movie .movie-foot-btn:active { transform: scale(.98); }
         #view-movie .movie-foot-btn--submit.is-paused:active { transform: none; }
         #view-movie .movie-foot-btn:focus-visible,
-        #view-movie #list .item:focus-visible {
+        #view-movie #list .item-main:focus-visible,
+        #view-movie #list .item-share:focus-visible {
             outline: 2px solid var(--color-accent);
             outline-offset: 2px;
         }
@@ -809,12 +921,55 @@
         #view-movie .item {
             display: flex;
             align-items: center;
-            gap: 11px;
+            gap: 6px;
             padding: 7px 8px;
             border: 1px solid transparent;
             border-radius: 10px;
+            color: inherit;
+            text-decoration: none;
             cursor: pointer;
             transition: background-color .16s ease, border-color .16s ease;
+        }
+        /* 链接只包「封面 + 片名」，右侧空间留给独立的分享按钮 */
+        #view-movie .item-main {
+            flex: 1 1 auto;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            color: inherit;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        #view-movie .item-share {
+            flex: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 28px;
+            height: 28px;
+            margin: 0;
+            padding: 0;
+            border: 0;
+            border-radius: 8px;
+            background: transparent;
+            color: var(--color-text-secondary);
+            cursor: pointer;
+            transition: background-color .16s ease, color .16s ease;
+        }
+        #view-movie .item-share svg {
+            display: block;
+            width: 16px;
+            height: 16px;
+            pointer-events: none;
+        }
+        html:not(.is-touch-input) #view-movie .item-share:is(:hover, .is-ctx-target) {
+            background: var(--card-control-bg-hover);
+            color: var(--color-text-primary);
+        }
+        #view-movie .item-share:active {
+            background: var(--card-control-bg-active);
+            color: var(--color-text-primary);
         }
         html:not(.is-touch-input) #view-movie .item:is(:hover, .is-ctx-target) {
             background: var(--color-surface);
@@ -1289,6 +1444,7 @@
             #view-movie .movie-side { position: static; }
             #view-movie .movie-side-scroll { overflow: visible; }
             #view-movie .movie-info { padding: 16px 16px 14px; }
+            #view-movie .movie-info-desc-wrap { --mv-desc-lines: 3; }
             #view-movie .movie-picks { padding: 14px 10px 12px; }
         }
         @media (max-width: 330px) {
@@ -1700,6 +1856,7 @@
                overflow-x 显式收成 hidden，免得多出 1px 宽度冒横向滚动条 */
             overflow-x: hidden;
             overflow-y: auto;
+            overscroll-behavior: contain;
         }
 
         .movie-contact-frame {

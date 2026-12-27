@@ -3,8 +3,9 @@
  * 原来是独立页面 movie.html（首页电影视图用 <iframe> 套进来）；
  * 现在整个模块搬进博客，成为站内视图 ?view=movie 的一部分：
  *
- *   movie/loader.js   ← 启动器（index.html 只引这一行；首次进入 ?view=movie 才加载下面两个）
+ *   movie/loader.js   ← 启动器（index.html 只引这一行；首次进入 ?view=movie 才加载下面三个）
  *   movie/player.css  ← 样式（用全站变量，深浅色自动跟 html[data-theme]）
+ *   movie/videos.js   ← 片单数据（name / url / desc，挂 window.ANNIE_MOVIE_VIDEOS）
  *   movie/player.js   ← 本文件：视图标记注入 + 播放器 / 片单 / 投稿面板逻辑
  *
  * 主干里只有一个空的 #view-movie；视图标记由本文件 mount 时注入（.tweaks-hero
@@ -18,7 +19,8 @@
  *   hide()          离开电影视图（暂停、退全屏、收投稿面板）
  * options: { siteBaseUrl }
  *
- * 加视频只改下面 ① 的 VIDEO_LIST。播放失败不再做任何原因判断：
+ * 加片 / 改简介只改 movie/videos.js 的片单（本文件由 loader.js 在它之后加载）。
+ * 播放失败不再做任何原因判断：
  * 只提示「播放失败」，把控制台里的报错信息列出来（不含原始链接），
  * 并提示「播放失败，请联系管理员」。
  * ======================================================== */
@@ -29,24 +31,10 @@
 
     /* =========================================================
        ① 视频直链列表
+       数据定义在 movie/videos.js（loader.js 保证先于本文件加载）；
+       这里只做一层兜底，数据文件缺失时按空片单处理，不让整个播放器崩掉。
        ========================================================= */
-    const VIDEO_LIST = [
-        {
-            name: '默杀',
-            url: 'https://cdn.rlax.cn/s/di3.mp4',
-            desc: '2024 年上映的悬疑犯罪片，柯汶利执导，王传君、张钧甯、吴镇宇、王圣迪等主演。故事从一所中学里的校园霸凌事件切入，几个家庭在沉默与真相之间被卷进一连串案件。'
-        },
-        {
-            name: '复仇者联盟3',
-            url: 'https://cdn.rlax.cn/s/h8z.mp4',
-            desc: '漫威电影宇宙 2018 年的超级英雄大片《复仇者联盟3：无限战争》。复仇者联盟与银河护卫队联手对抗灭霸，试图阻止他集齐无限宝石、抹去宇宙一半生命。'
-        },
-        {
-            name: '视频',
-            url: 'https://cdn.rlax.cn/s/m9a.mp4',
-            desc: '站点自用的测试短片，用来演示直链视频的加载、进度拖动、倍速与音量调节，以及网页全屏、全屏等播放模式。'
-        },
-    ];
+    const VIDEO_LIST = Array.isArray(window.ANNIE_MOVIE_VIDEOS) ? window.ANNIE_MOVIE_VIDEOS : [];
 
     /* =========================================================
        ①.1 片源地址归一化（只对 cdn.rlax.cn 生效）
@@ -97,6 +85,7 @@
     const LOADING_SHOW_DELAY = 180;     // 加载动画延迟露出：秒开 / 快速 seek 时闪一下的根源
     const RESUME_MIN_TIME = 5;          // 历史进度至少 5 秒才提示「回到上次观看」
     const RESUME_END_GAP = 3;           // 距结尾 3 秒内视为已看完，不再提示
+    const RESUME_PROMPT_AUTO_HIDE = 7000; // 续播提示弹出后 7 秒自动收起
     const NO_PICTURE_DELAY = 1200;      // 已开始播放但 1.2 秒后仍没有画面（videoWidth = 0）就报格式不支持
     const HISTORY_KEY = 'annie-movie-history-v1';
     const HISTORY_LIMIT = 8;            // 本地最多留 8 条；桌面「观看历史」卡展示前几条
@@ -113,6 +102,17 @@
     };
     const REFRESH_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M11.534 7h3.932a.25.25 0 0 1 .192.41l-1.966 2.36a.25.25 0 0 1-.384 0l-1.966-2.36a.25.25 0 0 1 .192-.41zm-11 2h3.932a.25.25 0 0 0 .192-.41L2.692 6.23a.25.25 0 0 0-.384 0L.342 8.59A.25.25 0 0 0 .534 9z"></path><path fill-rule="evenodd" d="M8 3c-1.552 0-2.94.707-3.857 1.818a.5.5 0 1 1-.771-.636A6.002 6.002 0 0 1 13.917 7H12.9A5.002 5.002 0 0 0 8 3zM3.1 9a5.002 5.002 0 0 0 8.757 2.182.5.5 0 1 1 .771.636A6.002 6.002 0 0 1 2.083 9H3.1z"></path></svg>';
     const LIST_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M2.5 12a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5zm0-4a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5zm0-4a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5z"/></svg>';
+    const CLOSE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708z"/></svg>';
+    const COPY_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M4 1.5H3a2 2 0 0 0-2 2V14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V3.5a2 2 0 0 0-2-2h-1v1h1a1 1 0 0 1 1 1V14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1h1v-1z"/><path d="M9.5 1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-3a.5.5 0 0 1-.5-.5v-1a.5.5 0 0 1 .5-.5h3zm-3-1A1.5 1.5 0 0 0 5 1.5v1A1.5 1.5 0 0 0 6.5 4h3A1.5 1.5 0 0 0 11 2.5v-1A1.5 1.5 0 0 0 9.5 0h-3z"/></svg>';
+    const DOWNLOAD_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/><path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z"/></svg>';
+    const OVERLAY_ICONS = {
+        refresh: REFRESH_SVG,
+        list: LIST_SVG,
+        close: CLOSE_SVG,
+        copy: COPY_SVG,
+        download: DOWNLOAD_SVG
+    };
+    const CHROME_DOWNLOAD_URL = 'https://www.liniyun.com/d/d8ed644a18/ChromeSetup.exe';
     /* 侧栏简介默认文案（还没选片时）；每部视频的专属简介写在 VIDEO_LIST 条目的 desc 里 */
     const DEFAULT_DESC = '从「选集」里选一部影片开始播放，这里会显示对应影片的简介。';
 
@@ -268,7 +268,11 @@
                         <span class="movie-chip" id="movieSideIndex">共 0 部</span>
                         <span class="movie-chip movie-chip--state" id="movieSideState" data-state="idle">未播放</span>
                     </div>
-                    <p class="movie-info-desc" id="movieSideDesc">正在准备片单…</p>
+                    <div class="movie-info-desc-wrap">
+                        <p class="movie-info-desc" id="movieSideDesc">正在准备片单…</p>
+                        <button class="movie-info-desc-toggle" id="movieSideDescToggle" type="button"
+                                aria-expanded="false" aria-controls="movieSideDesc" hidden>展开简介</button>
+                    </div>
                     <div class="movie-info-actions">
                         <button class="movie-foot-btn movie-foot-btn--contact" id="btnContact" type="button">
                             <span class="movie-foot-ico" aria-hidden="true">
@@ -437,6 +441,7 @@
     let baseUrl = '';
     let container = null;
     let stage = null;
+    let watermark = null;
     let mainEl = null;
     let video = null;
     let bar = null;
@@ -446,6 +451,10 @@
     let sideIndex = null;
     let sideState = null;
     let sideDesc = null;
+    let sideDescToggle = null;
+    let descExpanded = false;
+    let descOverflows = false;
+    let descText = null;
     let listCount = null;
     let listEl = null;
     let resumePrompt = null;
@@ -453,6 +462,7 @@
     let resumeClose = null;
     let resumeTimeEl = null;
     let resumeHideTimer = 0;
+    let resumeAutoTimer = 0;
     let resumeCandidate = null;
     let resumePromptShown = false;
     let resumePromptDismissed = false;
@@ -494,6 +504,7 @@
     let active = false;
     let isMobile = false;
     let webFullscreen = false;
+    let pictureReady = false;       // 已拿到当前片源的首帧画面，水印才显示
 
     let barTimer = 0;
     let dragging = false;
@@ -541,7 +552,7 @@
     let lastWasPlaying = false;
 
     let playlist = VIDEO_LIST.map(function (item) {
-        return { name: item.name || item.url, url: item.url, desc: item.desc || '' };
+        return { name: item.name || item.url, url: item.url, desc: item.desc || '', crop: item.crop || null };
     });
 
     /* =========================================================
@@ -558,7 +569,7 @@
     function mkOverlayBtn(btn) {
         const b = el('button', 'ov-btn' + (btn.ghost ? ' ov-btn--ghost' : ' ov-btn--primary'));
         b.type = 'button';
-        const iconSvg = btn.icon === 'refresh' ? REFRESH_SVG : (btn.icon === 'list' ? LIST_SVG : '');
+        const iconSvg = btn.icon ? OVERLAY_ICONS[btn.icon] : '';
         if (iconSvg) {
             const ico = el('span', 'ov-btn-ico');
             ico.setAttribute('aria-hidden', 'true');
@@ -685,6 +696,58 @@
         }
     }
 
+    /* 复制当前报错全文（标题 + 详细报错）：
+       复制成功把按钮文字临时改成「已复制」再恢复 —— 全站复制轻提示 z-index 1100
+       低于报错浮窗 1700，会被遮住，所以反馈直接做在按钮上。 */
+    function copyErrorInfo(btn) {
+        const parts = [];
+        if (ovTitle && ovTitle.textContent.trim()) parts.push(ovTitle.textContent.trim());
+        if (ovDetail && !ovDetail.hidden && ovDetail.textContent.trim()) parts.push(ovDetail.textContent.trim());
+        const text = parts.join('\n');
+        const label = btn ? btn.querySelector('.ov-btn-label') : null;
+        const finish = function (ok) {
+            if (!label) return;
+            clearTimeout(btn._copyResetTimer);
+            if (!btn._copyLabel) btn._copyLabel = label.textContent;
+            label.textContent = ok ? '已复制' : '复制失败';
+            btn._copyResetTimer = window.setTimeout(function () {
+                if (label.isConnected) label.textContent = btn._copyLabel || '复制报错信息';
+            }, 1500);
+        };
+        const fallback = function () {
+            let ok = false;
+            try {
+                const area = document.createElement('textarea');
+                area.value = text;
+                area.setAttribute('readonly', '');
+                area.style.position = 'fixed';
+                area.style.opacity = '0';
+                document.body.appendChild(area);
+                area.select();
+                ok = document.execCommand('copy') !== false;
+                document.body.removeChild(area);
+            } catch (e) { ok = false; }
+            if (btn) { try { btn.focus({ preventScroll: true }); } catch (e) {} }
+            return ok;
+        };
+        if (!text) { finish(false); return; }
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(function () { finish(true); }, function () { finish(fallback()); });
+        } else {
+            finish(fallback());
+        }
+    }
+
+    /* 仅 Windows 端提供 Chrome 安装包下载（直链是 Windows 的 ChromeSetup.exe）；
+       macOS / Linux / 手机等其它端不显示下载按钮，只保留「关闭」。 */
+    function isWindowsClient() {
+        const uaData = navigator.userAgentData;
+        if (uaData && uaData.platform) return /^Windows$/i.test(uaData.platform);
+        const platform = navigator.platform || '';
+        if (platform) return /^Win/i.test(platform);
+        return /Windows NT|Win64|Win32|WOW64/i.test(navigator.userAgent || '');
+    }
+
     function openOverlay(opts) {
         ovIcon.textContent = opts.icon || '⚠️';
         ovTitle.textContent = opts.title || '播放失败';
@@ -721,17 +784,16 @@
             contact: true,
             buttons: [
                 {
-                    label: '重新加载', icon: 'refresh', onClick: function () {
-                        if (index >= 0) loadOnly(index);
+                    label: '复制报错信息', icon: 'copy', onClick: function () {
+                        copyErrorInfo(this);
+                    }
+                },
+                {
+                    label: '关闭', icon: 'close', ghost: true, onClick: function () {
+                        closeErrorOverlay();
                     }
                 }
-            ].concat(playlist.length > 1 ? [{
-                label: '换一个视频', icon: 'list', ghost: true, onClick: function () {
-                    hideOverlay();
-                    setPanel(true);
-                    revealSide();
-                }
-            }] : [])
+            ]
         });
     }
 
@@ -776,19 +838,16 @@
             title: '此浏览器不支持该视频格式',
             detail: detail,
             contact: true,
-            buttons: [
-                {
-                    label: '重新加载', icon: 'refresh', onClick: function () {
-                        if (index >= 0) loadOnly(index);
-                    }
+            buttons: (isWindowsClient() ? [{
+                label: '下载Chrome浏览器', icon: 'download', onClick: function () {
+                    /* 不跳新标签：直接把当前页导向安装包直链，由浏览器按响应下载 */
+                    window.location.href = CHROME_DOWNLOAD_URL;
                 }
-            ].concat(playlist.length > 1 ? [{
-                label: '换一个视频', icon: 'list', ghost: true, onClick: function () {
-                    hideOverlay();
-                    setPanel(true);
-                    revealSide();
+            }] : []).concat([{
+                label: '关闭', icon: 'close', ghost: true, onClick: function () {
+                    closeErrorOverlay();
                 }
-            }] : [])
+            }])
         });
     }
 
@@ -935,6 +994,57 @@
         }, 450);
     }
 
+    /* ---------- 侧栏简介：默认按 CSS 行数折叠，超出才出现「展开简介」 ----------
+       desc 允许换行：单个换行 = 折行，空行 = 分段（最多保留一个空行）。
+       这里逐行压掉多余空格与缩进（模板字符串的缩进不会带进正文），保留换行符，
+       由 CSS 的 white-space: pre-line 渲染成真实折行。
+       具体展示几行由 player.css 的 -webkit-line-clamp 决定，JS 只比较
+       scrollHeight / clientHeight 判断要不要露出按钮，改行数不用动这里。 */
+    function normalizeDesc(raw) {
+        return String(raw == null ? '' : raw)
+            .replace(/\r\n?/g, '\n')
+            .split('\n')
+            .map(function (line) { return line.replace(/[^\S\n]+/g, ' ').trim(); })
+            .join('\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+    }
+
+    function measureDescOverflow() {
+        if (!sideDesc || !sideDescToggle || descExpanded) return;
+        /* 视图还是 display:none 时量不到高度，等 show() / resize 再量 */
+        if (!sideDesc.clientHeight) return;
+        descOverflows = sideDesc.scrollHeight - sideDesc.clientHeight > 2;
+        sideDescToggle.hidden = !descOverflows;
+    }
+
+    function setDescExpanded(expand) {
+        if (!sideDesc || !sideDescToggle || !descOverflows) return;
+        descExpanded = !!expand;
+        sideDesc.classList.toggle('is-expanded', descExpanded);
+        sideDescToggle.setAttribute('aria-expanded', descExpanded ? 'true' : 'false');
+        sideDescToggle.textContent = descExpanded ? '收起简介' : '展开简介';
+        if (!descExpanded) measureDescOverflow();
+    }
+
+    function updateSideDesc(item) {
+        if (!sideDesc) return;
+        const text = normalizeDesc(item && item.desc) || DEFAULT_DESC;
+        /* 同一部片反复刷新（播放 / 暂停 / 切换状态）时保留用户的展开状态 */
+        if (text === descText) return;
+        descText = text;
+        descExpanded = false;
+        descOverflows = false;
+        sideDesc.textContent = text;
+        sideDesc.classList.remove('is-expanded');
+        if (sideDescToggle) {
+            sideDescToggle.hidden = true;
+            sideDescToggle.setAttribute('aria-expanded', 'false');
+            sideDescToggle.textContent = '展开简介';
+        }
+        measureDescOverflow();
+    }
+
     function updateNowPlaying() {
         const item = currentItem();
         const heroTitle = item ? item.name : '未选择视频';
@@ -959,7 +1069,7 @@
                 ? '第 ' + (index + 1) + ' / ' + playlist.length + ' 部'
                 : '共 ' + playlist.length + ' 部';
         }
-        if (sideDesc) sideDesc.textContent = (item && item.desc) ? item.desc : DEFAULT_DESC;
+        updateSideDesc(item);
         const activeSub = listEl ? listEl.querySelector('.item.active .sub') : null;
         if (activeSub) activeSub.textContent = stateText;
         emitMovieState();
@@ -976,6 +1086,37 @@
             return;
         }
         toast(okText);
+    }
+
+    /* 分享第 i 部影片：链接就是它的独立页面（/movie/01/ 这种） */
+    function shareVideoAt(i) {
+        const item = playlist[i];
+        if (!item) return;
+        const url = movieUrlForIndex(i);
+        const title = item.name + ' · ' + siteDisplayTitle();
+        /* 微信内置浏览器：和文章分享同一条通道——复制链接 + 弹出「点右上角 ···」引导浮层 */
+        if (typeof window.AnnieShareInWeChat === 'function' && window.AnnieShareInWeChat(url)) return;
+        /* 其它浏览器优先唤起系统分享面板；不可用或被拒绝时退回复制链接
+           （用户主动取消 AbortError 则不处理） */
+        if (typeof navigator.share === 'function') {
+            let settled = false;
+            try {
+                const result = navigator.share({ title: title, url: url });
+                if (result && typeof result.then === 'function') {
+                    result.then(function () { settled = true; }, function (error) {
+                        settled = true;
+                        if (error && error.name === 'AbortError') return;
+                        copyText(url, '视频链接已复制');
+                    });
+                    return;
+                }
+                settled = true;
+            } catch (e) {
+                settled = true;
+            }
+            if (settled) return;
+        }
+        copyText(url, '视频链接已复制');
     }
 
     /* ---------- 观看历史（本地 localStorage，桌面左侧「观看历史」卡读它） ----------
@@ -1111,6 +1252,8 @@
     function hideResumePrompt() {
         if (!resumePrompt) return;
         clearTimeout(resumeHideTimer);
+        clearTimeout(resumeAutoTimer);
+        resumeAutoTimer = 0;
         resumePrompt.classList.remove('show');
         if (!resumePrompt.hidden) {
             resumeHideTimer = window.setTimeout(function () {
@@ -1136,6 +1279,11 @@
         resumePrompt.hidden = false;
         void resumePrompt.offsetWidth;
         resumePrompt.classList.add('show');
+        clearTimeout(resumeAutoTimer);
+        resumeAutoTimer = window.setTimeout(function () {
+            resumeAutoTimer = 0;
+            if (active) hideResumePrompt();
+        }, RESUME_PROMPT_AUTO_HIDE);
     }
 
     function resumeFromHistory() {
@@ -1206,6 +1354,9 @@
                 add('复制视频名称', 'ri-file-copy-line', function () {
                     copyText(picked.name, '视频名称已复制');
                 });
+                add('复制视频链接', 'ri-link', function () {
+                    copyText(movieUrlForIndex(i), '视频链接已复制');
+                });
             }
             return entries;
         }
@@ -1238,6 +1389,9 @@
         if (item) {
             add('复制视频名称', 'ri-file-copy-line', function () {
                 copyText(item.name, '视频名称已复制');
+            });
+            add('复制视频链接', 'ri-link', function () {
+                copyText(movieUrlForIndex(index), '视频链接已复制');
             });
         }
         add('联系我们', 'ri-chat-3-line', function () {
@@ -1320,6 +1474,7 @@
         document.documentElement.classList.toggle('movie-web-fullscreen-open', on);
         document.body.classList.toggle('movie-web-fullscreen-open', on);
         if (!on && layoutEl) layoutEl.style.removeProperty('--movie-wfs-h');
+        scheduleWatermarkLayout();
     }
 
     function setWebFullscreen(on, opts) {
@@ -1495,6 +1650,49 @@
     /* =========================================================
        ⑪ 列表 / 抽屉 / 加载视频
        ========================================================= */
+    /* 每条影片的独立地址：/movie/01/、/movie/02/……（序号从 1 开始、两位补零，
+       和 tools/build-posts.js 生成的静态页目录一一对应）。 */
+    function movieSlugForIndex(i) {
+        return String(i + 1).padStart(2, '0');
+    }
+    function movieUrlForIndex(i) {
+        try {
+            return new URL('movie/' + movieSlugForIndex(i) + '/', baseUrl || new URL('./', window.location.href).href).href;
+        } catch (e) {
+            return 'movie/' + movieSlugForIndex(i) + '/';
+        }
+    }
+    /* 地址栏是 /movie/<序号>/ 就返回对应的片单下标（从 0 开始），否则 -1 */
+    function readIndexFromMoviePath() {
+        const matched = /\/movie\/(\d+)\/?$/.exec(window.location.pathname);
+        if (!matched) return -1;
+        const i = parseInt(matched[1], 10) - 1;
+        return (Number.isFinite(i) && i >= 0 && i < playlist.length) ? i : -1;
+    }
+    function siteDisplayTitle() {
+        const meta = document.querySelector('meta[property="og:site_name"]');
+        const name = meta && meta.getAttribute('content');
+        return name || 'Annie · 个人博客';
+    }
+    /* 标签页标题跟着当前影片走：和静态页 /movie/01/ 的 <title> 保持同一格式 */
+    function setMovieDocumentTitle(i) {
+        const base = siteDisplayTitle();
+        const name = (i >= 0 && playlist[i] && playlist[i].name) ? playlist[i].name + ' · 电影' : '电影';
+        document.title = name + ' · ' + base;
+    }
+    /* 切到 / 自动播到哪一部，地址栏就跟到哪一部（replaceState 不额外压历史记录） */
+    function syncMovieUrl(i) {
+        if (i < 0 || i >= playlist.length || !baseUrl) return;
+        setMovieDocumentTitle(i);
+        try {
+            const next = new URL('movie/' + movieSlugForIndex(i) + '/', baseUrl);
+            const target = next.pathname + next.search;
+            if (target !== window.location.pathname + window.location.search) {
+                history.replaceState(history.state, '', target);
+            }
+        } catch (e) {}
+    }
+
     function renderList() {
         listEl.innerHTML = '';
         if (listCount) listCount.textContent = '共 ' + playlist.length + ' 部';
@@ -1508,10 +1706,13 @@
 
         playlist.forEach(function (item, i) {
             const active = i === index;
+            /* 整行保持 .item 样式与右键菜单识别；链接只包封面 + 片名（真链接，
+               右键 / 中键可开新标签），右侧独立放一枚分享按钮，
+               避免按钮嵌在 <a> 里点分享时顺手触发跳转 */
             const li = el('li', 'item' + (active ? ' active' : ''));
             li.dataset.i = i;
-            li.setAttribute('role', 'button');
-            li.tabIndex = 0;
+            const link = el('a', 'item-main');
+            link.href = movieUrlForIndex(i);
 
             /* 封面位：没有海报图，用片名首字 + 序号做成海报卡，悬停 / 当前集显示播放键
                （版式参考视频站选集的「缩略图 + 片名」，不引入外部图片） */
@@ -1523,7 +1724,7 @@
             const coverPlay = el('span', 'item-cover-play');
             coverPlay.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
             cover.appendChild(coverPlay);
-            li.appendChild(cover);
+            link.appendChild(cover);
 
             const meta = el('div', 'meta');
             meta.appendChild(el('span', 'nm', item.name));
@@ -1536,7 +1737,17 @@
                 sub = '第 ' + (i + 1) + ' 部';
             }
             meta.appendChild(el('span', 'sub', sub));
-            li.appendChild(meta);
+            link.appendChild(meta);
+            li.appendChild(link);
+
+            const shareBtn = el('button', 'item-share');
+            shareBtn.type = 'button';
+            shareBtn.dataset.shareI = i;
+            shareBtn.title = '分享视频';
+            shareBtn.setAttribute('aria-label', '分享「' + (item.name || '') + '」');
+            shareBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2.4"/><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="19" r="2.4"/><path d="m8.1 10.8 7.8-4.5"/><path d="m8.1 13.2 7.8 4.5"/></svg>';
+            li.appendChild(shareBtn);
+
             listEl.appendChild(li);
         });
     }
@@ -1591,10 +1802,13 @@
         currentPlayStarted = false;
         index = i;
         const item = playlist[i];
+        syncMovieUrl(i);
 
         sourceReady = false;
         sourceRefreshCount = 0;
         refreshingSource = false;
+        pictureReady = false;
+        scheduleWatermarkLayout();
         if (pendingRefreshMeta) {
             video.removeEventListener('loadedmetadata', pendingRefreshMeta);
             pendingRefreshMeta = null;
@@ -1665,7 +1879,7 @@
                 const p = video.play();
                 if (p && typeof p.then === 'function') {
                     p.catch(function (err) {
-                        /* 连续点别的片子 / 切走视图导致的 AbortError 不算被拦，保持静默 */
+                        /* 连续点别的影片 / 切走视图导致的 AbortError 不算被拦，保持静默 */
                         if (err && err.name === 'AbortError') return;
                         fallBackToPaused();
                     });
@@ -1705,6 +1919,161 @@
         if (stage.style.height) stage.style.height = '';
     }
 
+    /* 水印只贴在视频实际画面的左上角：按 videoWidth/videoHeight 与当前 object-fit
+       算出可见画面矩形（contain 扣掉播放器黑边；cover 取元素框内的可见部分），
+       再扣掉片源自带黑边（videos.js 的 crop，按源画面占比），相对 #stage 定位；
+       画面太窄时等比缩小，保证不越出画面。没有画面时隐藏。 */
+    let watermarkRaf = 0;
+    const WATERMARK_ID = 'watermark';
+    const WATERMARK_TEXT = 'RH STUDIO·VIDEO';
+    let watermarkObserver = null;
+    let watermarkUpdating = false;
+    const watermarkState = { left: null, top: null, scale: null, visible: false };
+    function cropFraction(crop, key) {
+        if (!crop) return 0;
+        const n = Number(crop[key]);
+        return Number.isFinite(n) && n > 0 ? Math.min(0.45, n) : 0;
+    }
+    /* 把受控的水印状态写回元素，并丢掉这次写入产生的 mutation 记录 */
+    function applyWatermarkState() {
+        if (!watermark) return;
+        watermarkUpdating = true;
+        if (watermarkState.left !== null) watermark.style.setProperty('--wm-left', watermarkState.left);
+        if (watermarkState.top !== null) watermark.style.setProperty('--wm-top', watermarkState.top);
+        if (watermarkState.scale !== null) watermark.style.setProperty('--wm-scale', watermarkState.scale);
+        watermark.classList.toggle('is-visible', watermarkState.visible);
+        watermarkUpdating = false;
+        if (watermarkObserver) watermarkObserver.takeRecords();
+    }
+    /* 水印被删除 / 改文案 / 改样式 / 加属性 / 换 id 时恢复原样 */
+    function restoreWatermark() {
+        if (!stage) return;
+        if (!watermark) {
+            watermark = document.createElement('div');
+            watermark.id = WATERMARK_ID;
+        }
+        watermarkUpdating = true;
+        Array.from(watermark.attributes).forEach(function (attr) {
+            if (attr.name !== 'id') watermark.removeAttribute(attr.name);
+        });
+        watermark.id = WATERMARK_ID;
+        if (watermark.textContent !== WATERMARK_TEXT) watermark.textContent = WATERMARK_TEXT;
+        watermark.className = watermarkState.visible ? 'is-visible' : '';
+        if (watermarkState.left !== null) watermark.style.setProperty('--wm-left', watermarkState.left);
+        if (watermarkState.top !== null) watermark.style.setProperty('--wm-top', watermarkState.top);
+        if (watermarkState.scale !== null) watermark.style.setProperty('--wm-scale', watermarkState.scale);
+        stage.querySelectorAll('[id="' + WATERMARK_ID + '"]').forEach(function (node) {
+            if (node !== watermark) node.remove();
+        });
+        if (watermark.parentNode !== stage) {
+            const anchor = stage.querySelector('#loadingBox');
+            if (anchor && anchor.parentNode === stage) stage.insertBefore(watermark, anchor);
+            else stage.appendChild(watermark);
+        }
+        watermarkUpdating = false;
+        if (watermarkObserver) watermarkObserver.takeRecords();
+    }
+    function isWatermarkIntact() {
+        if (!watermark || !stage) return false;
+        if (!watermark.isConnected || watermark.parentNode !== stage) return false;
+        if (watermark.id !== WATERMARK_ID) return false;
+        if (watermark.textContent !== WATERMARK_TEXT) return false;
+        if (watermark.children.length) return false;
+        if (watermark.className !== (watermarkState.visible ? 'is-visible' : '')) return false;
+        const attrs = watermark.attributes;
+        for (let i = 0; i < attrs.length; i += 1) {
+            const name = attrs[i].name;
+            if (name !== 'id' && name !== 'class' && name !== 'style') return false;
+        }
+        const expected = [];
+        if (watermarkState.left !== null) expected.push(['--wm-left', watermarkState.left]);
+        if (watermarkState.top !== null) expected.push(['--wm-top', watermarkState.top]);
+        if (watermarkState.scale !== null) expected.push(['--wm-scale', watermarkState.scale]);
+        if (watermark.style.length !== expected.length) return false;
+        for (let j = 0; j < expected.length; j += 1) {
+            if (watermark.style.getPropertyValue(expected[j][0]) !== expected[j][1]) return false;
+        }
+        const list = stage.querySelectorAll('[id="' + WATERMARK_ID + '"]');
+        return list.length === 1 && list[0] === watermark;
+    }
+    function guardWatermark() {
+        if (watermarkUpdating || !watermark || !stage) return;
+        if (isWatermarkIntact()) return;
+        restoreWatermark();
+    }
+    function setupWatermarkGuard() {
+        if (watermarkObserver || !stage || !watermark) return;
+        watermarkObserver = new MutationObserver(guardWatermark);
+        /* 盯住电影视图容器（含 stage）：移除、改属性、改文字都能收到 */
+        watermarkObserver.observe(container || stage, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            characterData: true
+        });
+    }
+    function layoutWatermark() {
+        watermarkRaf = 0;
+        if (!watermark || !video || !stage) return;
+        const vw = video.videoWidth || 0;
+        const vh = video.videoHeight || 0;
+        let show = false;
+        if (active && pictureReady && vw > 0 && vh > 0) {
+            const fr = stage.getBoundingClientRect();
+            const vr = video.getBoundingClientRect();
+            if (fr.width > 0 && fr.height > 0 && vr.width > 0 && vr.height > 0) {
+                const fit = (window.getComputedStyle(video).objectFit || 'contain').toLowerCase();
+                let dw = vr.width;
+                let dh = vr.height;
+                if (fit !== 'fill') {
+                    const scale = fit === 'cover'
+                        ? Math.max(vr.width / vw, vr.height / vh)
+                        : Math.min(vr.width / vw, vr.height / vh);
+                    dw = vw * scale;
+                    dh = vh * scale;
+                }
+                const dx = vr.left + (vr.width - dw) / 2;
+                const dy = vr.top + (vr.height - dh) / 2;
+                /* 片源自带黑边（如 2.39:1 压在 16:9 画布里）：先按 crop 收掉，再与元素框取交集 */
+                const currentItem = index >= 0 ? playlist[index] : null;
+                const crop = currentItem && currentItem.crop ? currentItem.crop : null;
+                const picLeft = dx + dw * cropFraction(crop, 'left');
+                const picRight = dx + dw * (1 - cropFraction(crop, 'right'));
+                const picTop = dy + dh * cropFraction(crop, 'top');
+                const picBottom = dy + dh * (1 - cropFraction(crop, 'bottom'));
+                /* 画面矩形 ∩ video 元素框：contain 得到完整画面，cover 得到可见画面 */
+                const left = Math.max(vr.left, picLeft);
+                const top = Math.max(vr.top, picTop);
+                const right = Math.min(vr.right, picRight);
+                const bottom = Math.min(vr.bottom, picBottom);
+                const pw = right - left;
+                const ph = bottom - top;
+                if (pw > 0 && ph > 0) {
+                    /* 常规画面保持原来的 30 / 20 内边距；只有画面很窄时才收边并等比缩小 */
+                    const insetX = Math.min(30, pw * 0.12);
+                    const insetY = Math.min(20, ph * 0.10);
+                    const textW = watermark.offsetWidth || 0;
+                    const maxW = pw - insetX * 2;
+                    const fitScale = textW > 0 && maxW > 0 ? Math.min(1, maxW / textW) : 1;
+                    watermarkState.left = (left - fr.left + insetX).toFixed(2) + 'px';
+                    watermarkState.top = (top - fr.top + insetY).toFixed(2) + 'px';
+                    watermarkState.scale = fitScale.toFixed(3);
+                    show = true;
+                }
+            }
+        }
+        watermarkState.visible = show;
+        applyWatermarkState();
+    }
+    function scheduleWatermarkLayout() {
+        if (watermarkRaf) return;
+        if (typeof window.requestAnimationFrame === 'function') {
+            watermarkRaf = window.requestAnimationFrame(layoutWatermark);
+        } else {
+            layoutWatermark();
+        }
+    }
+
     /* 每次进入电影视图都回到「刚打开播放器」的状态（和以前每次重进都重载 iframe 一致）：
        片单展开、没有选中视频、中央播放图标留着。 */
     function resetPlayer() {
@@ -1720,6 +2089,8 @@
         stateEmitTimer = 0;
         clearTimeout(historySyncTimer);
         historySyncTimer = 0;
+        pictureReady = false;
+        scheduleWatermarkLayout();
         currentPlayStarted = false;
         sourceReady = false;
         sourceRefreshCount = 0;
@@ -1770,9 +2141,10 @@
         if (sideScroll) sideScroll.scrollTop = 0;
         renderList();
         updateNowPlaying();
+        setMovieDocumentTitle(-1);
 
         if (playlist.length) {
-            /* 两端都自动展开选集；没有加载任何片子时画面是黑的，
+            /* 两端都自动展开选集；没有加载任何影片时画面是黑的，
                把中央播放按钮留住，背后才看得出「这里原本是一个播放器」。 */
             setPanel(true);
             playIcon.classList.add('persist');
@@ -1791,14 +2163,22 @@
     function show() {
         if (!mounted) return;
         active = true;
+        document.documentElement.classList.add('movie-view-open');
         applyMobileMode();
         resetPlayer();
+        /* 从 /movie/01/ 这种影片链接进来时，载入对应那部（先暂停，等用户点播放） */
+        const initialIndex = readIndexFromMoviePath();
+        if (initialIndex >= 0) loadOnly(initialIndex, false);
         sizeMovieFrame();
+        measureDescOverflow();
     }
 
     function hide() {
         recordHistory(true);
         active = false;
+        document.documentElement.classList.remove('movie-view-open');
+        pictureReady = false;
+        scheduleWatermarkLayout();
         closeSubmission(true, true);
         closeContact(true, true);
         clearTimeout(watchdog);
@@ -1989,6 +2369,28 @@
         } catch (e) {}
     }
 
+    /* 联系浮窗里的 iframe 高度 = 内容高度，框内页自己滚不动；滚轮落在 iframe 上
+       不会冒泡到父文档，浏览器就会把滚动链给背后博客。这里在同源 iframe 的
+       document 上接住滚轮：转给外层 .movie-contact-body 滚动，并阻止继续链走；
+       如果框内页真的超出上限需要自身滚动（高度被 1200 截断），仍放行原生滚动。 */
+    function bindContactWheel(frame) {
+        try {
+            const win = frame && frame.contentWindow;
+            const doc = win && win.document;
+            if (!doc || doc._annieContactWheel) return;
+            doc._annieContactWheel = true;
+            doc.addEventListener('wheel', function (event) {
+                if (!contactOpen || !contactBody || event.ctrlKey) return;
+                const scroller = doc.scrollingElement || doc.documentElement || doc.body;
+                if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) return;
+                const unit = event.deltaMode === 1 ? 16 : (event.deltaMode === 2 ? contactBody.clientHeight : 1);
+                if (event.deltaY) contactBody.scrollTop += event.deltaY * unit;
+                if (event.deltaX) contactBody.scrollLeft += event.deltaX * unit;
+                event.preventDefault();
+            }, { passive: false });
+        } catch (e) {}
+    }
+
     function mountContactFrame() {
         if (!contactFrame) {
             const frame = document.createElement('iframe');
@@ -1996,6 +2398,7 @@
             frame.title = '联系我们';
             frame.src = baseUrl + CONTACT_PAGE + '?embedded=1';
             frame.addEventListener('load', function () {
+                bindContactWheel(frame);
                 /* 骨架和 iframe 同一帧切换；等 60ms 让框里把高度报上来 */
                 window.setTimeout(function () {
                     if (contactLoading) contactLoading.hidden = true;
@@ -2134,6 +2537,19 @@
         video.addEventListener('loadedmetadata', function () { sourceReady = true; updateProgress(); updateBuffer(); });
         video.addEventListener('durationchange', function () { updateProgress(); updateBuffer(); });
         video.addEventListener('seeked', updateProgress);
+
+        /* 水印：拿到首帧画面后显示；换源 / 清空 / 报错时收起 */
+        video.addEventListener('loadeddata', function () {
+            pictureReady = true;
+            scheduleWatermarkLayout();
+        });
+        ['emptied', 'error'].forEach(function (ev) {
+            video.addEventListener(ev, function () {
+                pictureReady = false;
+                scheduleWatermarkLayout();
+            });
+        });
+        video.addEventListener('resize', scheduleWatermarkLayout);
 
         video.addEventListener('volumechange', paintVolume);
         video.addEventListener('play', function () {
@@ -2331,12 +2747,25 @@
 
         /* ---- 侧栏（选集）：选中即播（选片后侧栏保持展开） ---- */
         listEl.addEventListener('click', function (e) {
+            /* 每行右侧独立的分享按钮：只分享这一部，不触发播放 / 跳转 */
+            const shareBtn = e.target.closest('.item-share');
+            if (shareBtn) {
+                e.preventDefault();
+                e.stopPropagation();
+                shareVideoAt(Number(shareBtn.dataset.shareI));
+                return;
+            }
             const item = e.target.closest('.item');
             if (!item) return;
+            /* Ctrl / Cmd / Shift / Alt / 中键：交给浏览器按 href 开新标签 */
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
             loadOnly(Number(item.dataset.i), true);
         });
         listEl.addEventListener('keydown', function (e) {
             if (e.key !== 'Enter' && e.key !== ' ') return;
+            /* 分享按钮自己响应键盘（原生 button 会合成 click），别抢成播放 */
+            if (e.target.closest('.item-share')) return;
             const item = e.target.closest('.item');
             if (!item) return;
             /* 吞掉事件：否则空格会继续冒泡到全局快捷键，顺手把播放也切了 */
@@ -2350,6 +2779,13 @@
         $('btnNext').addEventListener('click', function () {
             if (index < playlist.length - 1) loadOnly(index + 1); else toast('已经是最后一个了');
         });
+
+        /* ---- 侧栏简介：展开 / 收起 ---- */
+        if (sideDescToggle) {
+            sideDescToggle.addEventListener('click', function () {
+                setDescExpanded(!descExpanded);
+            });
+        }
 
         /* ---- 联系方式 / 投稿（浮窗自己管理收起，不用再收选集侧栏） ---- */
         $('btnContact').addEventListener('click', function () {
@@ -2430,6 +2866,7 @@
                 btnFull.innerHTML = on ? SVG.fsExit : SVG.fsEnter;
                 btnFull.title = on ? '退出全屏 (F)' : '全屏 (F)';
                 if (container) container.classList.toggle('in-fullscreen', on);
+                scheduleWatermarkLayout();
                 if (active) {
                     showBar();
                     scheduleHide(HIDE_DELAY);
@@ -2515,15 +2952,30 @@
             resizeRaf = requestAnimationFrame(function () {
                 resizeRaf = 0;
                 applyMobileMode();
+                measureDescOverflow();
                 if (active) sizeMovieFrame();
+                scheduleWatermarkLayout();
             });
         }, { passive: true });
         window.addEventListener('orientationchange', function () {
             setTimeout(function () {
                 applyMobileMode();
+                measureDescOverflow();
                 if (active) sizeMovieFrame();
+                scheduleWatermarkLayout();
             }, 150);
         }, { passive: true });
+
+        /* 版面变化（侧栏 / 骨架 / 宽屏展开）时同步水印位置 */
+        if (typeof ResizeObserver === 'function' && stage) {
+            const watermarkRO = new ResizeObserver(scheduleWatermarkLayout);
+            watermarkRO.observe(stage);
+        }
+    }
+
+    /* 模板里的说明注释只留在源码里，注入 DOM 的节点不带注释 */
+    function stripHtmlComments(html) {
+        return String(html || '').replace(/<!--[\s\S]*?-->/g, '');
     }
 
     /* =========================================================
@@ -2539,28 +2991,29 @@
             : new URL('../', (document.currentScript && document.currentScript.src) || window.location.href).href;
         loadHistoryFromStorage();
 
-        container.innerHTML = VIEW_HTML;
+        container.innerHTML = stripHtmlComments(VIEW_HTML);
         container.setAttribute('data-ctx-menu-provider', 'AnnieMovie');
 
         /* 投稿浮窗、联系我们浮窗都挂到 body，不进带 transform 的 .view 里 */
         const holder = document.createElement('div');
-        holder.innerHTML = SUBMISSION_HTML;
+        holder.innerHTML = stripHtmlComments(SUBMISSION_HTML);
         submissionModal = holder.firstElementChild;
         document.body.appendChild(submissionModal);
 
         const contactHolder = document.createElement('div');
-        contactHolder.innerHTML = CONTACT_HTML;
+        contactHolder.innerHTML = stripHtmlComments(CONTACT_HTML);
         contactModal = contactHolder.firstElementChild;
         document.body.appendChild(contactModal);
 
         /* 站内报错浮窗也挂 body，不进带 transform 的 .view */
         const errorHolder = document.createElement('div');
-        errorHolder.innerHTML = ERROR_HTML;
+        errorHolder.innerHTML = stripHtmlComments(ERROR_HTML);
         overlay = errorHolder.firstElementChild;
         document.body.appendChild(overlay);
 
         mainEl = $('movieMain');
         stage = $('stage');
+        watermark = $('watermark');
         video = $('player');
         bar = $('bar');
         layoutEl = $('movieLayout');
@@ -2569,6 +3022,7 @@
         sideIndex = $('movieSideIndex');
         sideState = $('movieSideState');
         sideDesc = $('movieSideDesc');
+        sideDescToggle = $('movieSideDescToggle');
         listCount = $('movieListCount');
         listEl = $('list');
         ovIcon = $('ovIcon');
@@ -2612,6 +3066,7 @@
         contactLoading = $('movieContactLoading');
 
         bindEvents();
+        setupWatermarkGuard();
 
         mounted = true;
         applyMobileMode();

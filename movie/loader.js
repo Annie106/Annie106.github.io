@@ -3,9 +3,11 @@
  * 主干里只引这一行（index.html 的 <script src="movie/loader.js"></script>），
  * 其余全在 movie/ 目录里：
  *   movie/player.css  ← 播放器 / 片单 / 投稿面板样式
+ *   movie/videos.js   ← 片单数据（window.ANNIE_MOVIE_VIDEOS，加片 / 改简介只动这个文件）
  *   movie/player.js   ← 播放器逻辑 + 视图标记注入（window.AnnieMovie）
+ * 加载顺序固定：videos.js 先于 player.js，播放器执行时片单已就绪。
  *
- * 什么时候加载：script.js 切到 ?view=movie 只是把 #view-movie 从 display:none
+ * 什么时候加载：script.js 切到电影页（/movie/ 或 /movie/<序号>/）只是把 #view-movie 从 display:none
  * 切成 block 并加 .active-view —— 这个文件盯着这两处属性变化，第一次真的进入
  * 电影视图才去拉 player.css 与 player.js；切走时再调 AnnieMovie.hide() 暂停 / 收面板。
  * 所以电影模块和主干（index.html / css/style.css / js/script.js）不互相写代码：
@@ -375,22 +377,33 @@ html[data-dr-view="movie"] .desktop-aside--right { display: none !important; }
         });
     }
 
-    function loadScript() {
+    function loadScript(src, readyAttr, isReady) {
         return new Promise(function (resolve, reject) {
-            if (window.AnnieMovie) {
+            if (isReady()) {
                 resolve();
                 return;
             }
             var script = document.createElement('script');
-            script.src = base + 'movie/player.js';
+            script.src = base + src;
             script.async = false;
-            script.setAttribute('data-movie-view-script', '');
+            script.setAttribute(readyAttr, '');
             script.onload = function () { resolve(); };
             script.onerror = function () {
                 script.remove();
-                reject(new Error('电影播放器脚本加载失败'));
+                reject(new Error('电影模块脚本加载失败：' + src));
             };
             document.body.appendChild(script);
+        });
+    }
+
+    /* 片单数据必须先于播放器就绪；任何一步失败都交给 boot 的 catch 统一兜底 */
+    function loadScripts() {
+        return loadScript('movie/videos.js', 'data-movie-videos-script', function () {
+            return Array.isArray(window.ANNIE_MOVIE_VIDEOS);
+        }).then(function () {
+            return loadScript('movie/player.js', 'data-movie-view-script', function () {
+                return !!window.AnnieMovie;
+            });
         });
     }
 
@@ -409,7 +422,7 @@ html[data-dr-view="movie"] .desktop-aside--right { display: none !important; }
             if (window.AnniePageLoader && window.AnniePageLoader.done) window.AnniePageLoader.done();
         }
 
-        loading = Promise.all([loadStyle(), loadScript()])
+        loading = Promise.all([loadStyle(), loadScripts()])
             .then(function () {
                 clearSkeleton();
                 window.AnnieMovie.mount({ siteBaseUrl: base });
@@ -455,6 +468,6 @@ html[data-dr-view="movie"] .desktop-aside--right { display: none !important; }
     });
 
     /* 正常由 switchView 的属性变化触发；这里兜一下脚本顺序（loader 在 script.js 前执行，
-       ?view=movie 直开时 script.js 的 init 会在同一轮切换视图，observer 微任务里能收到）。 */
+       /movie/ 或 /movie/01/ 直开时 script.js 的 init 会在同一轮切换视图，observer 微任务里能收到）。 */
     sync();
 })();

@@ -4750,11 +4750,6 @@ html:not(.is-touch-input) .desktop-aside .dr-route-related-link:hover .dr-route-
     line-height: 1.4;
     white-space: nowrap;
 }
-.desktop-aside .dr-route-movie-status i {
-    color: var(--card-accent);
-    font-size: 0.8rem;
-    line-height: 1;
-}
 .desktop-aside .dr-route-movie-status[data-dr-movie-state="playing"] {
     color: var(--color-text-secondary);
 }

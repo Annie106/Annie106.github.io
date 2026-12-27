@@ -118,6 +118,11 @@
                    标记，CSS 据此把骨架屏压掉，扫光动画连一帧都不会播。 */
                 var m = window.location.search.match(/[?&]view=([^&]+)/);
                 var view = m ? decodeURIComponent(m[1]) : '';
+                /* 电影页的正式地址是 /movie/ 与 /movie/<序号>/（静态页由 tools/build-posts.js 生成）。
+                   这里按路径也认一次，否则首帧会先闪一下首页骨架。 */
+                if (!view && /\/movie(?:\/(?:\d+\/?)?(?:index\.html)?)?$/i.test(window.location.pathname)) {
+                    view = 'movie';
+                }
                 if (view && view !== 'home') {
                     document.documentElement.classList.add('no-home-skeleton');
                 }
@@ -1082,7 +1087,7 @@
         </div>
 
         <!-- ==================== 电影视图 ==================== -->
-        <!-- 站内视图 ?view=movie。这里只留一个空容器：抬头 / 播放器 / 失败弹窗的标记、
+        <!-- 电影视图（/movie/ 与每部影片 /movie/<序号>/）。这里只留一个空容器：抬头 / 播放器 / 失败弹窗的标记、
              样式和逻辑都在 movie/ 目录里（loader.js 首次进入本视图时才去加载）。 -->
         <div id="view-movie" class="view" style="display:none;"></div>
 
@@ -1140,7 +1145,7 @@
             </section>
 
             <!-- 版本号：从页脚挪到这里，收在关于页右下角 -->
-            <p class="about-version">版本 0.4.33.041</p>
+            <p class="about-version">版本 0.4.33.068</p>
         </div>
 
         <!-- ==================== 文章详情视图 ==================== -->
@@ -1336,6 +1341,9 @@
                                 <button class="search-quick-item" type="button" data-search-view="archive">
                                     <i class="ri-archive-line" aria-hidden="true"></i>归档
                                 </button>
+                                <button class="search-quick-item" type="button" data-search-view="movie">
+                                    <i class="ri-film-line" aria-hidden="true"></i>电影
+                                </button>
                                 <button class="search-quick-item" type="button" data-search-view="about">
                                     <i class="ri-information-line" aria-hidden="true"></i>关于
                                 </button>
@@ -1437,7 +1445,7 @@
          真正重的播放引擎 core.js 和它的 dock.css 仍然要等第一次点播放才加载。 -->
     <script src="music/tracks.js"></script>
     <script src="music/ui.js"></script>
-    <!-- 电影模块：首屏只多这一个启动器（约 2KB），第一次进入 ?view=movie 时才去加载
+    <!-- 电影模块：首屏只多这一个启动器（约 2KB），第一次进入电影页（/movie/ 或 /movie/01/）时才去加载
          movie/player.css + movie/player.js，并自带标记注入；主干里只有一个空的 #view-movie。 -->
     <script src="movie/loader.js"></script>
     <!-- 外链确认弹窗（<a data-confirm-leave="GitHub">）。和 guide.html 这类

@@ -250,11 +250,11 @@
        透出来的就是另一套的底色，内容直接变得不可读。
        现在自己铺 --color-bg：画布永远和内容同一套配色；
        404 那边的 --panel-bg 取值和它完全一样（#fff / #0f1115），看起来仍然是无缝的。 */
+    html.is-embedded,
     html.is-embedded body {
-        /* 内容比浮窗高时，滚到头的橡皮筋不要传给背后那页 */
-        overscroll-behavior: contain;
-        /* style.css 里 body 是 min-height: 100vh；在浮窗里量「我有多少内容」
-           必须去掉这条，否则量出来的永远是 iframe 当前的高度，框就缩不回去 */
+        /* 滚轮落在 iframe 上时不能链给背后博客（overscroll-behavior 要写在根 html 才管用）；
+           内容比浮窗高时由父页 .movie-contact-body 接住滚动，见 movie/player.js。 */
+        overscroll-behavior: none;
         min-height: 0;
     }
     html.is-embedded .contact-page {

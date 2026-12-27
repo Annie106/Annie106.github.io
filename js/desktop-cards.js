@@ -3668,7 +3668,7 @@
             +   '</div>'
             +   '<div class="dr-route-movie-top">'
             +       '<span class="dr-route-movie-status" data-dr-movie-state="' + (has ? (state.playing ? 'playing' : 'paused') : 'idle') + '">'
-            +           '<i class="ri-film-line" aria-hidden="true"></i><span data-dr-movie-status>' + esc(status) + '</span>'
+            +           '<span data-dr-movie-status>' + esc(status) + '</span>'
             +       '</span>'
             +       '<span class="dr-route-movie-time" data-dr-movie-time>' + esc(timeText) + '</span>'
             +   '</div>'
@@ -3685,7 +3685,7 @@
             +       '<span class="dr-card-side" data-dr-movie-history-count>暂无</span>'
             +   '</div>'
             +   '<div class="dr-route-movie-history-list" data-dr-movie-history-list>'
-            +       '<p class="dr-route-movie-history-empty">还没有观看记录，点开一部片子就会记在这里。</p>'
+            +       '<p class="dr-route-movie-history-empty">还没有观看记录，点开一部影片就会记在这里。</p>'
             +   '</div>'
             + '</section>';
     }
@@ -3974,7 +3974,7 @@
         var countText = items.length ? items.length + ' 部' : '暂无';
         var html;
         if (!visible.length) {
-            html = '<p class="dr-route-movie-history-empty">还没有观看记录，点开一部片子就会记在这里。</p>';
+            html = '<p class="dr-route-movie-history-empty">还没有观看记录，点开一部影片就会记在这里。</p>';
         } else {
             html = visible.map(function (item) {
                 var name = String(item && item.name || '');

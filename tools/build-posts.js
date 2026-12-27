@@ -268,11 +268,130 @@ function pageUrl(post) {
 const TEMPLATE_FILE = path.join(OUT_DIR, 'index.html');
 
 const MARK_VIEW_HOME = '<div id="view-home" class="view active-view">';
+const MARK_VIEW_MOVIE = '<div id="view-movie" class="view" style="display:none;"></div>';
 const MARK_VIEW_ARTICLE = '<div id="view-article" class="article-detail" style="display:none;">';
 const MARK_TITLE = '<h1 class="article-full-title" id="articleTitle"></h1>';
 const MARK_META = '<div class="article-full-meta" id="articleMeta"></div>';
 const MARK_CONTENT = '<div class="article-content" id="articleContent"></div>';
 const MARK_ADJACENT = '<nav class="article-adjacent" id="articleAdjacent" aria-label="相邻文章"></nav>';
+
+/* ==================== 电影页（/movie/） ====================
+
+   电影原本只是站内视图 ?view=movie，地址不好看也不好单独分享。
+   和文章页一样，这里从 dist/index.html 烤真正的静态页：
+
+       https://annie106.github.io/movie/
+       https://annie106.github.io/movie/01/  （每部影片一个目录，序号按片单顺序两位补零）
+
+   head 换成各自的 title / description / og，body 预先把电影视图激活
+   （首页藏起来），打开时不会先闪首页。页面本身仍然跑同一份 script.js，
+   路由认 /movie/ 与 /movie/<序号>/ 路径；旧的 ?view=movie 已不再兼容。
+
+   注意：movie/ 目录里同时放着播放器资源（loader.js 等），index.html 只是
+   最后补进去的目录索引，GitHub Pages 访问 /movie/、/movie/01/ 时自动落到它。 */
+
+const MOVIE_URL = SITE + 'movie/';
+const MOVIE_TITLE = '电影';
+const MOVIE_DESC = 'Annie 的电影放映室：在线播放精选影片与完整片单。';
+const VIDEOS_FILE = path.join(ROOT, 'movie', 'videos.js');
+
+/* 每部影片一个目录地址 /movie/01/、/movie/02/……（序号从 1 开始、两位补零）。
+   片单顺序就是序号顺序：在 movie/videos.js 里加一部，它就自动多一个链接。 */
+function movieSlug(index) {
+    return String(index + 1).padStart(2, '0');
+}
+
+function movieVideoUrl(index) {
+    return MOVIE_URL + movieSlug(index) + '/';
+}
+
+function loadMovieVideos() {
+    const code = fs.readFileSync(VIDEOS_FILE, 'utf8');
+    const sandbox = { window: {} };
+    vm.createContext(sandbox);
+    vm.runInContext(code, sandbox, { filename: 'movie/videos.js' });
+
+    const list = sandbox.window.ANNIE_MOVIE_VIDEOS;
+    if (!Array.isArray(list)) {
+        throw new Error('movie/videos.js 里没拿到 window.ANNIE_MOVIE_VIDEOS，格式是不是被改过？');
+    }
+    list.forEach(function (video, index) {
+        if (!video || !video.name) {
+            throw new Error('movie/videos.js 第 ' + (index + 1) + ' 条缺少 name，无法生成影片页');
+        }
+    });
+    return list;
+}
+
+function movieHead(video, index) {
+    const isVideo = !!video;
+    const title = isVideo
+        ? String(video.name) + ' · 电影 · ' + SITE_NAME
+        : MOVIE_TITLE + ' · ' + SITE_NAME;
+    const desc = isVideo
+        ? clamp(String(video.desc || '').replace(/\s+/g, ' ').trim() || MOVIE_DESC, DESC_MAX)
+        : MOVIE_DESC;
+    const url = isVideo ? movieVideoUrl(index) : MOVIE_URL;
+    const cover = FALLBACK_COVER;
+    return [
+        /* 电影页在 /movie/ 或 /movie/01/ 下面，相对资源按站点根解析；和文章页一致用静态 base */
+        '    <base href="/">',
+        '    <title>' + escapeHtml(title) + '</title>',
+        '    <meta name="description" content="' + escapeHtml(desc) + '">',
+        '    <meta name="author" content="' + escapeHtml(AUTHOR) + '">',
+        '    <link rel="canonical" href="' + escapeHtml(url) + '">',
+
+        '    <meta property="og:type" content="website">',
+        '    <meta property="og:site_name" content="' + escapeHtml(SITE_NAME) + '">',
+        '    <meta property="og:title" content="' + escapeHtml(title) + '">',
+        '    <meta property="og:description" content="' + escapeHtml(desc) + '">',
+        '    <meta property="og:url" content="' + escapeHtml(url) + '">',
+        '    <meta property="og:image" content="' + escapeHtml(cover) + '">',
+
+        '    <meta name="twitter:card" content="summary">',
+        '    <meta name="twitter:title" content="' + escapeHtml(title) + '">',
+        '    <meta name="twitter:description" content="' + escapeHtml(desc) + '">',
+        '    <meta name="twitter:image" content="' + escapeHtml(cover) + '">',
+
+        '    <link rel="image_src" href="' + escapeHtml(cover) + '">'
+    ].join('\n');
+}
+
+function buildMoviePage(template, video, index) {
+    let html = template;
+    // 先删首页那几条元信息，再插电影页自己的，顺序不能反
+    html = html.replace(/^ {4}<title>[^\n]*<\/title>\n/m, '');
+    html = html.replace(/^ {4}<meta name="description"[^\n]*\n/m, '');
+    html = html.replace(/^ {4}<meta property="og:[^\n]*\n/mg, '');
+    html = html.replace(/^ {4}<meta name="twitter:[^\n]*\n/mg, '');
+    html = html.replace(/^ {4}<link rel="image_src"[^\n]*\n/m, '');
+
+    html = replaceOnce(
+        html,
+        '<meta charset="UTF-8">',
+        '<meta charset="UTF-8">\n' + movieHead(video, index),
+        'head 插入点'
+    );
+    html = replaceOnce(
+        html,
+        MARK_ROBOTS,
+        MARK_ROBOTS.replace(
+            'noindex,follow',
+            ALLOW_SEARCH_INDEXING ? 'index,follow' : 'noindex,follow'
+        ),
+        'robots 标签'
+    );
+
+    // 首屏只显示电影：首页默认 active-view 是可见的，不撤掉会先闪一下首页
+    html = replaceOnce(html, MARK_VIEW_HOME,
+        '<div id="view-home" class="view" style="display:none;">', '首页视图');
+    /* ⚠️ 必须保留闭合的 </div>：index.html 的 #view-movie 是空容器，
+       少了它后面的视图会全被嵌进来，播放器一铺骨架就把它们清空。 */
+    html = replaceOnce(html, MARK_VIEW_MOVIE,
+        '<div id="view-movie" class="view active-view"></div>', '电影视图');
+
+    return html;
+}
 
 function loadTemplate() {
     if (!fs.existsSync(TEMPLATE_FILE)) {
@@ -504,7 +623,7 @@ const NAV_TARGETS = {
     home: '/',
     blog: '/',
     archive: '/?view=archive',
-    movie: '/?view=movie',
+    movie: '/movie/',
     about: '/?view=about',
 };
 
@@ -516,7 +635,7 @@ function siteHeaderMarkup() {
     // 标签页不属于任何一栏，首页那个 active 高亮要摘掉
     html = html.replace(/\sclass="active"/g, '').replace(/\saria-current="page"/g, '');
     // 「电影」原本是 role="link" 由脚本接管的，这里改成真链接
-    html = html.replace(/<a data-nav="movie"([^>]*)>/, '<a data-nav="movie" href="/?view=movie"$1>');
+    html = html.replace(/<a data-nav="movie"([^>]*)>/, '<a data-nav="movie" href="/movie/"$1>');
     html = html.replace(/id="homeLink" href="#"/, 'id="homeLink" href="/"');
     html = html.replace(/<a([^>]*?)href="#"([^>]*?)>/g, function (whole, before, after) {
         const nav = /data-nav="([^"]+)"/.exec(before + after);
@@ -592,7 +711,7 @@ ${items}
 `;
 }
 
-function buildSitemap(posts, tagGroups) {
+function buildSitemap(posts, tagGroups, videos) {
     const latest = posts.length ? sortKey(posts[0]).slice(0, 10) : '';
 
     const lines = [
@@ -606,6 +725,20 @@ function buildSitemap(posts, tagGroups) {
         '    <priority>1.0</priority>',
         '  </url>'
     ].filter(Boolean);
+
+    // 电影页（/movie/）与每部影片页（/movie/01/…）各有自己的可分享地址
+    lines.push('  <url>');
+    lines.push('    <loc>' + escapeXml(MOVIE_URL) + '</loc>');
+    lines.push('    <changefreq>weekly</changefreq>');
+    lines.push('    <priority>0.7</priority>');
+    lines.push('  </url>');
+    (videos || []).forEach(function (video, index) {
+        lines.push('  <url>');
+        lines.push('    <loc>' + escapeXml(movieVideoUrl(index)) + '</loc>');
+        lines.push('    <changefreq>monthly</changefreq>');
+        lines.push('    <priority>0.6</priority>');
+        lines.push('  </url>');
+    });
 
     posts.forEach(function (post) {
         lines.push('  <url>');
@@ -679,8 +812,26 @@ function main() {
     const posts = publicNewestFirst(allPosts);
     // 翻页顺序要按「能站内打开」那一批来算，和 script.js 同口径
     const ordered = navigableNewestFirst(allPosts);
-    // 模板只读一次，14 篇共用同一份 DOM 结构
+    // 模板只读一次，文章 / 电影页共用同一份 DOM 结构
     const template = loadTemplate();
+    // 片单顺序就是 /movie/01/、/movie/02/… 的序号顺序
+    const videos = loadMovieVideos();
+
+    /* 电影页：/movie/ 是目录索引，和播放器资源（loader.js 等）同在 dist/movie/ 下；
+       每部影片再生成一份 dist/movie/<序号>/index.html（/movie/01/…），
+       各自带自己的 title / description / og 分享信息。 */
+    const movieRoot = path.join(OUT_DIR, 'movie');
+    if (fs.existsSync(movieRoot)) {
+        fs.readdirSync(movieRoot, { withFileTypes: true }).forEach(function (entry) {
+            if (entry.isDirectory() && /^\d+$/.test(entry.name)) {
+                removeDir(path.join(movieRoot, entry.name));
+            }
+        });
+    }
+    writeFile(path.join(movieRoot, 'index.html'), buildMoviePage(template, null, -1));
+    videos.forEach(function (video, index) {
+        writeFile(path.join(movieRoot, movieSlug(index), 'index.html'), buildMoviePage(template, video, index));
+    });
 
     posts.forEach(function (post) {
         writeFile(path.join(OUT_DIR, 'posts', String(post.id), 'index.html'), buildPage(post, template, ordered));
@@ -699,14 +850,19 @@ function main() {
         writeFile(path.join(tagRoot, entry[0], 'index.html'), buildTagPage(entry[0], entry[1], header));
     });
 
-    writeFile(path.join(OUT_DIR, 'sitemap.xml'), buildSitemap(posts, tagGroups));
+    writeFile(path.join(OUT_DIR, 'sitemap.xml'), buildSitemap(posts, tagGroups, videos));
     writeFile(path.join(OUT_DIR, 'robots.txt'), buildRobots());
 
     console.log('✅ 静态文章页已生成');
+    console.log('   电影页 → dist/movie/index.html（/movie/）');
+    console.log('   影片 ' + videos.length + ' 部 → dist/movie/<序号>/index.html（/movie/01/ …）');
     console.log('   文章 ' + posts.length + ' 篇 → dist/posts/<id>/index.html');
     console.log('   标签 ' + tagGroups.length + ' 个 → dist/tags/<标签>/index.html');
-    console.log('   dist/sitemap.xml（' + (posts.length + 1 + tagGroups.length) + ' 个地址）');
+    console.log('   dist/sitemap.xml（' + (posts.length + 2 + videos.length + tagGroups.length) + ' 个地址）');
     console.log('   dist/robots.txt');
+    videos.forEach(function (video, index) {
+        console.log('   · /movie/' + movieSlug(index) + '/  ' + (video.name || ''));
+    });
     posts.forEach(function (post) {
         console.log('   · /posts/' + post.id + '/  ' + (post.title || ''));
     });

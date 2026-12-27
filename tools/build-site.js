@@ -72,7 +72,7 @@ const PUBLISH_DIRS = [
     'fonts',
     'images',
     'music',        /* 音乐模块资源：tracks/ui/core/dock/player（音乐视图内嵌在首页 ?view=music） */
-    'movie',        /* 电影模块资源：loader.js（启动器，index.html 引一行）/ player.js / player.css（首次进入 ?view=movie 才加载） */
+    'movie',        /* 电影模块资源：loader.js（启动器，index.html 引一行）/ videos.js（片单数据）/ player.js / player.css（首次进入 ?view=movie 才加载） */
     'project_subpage',
 ];
 
@@ -99,9 +99,10 @@ const MUST_HAVE = [
     'css/desktop-cards.css',
     'js/desktop-cards.js',
     /* 电影模块全在 movie/ 里：index.html 只引 loader.js，首次进入 ?view=movie 时
-       再由它加载 player.css 与 player.js。缺了任何一个电影页都会打不开或裸着，
-       所以在这里点名，构建时就拦住。 */
+       再由它按序加载 videos.js（片单数据）与 player.js（播放器逻辑），样式走 player.css。
+       缺了任何一个电影页都会打不开或裸着，所以在这里点名，构建时就拦住。 */
     'movie/loader.js',
+    'movie/videos.js',
     'movie/player.js',
     'movie/player.css',
     'fonts/remixicon.woff2',

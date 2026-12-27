@@ -444,7 +444,9 @@
                （实测整站资源全 404）。
                为什么不能写死 '/'：file:// 下根是 file:///C:/…/，写死会让本地预览失效。 */
             const SITE_BASE_URL = (function () {
-                const matched = /^(.*?)\/posts\/\d+\/?$/.exec(window.location.pathname);
+                /* 目录形式的站内页面：文章页 /posts/<id>/、电影页 /movie/ 与影片页 /movie/<序号>/。
+                   它们都在根下面一层（或两层），资源要按站点根解析。 */
+                const matched = /^(.*?)\/(?:posts\/\d+|movie(?:\/\d+)?)(?:\/(?:index\.html)?)?$/i.exec(window.location.pathname);
                 try {
                     return new URL(matched ? matched[1] + '/' : './', window.location.href).href;
                 } catch (e) {
@@ -554,6 +556,16 @@
                 return matched ? parseInt(matched[1], 10) : null;
             }
 
+            // 当前地址是不是电影页（/movie/ 或 /movie/01/ 这种影片页），是就返回 true
+            function isMoviePagePath() {
+                return /\/movie(?:\/(?:\d+\/?)?(?:index\.html)?)?$/i.test(window.location.pathname);
+            }
+
+            // 当前地址是不是某部影片（/movie/<序号>/），是就交给播放器按序号载入
+            function isMovieVideoPath() {
+                return /\/movie\/\d+\/?$/i.test(window.location.pathname);
+            }
+
             function buildArticleUrl(id) {
                 return siteBaseUrl() + 'posts/' + id + '/';
             }
@@ -634,13 +646,24 @@
                     }
                     return;
                 }
+                /* 电影页同样用目录地址 /movie/（静态页由 tools/build-posts.js 生成，
+                   可复制、刷新直接落到电影视图）；正在看某部影片时地址是 /movie/<序号>/，
+                   具体序号由播放器维护，这里不要把它改回 /movie/。 */
+                if (currentView === 'movie') {
+                    if (isMovieVideoPath()) return;
+                    const moviePath = siteBasePath() + 'movie/';
+                    if (moviePath !== window.location.pathname + window.location.search) {
+                        history.replaceState(history.state, '', moviePath);
+                    }
+                    return;
+                }
                 const url = new URL(window.location.href);
                 /* 从文章页离开时把路径收回站点根：这时 pathname 还停在
                    /posts/<id>/ 上，不重置的话首页会变成 /posts/<id>/?view=blog */
                 url.pathname = siteBasePath();
                 url.searchParams.delete(ARTICLE_PARAM);
                 if (currentView === 'about' || currentView === 'archive' || currentView === 'tweaks'
-                    || currentView === 'tags' || currentView === 'music' || currentView === 'movie'
+                    || currentView === 'tags' || currentView === 'music'
                     || currentView === 'feedback' || currentView === 'thanks'
                     || currentView === 'comments') {
                     url.searchParams.set(VIEW_PARAM, currentView);
@@ -671,6 +694,12 @@
                     url.searchParams.delete(COMMENTS_TITLE_PARAM);
                 }
                 url.hash = '';
+                /* 离开文章 / 电影后标题回到站点默认；文章标题由 openArticle 维护，
+                   电影标题由播放器维护，这两条都在上面提前 return 了。 */
+                if (currentView !== 'article') {
+                    const siteNameMeta = document.querySelector('meta[property="og:site_name"]');
+                    document.title = (siteNameMeta && siteNameMeta.getAttribute('content')) || 'Annie · 个人博客';
+                }
                 const next = url.pathname + url.search;
                 const current = window.location.pathname + window.location.search;
                 if (next !== current) {
@@ -909,6 +938,7 @@
             // 缩略图，不能代替用户点）。所以这里只能：先复制链接，
             // 再弹引导浮层指向分享入口，让用户自己完成分享。
             let wechatGuideHideTimer = null;
+            let wechatSharedUrl = '';
 
             // Windows / macOS 桌面版微信的分享入口在窗口左上角（「···」在左边），
             // 手机端（iOS / Android / 鸿蒙）才在右上角。这里按 UA 区分，
@@ -978,15 +1008,28 @@
                 }, 240);
             }
 
-            // 微信内分享：复制链接 + 引导浮层
-            function shareInWeChat(post) {
-                const url = buildArticleUrl(post.id);
-                Promise.resolve(copyLink(url)).then(function (ok) {
+            // 微信内分享：复制链接 + 引导浮层（记下这次分享的链接，供「再次复制」用）
+            function shareLinkInWeChat(url) {
+                const target = String(url || '');
+                wechatSharedUrl = target;
+                Promise.resolve(copyLink(target)).then(function (ok) {
                     openWechatShareGuide();
                     // 复制失败时不谎称「已复制」，浮层里还有「再次复制链接」可以补救
                     if (!ok) showToast('链接复制失败，可长按地址栏手动复制', true);
                 });
             }
+
+            function shareInWeChat(post) {
+                shareLinkInWeChat(buildArticleUrl(post.id));
+            }
+
+            /* 供其它模块（电影页等）复用同一条通道：是微信内置浏览器就返回 true，
+               内部复制链接并弹出引导浮层；不是微信返回 false，由调用方走系统分享 / 复制。 */
+            window.AnnieShareInWeChat = function (url) {
+                if (!isWeChatBrowser()) return false;
+                shareLinkInWeChat(url);
+                return true;
+            };
 
             // 分享文章：微信内走引导浮层，其它浏览器优先唤起系统分享面板；
             // 面板不可用、或被浏览器拒绝时，自动退回「复制链接」，
@@ -6344,12 +6387,12 @@
                 wechatShareGuide.addEventListener('click', function(e) {
                     if (e.target === wechatShareGuide) closeWechatShareGuide();
                 });
-                // 浮层里的「再次复制链接」：复制当前文章链接
+                // 浮层里的「再次复制链接」：复制这次分享的链接（文章或其它模块传进来的影片链接）
                 if (wechatShareGuideCopy) {
                     wechatShareGuideCopy.addEventListener('click', function() {
                         const post = blogPosts.find(item => item.id === currentArticleId);
-                        if (!post) return;
-                        const url = buildArticleUrl(post.id);
+                        const url = wechatSharedUrl || (post ? buildArticleUrl(post.id) : '');
+                        if (!url) return;
                         Promise.resolve(copyLink(url)).then(function(ok) {
                             showToast(ok ? '链接已复制，粘贴给好友即可' : '链接复制失败，可长按地址栏手动复制', !ok);
                         });
@@ -6861,7 +6904,7 @@
                     scrollToHashTarget();
                     return;
                 }
-                // 链接里的 id 不存在（文章被删了、链接被改过）时，
+                // 旧链接里的 id 不存在（文章被删了、链接被改过）时，
                 // 清掉参数并回到首页，避免地址栏留着一个无效值
                 if (urlArticleId !== null && !urlPost) {
                     const clean = new URL(window.location.href);
@@ -6870,6 +6913,14 @@
                     clean.searchParams.delete(ARTICLE_PARAM);
                     clean.hash = '';
                     history.replaceState(history.state, '', clean.pathname + clean.search);
+                }
+
+                /* 电影页的正式地址是 /movie/ 与 /movie/<序号>/（静态页由 tools/build-posts.js 生成）。
+                   直接打开 / 刷新 / 从分享链接进入都落到电影视图；旧 ?view=movie 不再兼容。 */
+                if (isMoviePagePath()) {
+                    switchView('movie');
+                    playReturnEnterAnimation();
+                    return;
                 }
 
                 // 关于 / 归档 / 折腾 / 反馈 / 提交成功 / 评论 也可以通过 ?view=xxx 直接打开，
@@ -6898,7 +6949,7 @@
                     return;
                 }
                 if (urlView === 'about' || urlView === 'archive' || urlView === 'tweaks'
-                    || urlView === 'tags' || urlView === 'music' || urlView === 'movie' || urlView === 'comments') {
+                    || urlView === 'tags' || urlView === 'music' || urlView === 'comments') {
                     // 评论的文章信息跟着地址栏走，直接打开也能带上
                     if (urlView === 'comments') applyCommentsContext(readCommentsContextFromUrl());
                     switchView(urlView);

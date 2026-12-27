@@ -467,7 +467,7 @@
         var track = currentTrack();
         if (!track) {
             if (el.title) el.title.textContent = '还没有曲目';
-            if (el.meta) el.meta.textContent = '在 music/tracks.js 里加一首';
+            if (el.meta) el.meta.textContent = '';
             return;
         }
 

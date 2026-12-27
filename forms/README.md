@@ -35,8 +35,8 @@
 |---|---|---|
 | `js/feedback-view.js` | 站内反馈视图 `?view=feedback` 的表单标记与提交逻辑 | `access_key`、`api.web3forms.com` |
 | `project_subpage/blog/submission.html` | 电影投稿表单（被 `movie/player.js` 的投稿浮窗用 iframe 打开；内嵌时上报高度、点空白处回传关闭） | `access_key`、`api.web3forms.com`、`is-embedded` |
-| `movie/loader.js` | 电影模块启动器：index.html 只引这一行，首次进入 `?view=movie` 才加载 `movie/player.css` 与 `movie/player.js` | `movie/player.js`、`movie/player.css` |
-| `movie/player.js` | 电影模块（站内视图 `?view=movie`）：播放器、片单、联系 / 投稿浮窗与视图标记（标记 / 样式 / 逻辑全在 `movie/`，主干不写电影内容） | `SUBMIT_PAGE`、`annie-movie-submission` |
+| `movie/loader.js` | 电影模块启动器：index.html 只引这一行，首次进入电影页（`/movie/` 或 `/movie/01/`）才加载 `movie/player.css` 与 `movie/player.js` | `movie/player.js`、`movie/player.css` |
+| `movie/player.js` | 电影模块（`/movie/`、每部影片 `/movie/<两位序号>/`）：播放器、片单、联系 / 投稿浮窗与视图标记（标记 / 样式 / 逻辑全在 `movie/`，主干不写电影内容） | `SUBMIT_PAGE`、`annie-movie-submission` |
 | `js/script.js` | 反馈视图的按需注入、`?view=feedback` 路由、卡片「⋯」菜单里的入口；电影视图只做显隐切换（模块加载在 `movie/loader.js`） | `ensureFeedbackView`、`'feedback'` |
 | `css/feedback-view.css` | 反馈视图与感谢页样式 | — |
 

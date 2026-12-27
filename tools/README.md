@@ -92,6 +92,7 @@ npm run build
 | `update-icons.bat` | 手动重新裁剪图标（平时钩子会自动跑，一般不用） | `[OK] Icon subset rebuilt and verified.` | `[FAILED] Subset generation failed ...` |
 | `install-hooks.bat` | 重新 clone 仓库后补装钩子（`setup.bat` 已包含） | `[OK] pre-commit hook installed.` | `[X] Not a git repository root` |
 | `check-icons.bat` | 只想检查图标名有没有写错（**不需要 Python**） | 三行 `[OK]` | `[X] 图标名不存在 ...` 并指出文件行号 |
+| `..\检测电影黑边.bat`（仓库根） | 新增电影片源后测内嵌黑边并写入 `crop`：输片名 / 多个片名 / `--all`（直接回车 = `--all`） | `[完成] 片名 ...` + `[OK] Done.` | `[X] Failed` + 具体报错 |
 | `..\新建文章.bat`（仓库根） | 写新文章：问标题 / 标签 → 建 md → 打开编辑器 | `✓ 已创建 posts/xx-标题.md` | `[X] 没生成成功` 或 `Node.js not found` |
 
 > `update-icons.bat` 首次运行如果发现没装 `fonttools`，会自己 `pip install`（十几秒），之后再跑是秒过。
@@ -169,6 +170,7 @@ fonts/icons.css + remixicon.woff2     ← 子集（发布，页面实际加载�
 | `build-posts.js` | 给每篇公开文章生成 `/posts/<id>/` 静态页，并写出 `sitemap.xml` + `robots.txt`（必须在 `build-site.js` 之后） |
 | `minify.js` | 压缩 `dist/` 里的 JS 和 CSS（删注释/空白，**不重命名**）。需要 `npm install`，必须最后跑 |
 | `check-icons.js` | 查 CDN 残留 / 图标名是否存在 / 页面是否漏引 `style.css` |
+| `detect-movie-crop.js` | 测电影片源自带黑边（内嵌在像素里的上下 / 左右黑边），自动写 / 更新 / 移除 `movie/videos.js` 的 `crop`（检测不到内嵌黑边会移除旧 crop 并提示）：`node tools/detect-movie-crop.js 片名` 或 `--all`（也可双击根目录 `检测电影黑边.bat`）；需要本机 Chrome / Edge（`CHROME_PATH` 可指定），无头截图复用固定 profile |
 | `subset-icons.py` | 图标子集生成器（扫全站 `ri-*` → 裁字体 → 重写 `icons.css` → 复核 cmap） |
 | `precommit-icons.js` | git 钩子的实际逻辑：暂存区有 `.html/.js` 就先重生成并 `git add` 字体 |
 | `hooks/pre-commit` | 钩子入口（两行 sh） |

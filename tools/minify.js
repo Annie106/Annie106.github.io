@@ -76,7 +76,8 @@ const ASSERTIONS = {
     'music/ui.js': ['AnnieMusicUI'],
     'music/tracks.js': ['window.ANNIE_MUSIC_TRACKS'],
     /* 电影模块：入口名 / 资源路径被改名或压没，电影视图会静默挂不上 */
-    'movie/loader.js': ['movie/player.js', 'movie/player.css', 'AnnieMovie'],
+    'movie/loader.js': ['movie/videos.js', 'movie/player.js', 'movie/player.css', 'AnnieMovie'],
+    'movie/videos.js': ['window.ANNIE_MOVIE_VIDEOS'],
     'movie/player.js': ['window.AnnieMovie', 'VIDEO_LIST'],
     'movie/player.css': ['#view-movie', '.movie-submission-panel'],
     'js/script.js': ['function openArticle', 'function switchView'],
