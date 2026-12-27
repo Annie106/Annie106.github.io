@@ -1389,7 +1389,9 @@
             .movie-error-panel {
                 width: 100%;
                 max-height: calc(100dvh - 24px);
-                padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
+                /* 底部多留一段距离：安卓微信 WebView 的安全区经常是 0，
+                   避免按钮贴着系统底部导航条 / 手势条 */
+                padding: 18px 18px calc(26px + env(safe-area-inset-bottom, 0px));
                 border-radius: 18px 18px 0 0;
                 border-left: 0;
                 border-right: 0;

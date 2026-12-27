@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="robots" content="noindex,nofollow">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>电影加载 / 报错测试</title>
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../movie/player.css">
+    <style>
+        .mv-test-wrap {
+            width: 100%;
+            max-width: 1320px;
+            margin: 0 auto;
+            padding: 24px 0 64px;
+        }
+        .mv-test-head {
+            margin-bottom: 18px;
+            padding: 0 4px;
+        }
+        .mv-test-kicker {
+            margin: 0 0 6px;
+            font-size: .72rem;
+            font-weight: 700;
+            letter-spacing: .14em;
+            color: var(--color-text-tertiary);
+        }
+        .mv-test-head h1 {
+            margin: 0 0 8px;
+            font-size: clamp(1.5rem, 3vw, 2rem);
+            line-height: 1.25;
+            color: var(--color-text-primary);
+        }
+        .mv-test-lead {
+            margin: 0 0 14px;
+            font-size: .88rem;
+            line-height: 1.7;
+            color: var(--color-text-secondary);
+        }
+        .mv-test-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+        .mv-test-btn {
+            padding: 9px 14px;
+            border: 1px solid var(--color-border);
+            border-radius: 10px;
+            background: var(--color-surface);
+            color: var(--color-text-primary);
+            font: inherit;
+            font-size: .82rem;
+            font-weight: 600;
+            line-height: 1.3;
+            cursor: pointer;
+        }
+        .mv-test-btn:hover:not(:disabled) { border-color: var(--color-text-tertiary); }
+        .mv-test-btn:disabled { opacity: .45; cursor: not-allowed; }
+        .mv-test-btn--primary {
+            border-color: var(--color-text-primary);
+            background: var(--color-text-primary);
+            color: var(--color-bg);
+        }
+        .mv-test-tip {
+            margin: 0;
+            font-size: .78rem;
+            line-height: 1.65;
+            color: var(--color-text-tertiary);
+        }
+        .mv-test-note {
+            margin: 10px 0 0;
+            padding: 10px 12px;
+            border: 1px solid var(--color-border);
+            border-radius: 10px;
+            background: var(--color-surface);
+            font-size: .78rem;
+            line-height: 1.7;
+            color: var(--color-text-secondary);
+        }
+        .mv-test-note code {
+            padding: 1px 5px;
+            border-radius: 5px;
+            background: var(--color-tag-bg);
+            font-size: .92em;
+        }
+        .mv-test-status {
+            margin-bottom: 18px;
+            padding: 12px 14px;
+            border: 1px solid var(--color-border);
+            border-radius: 12px;
+            background: var(--color-surface);
+            color: var(--color-text-primary);
+        }
+        .mv-test-status-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: baseline;
+            gap: 8px;
+            font-size: .84rem;
+        }
+        .mv-test-status-row span { color: var(--color-text-tertiary); }
+        .mv-test-status-row strong { font-weight: 700; }
+        .mv-test-detail {
+            margin: 10px 0 0;
+            padding: 10px 12px;
+            border: 1px solid var(--color-border);
+            border-radius: 10px;
+            background: var(--color-bg);
+            font: 12px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            color: var(--color-text-secondary);
+            white-space: pre-wrap;
+            word-break: break-word;
+            min-height: 1.6em;
+        }
+        .mv-test-detail:empty::before {
+            content: "（还没有点场景，或当前没有报错详情）";
+            color: var(--color-text-tertiary);
+            font-family: var(--font-sans);
+        }
+    </style>
+</head>
+<body>
+<main class="mv-test-wrap">
+    <header class="mv-test-head">
+        <p class="mv-test-kicker">// MOVIE TEST PAGE</p>
+        <h1>电影加载 / 报错测试</h1>
+        <p class="mv-test-lead">
+            用本地 Service Worker 拦截模拟视频请求，验证不同加载结果下的报错浮窗与错误详情。
+            点下面任一场景按钮即可在播放器里加载对应测试片源。
+        </p>
+        <div class="mv-test-actions">
+            <button class="mv-test-btn" type="button" data-scene="0">立即报错（&lt; 5 秒）</button>
+            <button class="mv-test-btn" type="button" data-scene="1">3 秒后报错（&lt; 5 秒）</button>
+            <button class="mv-test-btn mv-test-btn--primary" type="button" data-scene="2">6 秒后报错（&gt; 5 秒）</button>
+            <button class="mv-test-btn" type="button" data-scene="3">30 秒无响应（链接超时）</button>
+            <button class="mv-test-btn" type="button" data-scene="4">正常 CDN 片源</button>
+            <button class="mv-test-btn" type="button" id="testCloseOverlay">关闭当前报错</button>
+            <button class="mv-test-btn" type="button" id="testToggleTheme">切换深浅色</button>
+        </div>
+        <p class="mv-test-note">
+            预期：立即 / 3 秒报错只显示真实 <code>MEDIA_ERR_*</code> 详情；
+            6 秒报错额外多一行 <code>本次等待时间：约 6.x 秒</code>；
+            30 秒无响应约 30 秒后弹出报错，详情只有 <code>链接超时</code>，不显示 <code>MediaError</code> / <code>networkState</code>。
+        </p>
+        <p class="mv-test-tip">
+            提示：Service Worker 只在 <code>http://localhost</code> / <code>http://127.0.0.1</code> 下可用；
+            请在仓库根目录运行本地服务器后打开本页（例如 <code>python -m http.server 8000</code>），不要用 file:// 直接打开。
+        </p>
+    </header>
+
+    <section class="mv-test-status" aria-live="polite">
+        <div class="mv-test-status-row">
+            <span>当前状态</span>
+            <strong id="testState">正在准备 Service Worker…</strong>
+        </div>
+        <pre class="mv-test-detail" id="testDetail"></pre>
+    </section>
+
+    <div id="view-movie" class="view active-view" style="display:block;"></div>
+</main>
+
+<script src="../js/copyToClipboard.js"></script>
+<script>
+    (function () {
+        'use strict';
+
+        /* 测试片源地址都指向本页作用域下的 mock/，由 movie-test-sw.js 拦截。
+           页面后来即使被 player.js 改写到 /movie/0X/，也不会影响这些绝对地址。 */
+        function mockUrl(name) {
+            return new URL('mock/' + name, window.location.href).href;
+        }
+
+        window.ANNIE_MOVIE_VIDEOS = [
+            {
+                name: '立即报错',
+                url: mockUrl('fail-now.mp4'),
+                desc: '模拟视频请求立即失败（不到 5 秒）：报错详情只显示真实错误，不带本次等待时间。'
+            },
+            {
+                name: '3 秒后报错',
+                url: mockUrl('delay-fail-3000.mp4'),
+                desc: '模拟等待 3 秒后失败（不到 5 秒）：报错详情不追加本次等待时间。'
+            },
+            {
+                name: '6 秒后报错',
+                url: mockUrl('delay-fail-6000.mp4'),
+                desc: '模拟等待 6 秒后失败（超过 5 秒）：报错详情里多一行「本次等待时间：约 6.x 秒」。'
+            },
+            {
+                name: '30 秒无响应',
+                url: mockUrl('hang.mp4'),
+                desc: '模拟请求挂起、既不返回也不报错：约 30 秒后弹出「播放失败」，详情只有「链接超时」。'
+            },
+            {
+                name: '正常 CDN 片源',
+                url: 'https://cdn.rlax.cn/s/di3.mp4',
+                desc: '真实片源，确认正常加载 / 播放不受测试页影响（需要能访问 CDN）。'
+            }
+        ];
+
+        /* 测试页不跳去 /movie/01/（根目录直接起服务器时那里不存在），
+           只拦掉播放器同步影片地址的那次 replaceState；分享等行为仍按真实 baseUrl 生成链接。 */
+        const rawReplaceState = history.replaceState.bind(history);
+        history.replaceState = function (state, title, url) {
+            try {
+                if (typeof url === 'string') {
+                    const next = new URL(url, window.location.href);
+                    if (/\/movie\/\d+\/?$/.test(next.pathname)) return;
+                }
+            } catch (e) {}
+            return rawReplaceState(state, title, url);
+        };
+    })();
+</script>
+<script src="../movie/player.js"></script>
+<script>
+    (function () {
+        'use strict';
+
+        const stateEl = document.getElementById('testState');
+        const detailEl = document.getElementById('testDetail');
+        const sceneBtns = Array.prototype.slice.call(document.querySelectorAll('[data-scene]'));
+        const closeBtn = document.getElementById('testCloseOverlay');
+        const themeBtn = document.getElementById('testToggleTheme');
+
+        let currentSceneName = '';
+        let startedAt = 0;
+        let swReady = false;
+
+        function setState(text) {
+            if (stateEl) stateEl.textContent = text;
+        }
+
+        function bootPlayer() {
+            const base = new URL('../', window.location.href).href;
+            window.AnnieMovie.mount({ siteBaseUrl: base });
+            window.AnnieMovie.show();
+        }
+
+        sceneBtns.forEach(function (btn) {
+            btn.disabled = true;
+            btn.addEventListener('click', function () {
+                if (!window.AnnieMovie || !swReady) return;
+                const index = parseInt(btn.getAttribute('data-scene'), 10);
+                currentSceneName = btn.textContent.trim();
+                startedAt = performance.now();
+                window.AnnieMovie.playIndex(index);
+            });
+        });
+
+        closeBtn.addEventListener('click', function () {
+            const close = document.getElementById('movieErrorClose');
+            if (close) close.click();
+            currentSceneName = '';
+            startedAt = 0;
+        });
+
+        themeBtn.addEventListener('click', function () {
+            const root = document.documentElement;
+            root.setAttribute('data-theme', root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+        });
+
+        /* 状态栏：轮询浮窗与详情，避免依赖播放器内部变量 */
+        let lastState = '';
+        let lastDetail = '';
+        function updateStatus() {
+            const overlayEl = document.getElementById('overlay');
+            const open = !!(overlayEl && !overlayEl.hidden && overlayEl.classList.contains('is-open'));
+            const titleEl = document.getElementById('ovTitle');
+            const popupDetailEl = document.getElementById('ovDetail');
+
+            let state;
+            if (open) {
+                state = '报错浮窗已弹出：' + (titleEl ? titleEl.textContent : '');
+                if (currentSceneName) state += '  ·  ' + currentSceneName;
+            } else if (!swReady) {
+                state = '正在准备 Service Worker…（若一直停在这里，请确认用 localhost / 127.0.0.1 打开）';
+            } else if (startedAt) {
+                const waited = ((performance.now() - startedAt) / 1000).toFixed(1);
+                state = currentSceneName + '  ·  已等待 ' + waited + ' 秒';
+            } else {
+                state = 'Service Worker 已就绪，点上方场景开始测试';
+            }
+
+            if (state !== lastState) {
+                lastState = state;
+                stateEl.textContent = state;
+            }
+            const detail = open && popupDetailEl ? popupDetailEl.textContent : '';
+            if (detail !== lastDetail) {
+                lastDetail = detail;
+                detailEl.textContent = detail;
+            }
+        }
+        window.setInterval(updateStatus, 150);
+        updateStatus();
+
+        bootPlayer();
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('./movie-test-sw.js', { scope: './' })
+                .then(function () { return navigator.serviceWorker.ready; })
+                .then(function () {
+                    swReady = true;
+                    sceneBtns.forEach(function (btn) { btn.disabled = false; });
+                    updateStatus();
+                })
+                .catch(function (error) {
+                    swReady = false;
+                    setState('Service Worker 注册失败：' + (error && error.message ? error.message : error));
+                });
+        } else {
+            setState('当前环境不支持 Service Worker，请用 http://localhost / http://127.0.0.1 打开');
+        }
+    })();
+</script>
+</body>
+</html>

@@ -81,7 +81,13 @@
     const TAP_HIDE_DELAY = 3000;        // 单击画面调出功能栏后停留 3 秒（桌面 / 手机统一）
     const MOBILE_HIDE_DELAY = 7000;     // 移动端：操作功能栏后 7 秒自动隐藏
     const DOUBLE_TAP_DELAY = 280;
-    const WATCHDOG_TIMEOUT = 60000;     // 60 秒还没出元数据就当播放失败
+    /* 水印的设计基准宽度：桌面 1280 宽时播放器画面约 920px，此时保持原尺寸；
+       其它屏幕 / 全屏 / 网页全屏按实际可见画面宽度等比缩放。 */
+    const WATERMARK_BASE_WIDTH = 920;
+    /* 真实报错出现时，如果本次加载已经等了超过 5 秒，在报错详情里附上实际等待时间 */
+    const LOAD_WAIT_REPORT_MS = 5000;
+    /* 兜底：30 秒仍没有任何信息 / 报错时，提示链接超时 */
+    const LOAD_FALLBACK_TIMEOUT = 30000;
     const LOADING_SHOW_DELAY = 180;     // 加载动画延迟露出：秒开 / 快速 seek 时闪一下的根源
     const RESUME_MIN_TIME = 5;          // 历史进度至少 5 秒才提示「回到上次观看」
     const RESUME_END_GAP = 3;           // 距结尾 3 秒内视为已看完，不再提示
@@ -513,10 +519,8 @@
     let speedPanelOpen = false;
     let volWarned = false;
     let switching = false;
-    let timedOut = false;
     let currentRate = 1;
     let index = -1;
-    let watchdog = 0;
     let toastTimer = 0;
     let lastTapTime = 0;
     let tapTimer = 0;
@@ -542,6 +546,8 @@
     let movieHistory = [];
     let historySyncTimer = 0;
     let currentPlayStarted = false;
+    let loadStartedAt = 0;         // 本次加载开始时刻（真实报错时用来算等待时间）
+    let loadFallbackTimer = 0;     // 30 秒无信息 / 无报错的兜底计时器
     let historyLoaded = false;
     /* 签名直链续期用：本轮 src 有没有拿到过元数据 / 已续过几次 / 正在续 / 续播要用的进度与播放意图 */
     let sourceReady = false;
@@ -634,6 +640,8 @@
             3: '视频解码失败',
             4: '视频源不受支持或无法加载'
         };
+        /* 没有任何报错信息时，详情只提示链接超时，不伪造 MediaError / 状态行 */
+        if (!err && !extra) return '链接超时';
         if (err) {
             let line = (codeNames[err.code] || 'MediaError') + ' (code ' + (err.code || 0) + ')';
             if (codeDesc[err.code]) line += '：' + codeDesc[err.code];
@@ -672,7 +680,10 @@
         document.documentElement.classList.add('movie-error-open');
         document.body.classList.add('movie-error-open');
         document.addEventListener('keydown', onErrorKeydown, true);
-        const target = ovBtns.querySelector('.ov-btn') || errorClose;
+        /* 焦点落在浮窗面板本身（不是第一个按钮）：手机端程序化聚焦按钮会触发
+           :focus-visible，给「复制报错信息」套上一圈白色焦点环；面板自带 tabindex=-1。 */
+        const errorPanel = $('movieErrorPanel') || overlay.querySelector('.movie-error-panel');
+        const target = errorPanel || errorClose;
         if (target) {
             try { target.focus({ preventScroll: true }); } catch (e) {}
         }
@@ -761,14 +772,70 @@
         showOverlay();
     }
 
+    /* 真实报错出现时，若本次加载等待已超过 5 秒，附一行「本次等待时间：X 秒」
+       （不写固定超时文案，只记实际等了多久）。 */
+    function withLoadWaitTime(extra) {
+        const base = extra || '';
+        if (!loadStartedAt) return base;
+        const waited = Date.now() - loadStartedAt;
+        if (!(waited > LOAD_WAIT_REPORT_MS)) return base;
+        const line = '本次等待时间：' + (waited / 1000).toFixed(1) + ' 秒';
+        return base ? base + '\n' + line : line;
+    }
+
+    /* 30 秒兜底：没有拿到任何视频信息、也没有真实报错时提示链接超时。
+       错误详情只写「链接超时」，不附带 MediaError / networkState 等空信息。 */
+    async function showLinkTimeout() {
+        if (!active) return;
+        if (!(video.currentSrc || video.src)) return;
+        if (video.error) { showPlaybackError(); return; }
+        const detail = '链接超时';
+        console.error('[movie] 播放失败\n' + detail);
+        await exitFullscreenIfNeeded();
+        if (!active) return;
+        hidePlayIcon();
+        hideLoading();
+        openOverlay({
+            icon: '⚠️',
+            title: '播放失败',
+            detail: detail,
+            contact: true,
+            buttons: [
+                {
+                    label: '复制报错信息', icon: 'copy', onClick: function () {
+                        copyErrorInfo(this);
+                    }
+                },
+                {
+                    label: '关闭', icon: 'close', ghost: true, onClick: function () {
+                        closeErrorOverlay();
+                    }
+                }
+            ]
+        });
+    }
+    function clearLoadFallback() {
+        if (loadFallbackTimer) {
+            clearTimeout(loadFallbackTimer);
+            loadFallbackTimer = 0;
+        }
+    }
+    function armLoadFallback() {
+        clearLoadFallback();
+        loadFallbackTimer = setTimeout(function () {
+            loadFallbackTimer = 0;
+            if (!active || index < 0) return;
+            if (video.readyState >= 1 || sourceReady || video.error) return;
+            if (overlay && !overlay.hidden && overlay.classList.contains('is-open')) return;
+            showLinkTimeout();
+        }, LOAD_FALLBACK_TIMEOUT);
+    }
+
     async function showPlaybackError(extra) {
-        const wasTimeout = timedOut;
-        timedOut = false;
-        clearTimeout(watchdog);
         if (!active) return;
         if (!(video.currentSrc || video.src)) return;
 
-        const detail = buildErrorDetail(wasTimeout ? '加载超时：等待 60 秒仍未出画面' : (extra || ''));
+        const detail = buildErrorDetail(withLoadWaitTime(extra));
         console.error('[movie] 播放失败\n' + detail);
 
         await exitFullscreenIfNeeded();
@@ -821,9 +888,9 @@
         unsupportedNotified = true;
         clearTimeout(noPictureTimer);
         noPictureTimer = 0;
-        clearTimeout(watchdog);
+        clearLoadFallback();
 
-        const detail = buildErrorDetail(reason || '浏览器没有解码出视频画面（videoWidth = 0）');
+        const detail = buildErrorDetail(withLoadWaitTime(reason || '浏览器没有解码出视频画面（videoWidth = 0）'));
         console.error('[movie] 此浏览器不支持该视频格式\n' + detail);
 
         try { video.pause(); } catch (e) {}
@@ -868,31 +935,28 @@
 
         const resumeTime = (video.currentTime > 0.5 ? video.currentTime : lastKnownTime) || 0;
         const shouldResume = lastWasPlaying && !video.ended;
-        let settled = false;
 
         sourceRefreshCount++;
         refreshingSource = true;
-        clearTimeout(watchdog);
         clearTimeout(noPictureTimer);
         noPictureTimer = 0;
         unsupportedNotified = false;
-        timedOut = false;
 
         switching = true;
         try { video.pause(); } catch (e) {}
+        loadStartedAt = Date.now();
         video.src = toPlayableUrl(item.url, Date.now());
         try { video.playbackRate = currentRate; } catch (e) {}
         try { video.load(); } catch (e) {}
         switching = false;
 
         showLoading();
+        armLoadFallback();
 
         const onMeta = function () {
             video.removeEventListener('loadedmetadata', onMeta);
             if (pendingRefreshMeta === onMeta) pendingRefreshMeta = null;
-            settled = true;
             sourceRefreshCount = 0;
-            clearTimeout(watchdog);
             clearTimeout(noPictureTimer);
             noPictureTimer = 0;
             if (resumeTime > 0.2) {
@@ -920,14 +984,6 @@
         };
         pendingRefreshMeta = onMeta;
         video.addEventListener('loadedmetadata', onMeta);
-
-        watchdog = setTimeout(function () {
-            if (!settled && video.readyState < 1) {
-                refreshingSource = false;
-                timedOut = true;
-                showPlaybackError();
-            }
-        }, WATCHDOG_TIMEOUT);
         return true;
     }
 
@@ -1836,9 +1892,7 @@
 
         hideOverlay();
         hidePlayIcon();
-        clearTimeout(watchdog);
         clearTimeout(pauseIconTimer);
-        timedOut = false;
 
         showLoading();
 
@@ -1853,11 +1907,13 @@
         timeCurrent.textContent = '00:00';
         timeTotal.textContent = '00:00';
 
+        loadStartedAt = Date.now();
         video.src = toPlayableUrl(item.url, Date.now());
         try { video.playbackRate = currentRate; } catch (e) {}
         try { video.load(); } catch (e) {}
         if (!wantPlay) { try { video.pause(); } catch (e) {} }
         switching = false;
+        armLoadFallback();
 
         updatePlayBtn();
 
@@ -1897,13 +1953,6 @@
                 fallBackToPaused();
             }
         }
-
-        watchdog = setTimeout(function () {
-            if (video.readyState < 1) {
-                timedOut = true;
-                showPlaybackError();
-            }
-        }, WATCHDOG_TIMEOUT);
     }
 
     /* =========================================================
@@ -2058,12 +2107,16 @@
                 const pw = right - left;
                 const ph = bottom - top;
                 if (pw > 0 && ph > 0) {
-                    /* 常规画面保持原来的 30 / 20 内边距；只有画面很窄时才收边并等比缩小 */
-                    const insetX = Math.min(30, pw * 0.12);
-                    const insetY = Math.min(20, ph * 0.10);
+                    /* 水印按可见画面宽度等比缩放：桌面 / 手机 / 全屏 / 网页全屏下
+                       占画面的比例一致；内边距也一起缩放。画面太窄时再兜底不超出画面。 */
+                    const sizeRatio = pw / WATERMARK_BASE_WIDTH;
+                    const insetX = 30 * sizeRatio;
+                    const insetY = 20 * sizeRatio;
                     const textW = watermark.offsetWidth || 0;
                     const maxW = pw - insetX * 2;
-                    const fitScale = textW > 0 && maxW > 0 ? Math.min(1, maxW / textW) : 1;
+                    const fitScale = textW > 0 && maxW > 0
+                        ? Math.min(sizeRatio, maxW / textW)
+                        : sizeRatio;
                     watermarkState.left = (left - fr.left + insetX).toFixed(2) + 'px';
                     watermarkState.top = (top - fr.top + insetY).toFixed(2) + 'px';
                     watermarkState.scale = fitScale.toFixed(3);
@@ -2088,7 +2141,7 @@
     function resetPlayer() {
         exitFullscreenIfNeeded();
         clearWebFullscreen();
-        clearTimeout(watchdog);
+        clearLoadFallback();
         clearTimeout(barTimer);
         clearTimeout(toastTimer);
         clearTimeout(pauseIconTimer);
@@ -2112,10 +2165,10 @@
         lastWasPlaying = false;
         resetPictureWatch();
 
-        timedOut = false;
         switching = false;
         dragging = false;
         index = -1;
+        loadStartedAt = 0;
         resumeCandidate = null;
         resumePromptShown = false;
         resumePromptDismissed = false;
@@ -2190,7 +2243,7 @@
         scheduleWatermarkLayout();
         closeSubmission(true, true);
         closeContact(true, true);
-        clearTimeout(watchdog);
+        clearLoadFallback();
         clearTimeout(barTimer);
         clearTimeout(toastTimer);
         clearTimeout(pauseIconTimer);
@@ -2233,7 +2286,7 @@
         try { video.load(); } catch (e) {}
         index = -1;
         switching = false;
-        timedOut = false;
+        loadStartedAt = 0;
         resetPictureWatch();
         clearTimeout(stateEmitTimer);
         stateEmitTimer = 0;
@@ -2543,7 +2596,12 @@
             recordHistory(false);
         });
         video.addEventListener('progress', updateBuffer);
-        video.addEventListener('loadedmetadata', function () { sourceReady = true; updateProgress(); updateBuffer(); });
+        video.addEventListener('loadedmetadata', function () {
+            sourceReady = true;
+            clearLoadFallback();
+            updateProgress();
+            updateBuffer();
+        });
         video.addEventListener('durationchange', function () { updateProgress(); updateBuffer(); });
         video.addEventListener('seeked', updateProgress);
 
@@ -2611,21 +2669,9 @@
             video.addEventListener(ev, hideLoading);
         });
 
-        /* watchdog 收尾：拿到元数据 / 有进度就收掉超时计时 */
-        video.addEventListener('loadedmetadata', function () { clearTimeout(watchdog); });
-        ['loadeddata', 'canplay', 'playing'].forEach(function (ev) {
-            video.addEventListener(ev, function () { clearTimeout(watchdog); });
-        });
-        video.addEventListener('suspend', function () {
-            if (video.readyState >= 1) clearTimeout(watchdog);
-        });
-        video.addEventListener('progress', function () {
-            if (video.readyState >= 1 || video.buffered.length > 0) clearTimeout(watchdog);
-        });
-
         /* 播放失败：统一入口；解码失败（MEDIA_ERR_DECODE）等同于「没有画面 → 格式不支持」 */
         video.addEventListener('error', function () {
-            clearTimeout(watchdog);
+            clearLoadFallback();
             hidePlayIcon();
             if (!(video.currentSrc || video.src)) return;
             /* 续期中的一次重试又失败了：清掉挂起回调，交给 tryRefreshPlaybackSource 决定再续还是报错 */
