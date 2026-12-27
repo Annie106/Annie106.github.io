@@ -1094,8 +1094,17 @@
         if (!item) return;
         const url = movieUrlForIndex(i);
         const title = item.name + ' · ' + siteDisplayTitle();
-        /* 微信内置浏览器：和文章分享同一条通道——复制链接 + 弹出「点右上角 ···」引导浮层 */
-        if (typeof window.AnnieShareInWeChat === 'function' && window.AnnieShareInWeChat(url)) return;
+        /* 微信内置浏览器：和文章分享同一条通道——复制链接 + 弹出「点右上角 ···」引导浮层。
+           微信顶部「分享给朋友」分享的是当前页面地址，所以未播放 / 看的是别的影片时，
+           先把页面切到这部影片（暂停态）并把地址同步成 /movie/0X/，再打开引导浮层。 */
+        const wechatBridge = window.AnnieShareInWeChat;
+        if (typeof wechatBridge === 'function'
+            && typeof wechatBridge.isWeChat === 'function'
+            && wechatBridge.isWeChat()) {
+            if (index !== i || readIndexFromMoviePath() !== i) loadOnly(i, false);
+            wechatBridge(url);
+            return;
+        }
         /* 其它浏览器优先唤起系统分享面板；不可用或被拒绝时退回复制链接
            （用户主动取消 AbortError 则不处理） */
         if (typeof navigator.share === 'function') {

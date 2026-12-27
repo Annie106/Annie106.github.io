@@ -985,6 +985,8 @@
             function openWechatShareGuide() {
                 if (!wechatShareGuide) return;
                 clearTimeout(wechatGuideHideTimer);
+                /* 记下当前滚动距离：锁滚动后 sticky 导航栏会失位，靠它平移回顶部 */
+                document.documentElement.style.setProperty('--wechat-guide-shift', Math.max(0, window.scrollY || 0) + 'px');
                 wechatShareGuide.hidden = false;
                 applyWechatGuideDirection();
                 document.documentElement.classList.add('wechat-guide-open');
@@ -1001,6 +1003,7 @@
                 wechatShareGuide.classList.remove('visible');
                 document.documentElement.classList.remove('wechat-guide-open');
                 document.body.classList.remove('wechat-guide-open');
+                document.documentElement.style.removeProperty('--wechat-guide-shift');
                 // 等淡出过渡走完再隐藏，否则会被 display:none 打断
                 clearTimeout(wechatGuideHideTimer);
                 wechatGuideHideTimer = setTimeout(function () {
@@ -1030,6 +1033,7 @@
                 shareLinkInWeChat(url);
                 return true;
             };
+            window.AnnieShareInWeChat.isWeChat = isWeChatBrowser;
 
             // 分享文章：微信内走引导浮层，其它浏览器优先唤起系统分享面板；
             // 面板不可用、或被浏览器拒绝时，自动退回「复制链接」，

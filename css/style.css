@@ -6642,6 +6642,14 @@
             visibility: visible;
         }
 
+        /* 锁滚动会把 html / body 都设成 overflow:hidden，此时 sticky 导航栏的
+           参照物变成 body 自身，页面已滚动时导航条会跟着滚出视口。
+           用打开时记下的 scrollY 把它平移回视口顶部（底层内容留在原位）。 */
+        html.wechat-guide-open .site-header,
+        body.wechat-guide-open .site-header {
+            transform: translateY(var(--wechat-guide-shift, 0px));
+        }
+
         .wechat-share-guide.visible {
             opacity: 1;
         }
