@@ -991,7 +991,8 @@
             background: linear-gradient(135deg, var(--color-tag-bg), var(--color-surface));
             color: var(--color-text-tertiary);
         }
-        #view-movie .item.active .item-cover { border-color: var(--color-text-primary); }
+        /* 选中态不再给封面加深色描边（浅色主题下像一圈黑边）：选中只靠行背景 + 播放遮罩表达 */
+        #view-movie .item.active .item-cover { border-color: var(--color-border); }
         #view-movie .item-cover-ch {
             font-size: 22px;
             font-weight: 800;

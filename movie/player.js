@@ -1148,16 +1148,18 @@
     function shareVideoAt(i) {
         const item = playlist[i];
         if (!item) return;
+        /* 点分享只把这部设为选中（高亮 / 地址 / 标题 / 微信顶部分享的当前页地址），
+           不加载片源、不请求视频数据；当前在播的旧片会被停掉清源，等用户点播放再加载 */
+        selectOnly(i);
         const url = movieUrlForIndex(i);
         const title = item.name + ' · ' + siteDisplayTitle();
         /* 微信内置浏览器：和文章分享同一条通道——复制链接 + 弹出「点右上角 ···」引导浮层。
            微信顶部「分享给朋友」分享的是当前页面地址，所以未播放 / 看的是别的影片时，
-           先把页面切到这部影片（暂停态）并把地址同步成 /movie/0X/，再打开引导浮层。 */
+           选中该部后地址已同步成 /movie/0X/，再打开引导浮层。 */
         const wechatBridge = window.AnnieShareInWeChat;
         if (typeof wechatBridge === 'function'
             && typeof wechatBridge.isWeChat === 'function'
             && wechatBridge.isWeChat()) {
-            if (index !== i || readIndexFromMoviePath() !== i) loadOnly(i, false);
             wechatBridge(url);
             return;
         }
@@ -1701,8 +1703,13 @@
     }
 
     function togglePlay() {
-        if (index < 0 || !(video.currentSrc || video.src)) {
+        if (index < 0) {
             toast('请选择视频后播放');
+            return;
+        }
+        /* 仅选中（例如点过分享）还没挂片源：这时点播放才真正加载 */
+        if (!video.getAttribute('src')) {
+            loadOnly(index, true);
             return;
         }
         if (video.paused) video.play().catch(function () {});
@@ -1853,6 +1860,63 @@
         const rect = bar.getBoundingClientRect();
         if (rect.height <= 0) return false;
         return e.clientY >= rect.top - 40;
+    }
+
+    /* 仅选中第 i 部（分享入口用）：切列表高亮 / 侧栏信息 / 地址与标题，
+       但**不挂片源、不请求视频数据**。原来若正在播放 / 加载旧片，先停掉并清空画面
+       （removeAttribute + load 只是卸载旧源，不会去拉新数据）；之后用户主动点播放
+       再由 togglePlay 走 loadOnly(index, true) 真正加载。 */
+    function selectOnly(i) {
+        if (i < 0 || i >= playlist.length) return;
+        if (i === index) {
+            syncMovieUrl(i);
+            return;
+        }
+        if (currentPlayStarted) recordHistory(true);
+        clearTimeout(historySyncTimer);
+        historySyncTimer = 0;
+        currentPlayStarted = false;
+        clearLoadFallback();
+        index = i;
+        syncMovieUrl(i);
+
+        sourceReady = false;
+        sourceRefreshCount = 0;
+        refreshingSource = false;
+        pictureReady = false;
+        scheduleWatermarkLayout();
+        if (pendingRefreshMeta) {
+            video.removeEventListener('loadedmetadata', pendingRefreshMeta);
+            pendingRefreshMeta = null;
+        }
+        lastKnownTime = 0;
+        lastWasPlaying = false;
+        loadStartedAt = 0;
+
+        resumePromptShown = false;
+        resumePromptDismissed = false;
+        resumeCandidate = null;
+        hideResumePrompt();
+
+        switching = true;
+        try { video.pause(); } catch (e) {}
+        video.removeAttribute('src');
+        try { video.load(); } catch (e) {}
+        switching = false;
+
+        resetPictureWatch();
+        progressPlayed.style.width = '0%';
+        progressBuffer.style.width = '0%';
+        progressThumb.style.left = '0%';
+        timeCurrent.textContent = '00:00';
+        timeTotal.textContent = '00:00';
+
+        hideOverlay();
+        hideLoading();
+        updatePlayBtn();
+        renderList();
+        updateNowPlaying();
+        showPauseIcon();
     }
 
     /* 载入第 i 部（不自动起播）。autoplay 为 true 时（选集点击、桌面片单 / 观看历史这类
