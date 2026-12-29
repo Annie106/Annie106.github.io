@@ -883,6 +883,37 @@
                 return ok;
             }
 
+            // 尝试唤起系统分享面板（Web Share API）。
+            // 返回 false：当前环境没有可用的系统分享，调用方直接走复制降级；
+            // 返回 true：已经发起分享，后续由这里接管——用户取消（AbortError）
+            // 静默结束；同步抛错或 Promise 被拒（非 AbortError）时调用 onFallback
+            // 回退复制，避免「点了没反应」。
+            // 必须在点击事件的同步调用链里调用，任何 await / setTimeout 之后再调
+            // 都会丢掉用户手势，浏览器会以 NotAllowedError 拒绝。
+            function trySystemShare(data, onFallback) {
+                if (typeof navigator.share !== 'function') return false;
+                let fellBack = false;
+                function fallback() {
+                    if (fellBack) return;
+                    fellBack = true;
+                    if (typeof onFallback === 'function') onFallback();
+                }
+                let result;
+                try {
+                    result = navigator.share(data);
+                } catch (error) {
+                    if (!error || error.name !== 'AbortError') fallback();
+                    return true;
+                }
+                if (result && typeof result.then === 'function') {
+                    result.then(function () {}, function (error) {
+                        if (error && error.name === 'AbortError') return;
+                        fallback();
+                    });
+                }
+                return true;
+            }
+
             // 复制文章链接（总是走复制，不弹系统分享面板）
             function copyArticleLink(post) {
                 const url = buildArticleUrl(post.id);
@@ -897,40 +928,27 @@
             // 是否在微信内置浏览器里打开。
             // 微信各端的 UA 都会追加自己的标记：iOS / Android / Windows / Mac /
             // 鸿蒙 NEXT 版都是 MicroMessenger，部分 Android 版本还会同时带
-            // WeChat/arm64，企业微信带 wxwork。
+            // WeChat/arm64，企业微信带 wxwork；页面里通常还注入了
+            // WeixinJSBridge / __wxjs_environment。
             //
-            // 鸿蒙 NEXT（HarmonyOS 5）的微信换成了 ArkWeb 内核，UA 里会出现
-            // ArkWeb 标记，个别版本可能不再保留 MicroMessenger。这里做一层
-            // 兜底：只要是 ArkWeb 内核的嵌入网页、又拿不到系统分享面板
-            //（navigator.share 不可用），就按微信内处理，同样走
-            //「复制链接 + 引导浮层」，至少不会点了没反应。
+            // 只认这些「正向」的微信标记，不再用「ArkWeb 内核 + 没有
+            // navigator.share」去反推微信：鸿蒙 NEXT 的微信确实换成了 ArkWeb
+            // 内核，但鸿蒙上的系统浏览器 / 第三方浏览器同样基于 ArkWeb，
+            // 而且不少也没有实现 Web Share API。之前那条兜底会把它们一并
+            // 误判成微信，点分享时不走系统分享、直接复制链接并弹出
+            //「点右上角 ···」的引导。
             //
-            // 注意用 ArkWeb 而不是 OpenHarmony / HarmonyOS 作为判断依据：
-            // 后两个标记在鸿蒙自带的华为浏览器里也有，会把普通浏览器误判成微信。
-            //
-            // 但光靠 ArkWeb 还不够：鸿蒙上的**华为浏览器**也是 ArkWeb 内核，
-            // UA 同样带 ArkWeb、也没有 navigator.share，于是手机上用普通浏览器
-            // 打开也会弹出「点右上角 ···」的引导浮层（华为/鸿蒙手机尤其常见）。
-            // 所以这里再排除一批已知的普通浏览器 / App 内置浏览器标记，
-            // 只有「ArkWeb 内核 + 不是这些浏览器 + 没有系统分享面板」才当微信。
-            //
-            // 其中 /Browser/ 是通用兜底：国内手机浏览器的 UA 基本都带 Browser
-            // 字样（HuaweiBrowser / MiuiBrowser / VivoBrowser / OppoBrowser /
-            // SamsungBrowser / UCBrowser / QQBrowser / baidubrowser…），
-            // 而微信各端的 UA 都不带这个词。
-            const NON_WECHAT_APP_BROWSER = /Browser|Quark|Firefox|FxiOS|CriOS|EdgiOS|OPR\/|Weibo|AlipayClient|DingTalk|aweme|BytedanceWebview|Xiaohongshu|NewsArticle/i;
+            // 靠 UA 黑名单排除普通浏览器并不可靠：黑名单外的浏览器、带兼容 UA
+            // 的鸿蒙浏览器、ArkWeb 默认 UA（不带 HuaweiBrowser 等标识）都会漏网。
+            // 所以这里改成白名单：只有明确带微信标记的才按微信处理，
+            // 其余 ArkWeb 浏览器一律走普通浏览器的分享流程（先试系统分享面板，
+            // 不可用再复制链接 + 轻提示）。
+            const WECHAT_UA = /MicroMessenger|Weixin|wxwork|WeChat\//i;
 
             function isWeChatBrowser() {
-                const ua = navigator.userAgent || '';
-                if (/MicroMessenger|Weixin|wxwork/i.test(ua)) return true;
                 // 微信注入的 JS 桥：有它就一定是微信（比 UA 更可靠）
                 if (window.WeixinJSBridge || window.__wxjs_environment) return true;
-                // 非 ArkWeb 内核：不可能是鸿蒙版微信
-                if (!/ArkWeb/i.test(ua)) return false;
-                // 已知的普通浏览器 / 其它 App 内置浏览器：不是微信
-                if (NON_WECHAT_APP_BROWSER.test(ua)) return false;
-                // 鸿蒙微信目前仍拿不到 navigator.share；能拿到就说明是普通浏览器
-                return typeof navigator.share !== 'function';
+                return WECHAT_UA.test(navigator.userAgent || '');
             }
 
             // 微信内置浏览器既不支持 Web Share API，也没有让网页主动唤起
@@ -1044,26 +1062,12 @@
                     return;
                 }
                 const url = buildArticleUrl(post.id);
-                if (typeof navigator.share === 'function') {
-                    let settled = false;
-                    try {
-                        const result = navigator.share({ title: post.title, url: url });
-                        if (result && typeof result.then === 'function') {
-                            result.then(function () { settled = true; }, function (error) {
-                                settled = true;
-                                if (error && error.name === 'AbortError') return;
-                                copyArticleLink(post);
-                            });
-                            return;
-                        }
-                        settled = true;
-                    } catch (e) {
-                        settled = true;
-                    }
-                    if (settled) return;
-                }
-                copyArticleLink(post);
+                function fallback() { copyArticleLink(post); }
+                if (!trySystemShare({ title: post.title, url: url }, fallback)) fallback();
             }
+
+            /* 供其它模块（电影页等）复用同一套系统分享 / 降级逻辑 */
+            window.AnnieSystemShare = trySystemShare;
 
             function isArticlePublic(post) {
                 return post.isPublic !== false;

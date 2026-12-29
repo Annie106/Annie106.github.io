@@ -352,7 +352,11 @@
         #view-movie #bar {
             position: absolute; left: 0; right: 0; bottom: 0; z-index: 20;
             display: flex; flex-direction: column; gap: 8px;
-            padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+            /* 嵌在页面里时**不要**加 env(safe-area-inset-bottom)：画面下面还有影片
+               信息卡，离屏幕底远着呢；而手机浏览器（尤其微信）进过全屏后这个值会
+               一直留着几十像素，把整条控件顶离画面底边、下面空出一截黑边。
+               只有画面真的铺满屏幕时（下方的网页全屏 / 原生全屏规则）才给手势区让位。 */
+            padding: 12px 14px;
             background: linear-gradient(to top, rgba(0, 0, 0, .9), rgba(0, 0, 0, .5) 60%, transparent);
             opacity: 0; pointer-events: none; transition: opacity .25s;
         }
@@ -361,8 +365,21 @@
         /* 移动端功能栏收小一档：字号 / 按钮 / 内边距都压下来，少挡画面 */
         #view-movie.is-mobile #bar {
             gap: 4px;
-            padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+            padding: 8px;
         }
+        /* 原生全屏（手机 Chrome / Safari 的 stage.requestFullscreen）时画面贴屏幕底，
+           这里才给底部手势区留白 */
+        #view-movie .movie-frame:fullscreen #bar,
+        #view-movie .movie-frame:-webkit-full-screen #bar {
+            padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        }
+        #view-movie.is-mobile .movie-frame:fullscreen #bar,
+        #view-movie.is-mobile .movie-frame:-webkit-full-screen #bar {
+            padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+        }
+        /* 手机端微信：全屏键改走自带的网页全屏（见 player.js toggleFull），
+           旁边那枚「网页全屏」键就重复了，收起 */
+        #view-movie.is-wechat-mobile #btnWebFull { display: none; }
         #view-movie.is-mobile #progressRow { gap: 8px; }
         #view-movie.is-mobile #timeCurrent,
         #view-movie.is-mobile #timeTotal { font-size: 11px; min-width: 36px; }
@@ -1054,7 +1071,8 @@
         #view-movie .movie-resume {
             position: absolute;
             left: 14px;
-            bottom: calc(100px + env(safe-area-inset-bottom));
+            /* 页面内模式同样不跟 env(safe-area-inset-bottom)：理由同 #bar */
+            bottom: 100px;
             z-index: 17;
             display: flex;
             align-items: center;
@@ -1151,8 +1169,12 @@
         }
         #view-movie.is-mobile .movie-resume {
             left: 10px;
-            bottom: calc(84px + env(safe-area-inset-bottom));
+            bottom: 84px;
             max-width: calc(100% - 20px);
+        }
+        #view-movie .movie-frame:fullscreen .movie-resume,
+        #view-movie .movie-frame:-webkit-full-screen .movie-resume {
+            bottom: calc(100px + env(safe-area-inset-bottom, 0px));
         }
         #view-movie.is-mobile .movie-resume-go {
             padding-right: 8px;
@@ -1166,6 +1188,12 @@
         #view-movie.is-web-fullscreen.is-mobile .movie-resume {
             left: 10px;
             bottom: calc(84px + env(safe-area-inset-bottom));
+            max-width: calc(100% - 20px);
+        }
+        #view-movie.is-mobile .movie-frame:fullscreen .movie-resume,
+        #view-movie.is-mobile .movie-frame:-webkit-full-screen .movie-resume {
+            left: 10px;
+            bottom: calc(84px + env(safe-area-inset-bottom, 0px));
             max-width: calc(100% - 20px);
         }
         @media (prefers-reduced-motion: reduce) {

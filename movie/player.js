@@ -15,8 +15,8 @@
  * 对外只暴露 window.AnnieMovie：
  *   mount(options)  注入标记、绑定事件（只会执行一次）
  *   isMounted()
- *   show()          进入电影视图（每次进入都回到片单初始状态，和以前重载 iframe 一致）
- *   hide()          离开电影视图（暂停、退全屏、收投稿面板）
+ *   show()          进入电影视图（离开时只是暂停、片源与进度都还在，回来直接续上，不重新加载）
+ *   hide()          离开电影视图（暂停、退全屏、收投稿面板；片源、缓冲与进度保留）
  * options: { siteBaseUrl }
  *
  * 加片 / 改简介只改 movie/videos.js 的片单（本文件由 loader.js 在它之后加载）。
@@ -95,6 +95,11 @@
     const NO_PICTURE_DELAY = 1200;      // 已开始播放但 1.2 秒后仍没有画面（videoWidth = 0）就报格式不支持
     const HISTORY_KEY = 'annie-movie-history-v1';
     const HISTORY_LIMIT = 8;            // 本地最多留 8 条；桌面「观看历史」卡展示前几条
+    /* 播放现场（当前影片 + 进度 + 是否在播）：只放 sessionStorage，关掉标签页即失效。
+       SPA 内切走视图靠内存里的 suspended 续上，这里兜页面真的被重载的情况
+       （刷新、或部分手机内核退出原生全屏时重建页面）。 */
+    const PLAYBACK_SESSION_KEY = 'annie-movie-playback-v1';
+    const PLAYBACK_SESSION_TTL = 6 * 60 * 60 * 1000;
 
     const SVG = {
         play:  '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l14-8z"/></svg>',
@@ -510,6 +515,11 @@
     let active = false;
     let isMobile = false;
     let webFullscreen = false;
+    let suspended = false;          // 离开视图时只暂停、保留片源与进度（回来续上，不重新加载）
+    let resumeOnShow = false;       // 离开视图前正在播放：回来时自动续播
+    let sessionSavedAt = 0;         // 上次写播放现场的时刻（限制 timeupdate 的写入频率）
+    let pendingResumeAt = 0;        // 换源后待跳转的续播秒数（元数据到之前写现场按它算）
+    let loadToken = 0;              // 每次换源 +1：旧片源挂着的 loadedmetadata 回调过期即作废
     let pictureReady = false;       // 已拿到当前片源的首帧画面，水印才显示
 
     let barTimer = 0;
@@ -1165,6 +1175,11 @@
         }
         /* 其它浏览器优先唤起系统分享面板；不可用或被拒绝时退回复制链接
            （用户主动取消 AbortError 则不处理） */
+        const fallback = function () { copyText(url, '视频链接已复制'); };
+        if (typeof window.AnnieSystemShare === 'function') {
+            if (!window.AnnieSystemShare({ title: title, url: url }, fallback)) fallback();
+            return;
+        }
         if (typeof navigator.share === 'function') {
             let settled = false;
             try {
@@ -1173,7 +1188,7 @@
                     result.then(function () { settled = true; }, function (error) {
                         settled = true;
                         if (error && error.name === 'AbortError') return;
-                        copyText(url, '视频链接已复制');
+                        fallback();
                     });
                     return;
                 }
@@ -1183,7 +1198,7 @@
             }
             if (settled) return;
         }
-        copyText(url, '视频链接已复制');
+        fallback();
     }
 
     /* ---------- 观看历史（本地 localStorage，桌面左侧「观看历史」卡读它） ----------
@@ -1282,6 +1297,49 @@
         }
         if (force) write();
         else historySyncTimer = window.setTimeout(write, 1000);
+    }
+
+    /* ---------- 播放现场（sessionStorage）----------
+       同一标签页里页面真的被重载（刷新 / 手机内核退出原生全屏后重建页面）时，
+       回来能直接接上刚才那部影片和进度，而不是从头再来。
+       SPA 内切视图不走这里（内存里的 suspended 足够，连网络请求都不会有）。 */
+    function writePlaybackSession(i, t, playing) {
+        sessionSavedAt = Date.now();
+        try {
+            window.sessionStorage.setItem(PLAYBACK_SESSION_KEY, JSON.stringify({
+                i: i,
+                t: Math.max(0, Math.round((Number(t) || 0) * 10) / 10),
+                playing: !!playing,
+                at: sessionSavedAt
+            }));
+        } catch (e) {}
+    }
+    function savePlaybackSession(force) {
+        if (!mounted || !video || index < 0 || !currentItem()) return;
+        if (!video.getAttribute('src') || video.error) return;
+        const now = Date.now();
+        if (!force && now - sessionSavedAt < 1000) return;
+        const cur = isFinite(video.currentTime) ? video.currentTime : 0;
+        writePlaybackSession(index, Math.max(cur, pendingResumeAt), !video.paused && !video.ended);
+    }
+    function clearPlaybackSession() {
+        sessionSavedAt = 0;
+        try { window.sessionStorage.removeItem(PLAYBACK_SESSION_KEY); } catch (e) {}
+    }
+    function readPlaybackSession() {
+        try {
+            const raw = JSON.parse(window.sessionStorage.getItem(PLAYBACK_SESSION_KEY) || 'null');
+            if (!raw || typeof raw !== 'object') return null;
+            const i = Number(raw.i);
+            const t = Number(raw.t);
+            const at = Number(raw.at);
+            if (!Number.isInteger(i) || i < 0 || i >= playlist.length) return null;
+            const now = Date.now();
+            if (!Number.isFinite(at) || at > now + 60000 || now - at > PLAYBACK_SESSION_TTL) return null;
+            return { i: i, t: Number.isFinite(t) && t > 0 ? t : 0, playing: !!raw.playing };
+        } catch (e) {
+            return null;
+        }
     }
 
     function clearHistory() {
@@ -1476,18 +1534,37 @@
     function getFsEl() {
         return document.fullscreenElement || document.webkitFullscreenElement || null;
     }
+    /* 手机端微信（X5 / XWEB 内核）：对元素或 <video> 请求原生全屏会被内核接管成
+       自带播放器，退出时页面容易重排甚至被重建，表现为控件错位、进度和片源丢失。
+       这类环境全屏键直接走自带的「网页全屏」（CSS fixed 铺满视口），控件、进度、
+       手势全在自己手里，退出也干净。 */
+    function isWeChatBrowser() {
+        const ua = navigator.userAgent || '';
+        if (/MicroMessenger|Weixin|wxwork/i.test(ua)) return true;
+        return !!window.WeixinJSBridge || !!window.__wxjs_environment;
+    }
+    function prefersWebFullscreen() {
+        return isMobile && isWeChatBrowser();
+    }
     async function toggleFull() {
+        if (prefersWebFullscreen()) {
+            toggleWebFullscreen();
+            return;
+        }
         try {
             if (!getFsEl()) {
                 if (stage.requestFullscreen) await stage.requestFullscreen();
                 else if (stage.webkitRequestFullscreen) stage.webkitRequestFullscreen();
                 else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+                else setWebFullscreen(true, { silent: true });
             } else {
                 if (document.exitFullscreen) await document.exitFullscreen();
                 else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
             }
         } catch (e) {
-            toast('无法进入全屏，请用视频自带的按钮');
+            /* 原生全屏被拒（部分内置浏览器 / 策略限制）时退回网页全屏，而不是干等着 */
+            if (!getFsEl()) setWebFullscreen(true, { silent: true });
+            else toast('无法退出全屏，请再试一次');
         }
     }
 
@@ -1540,6 +1617,12 @@
         }
         document.documentElement.classList.toggle('movie-web-fullscreen-open', on);
         document.body.classList.toggle('movie-web-fullscreen-open', on);
+        /* 手机端微信里全屏键走的就是网页全屏：同一枚按钮的图标 / 文案跟着切 */
+        if (btnFull && prefersWebFullscreen()) {
+            btnFull.innerHTML = on ? SVG.fsExit : SVG.fsEnter;
+            btnFull.title = on ? '退出全屏 (Esc)' : '全屏 (F)';
+            btnFull.setAttribute('aria-label', on ? '退出全屏' : '全屏');
+        }
         if (!on && layoutEl) layoutEl.style.removeProperty('--movie-wfs-h');
         scheduleWatermarkLayout();
     }
@@ -1903,6 +1986,9 @@
         video.removeAttribute('src');
         try { video.load(); } catch (e) {}
         switching = false;
+        loadToken += 1;
+        pendingResumeAt = 0;
+        clearPlaybackSession();
 
         resetPictureWatch();
         progressPlayed.style.width = '0%';
@@ -1921,10 +2007,16 @@
 
     /* 载入第 i 部（不自动起播）。autoplay 为 true 时（选集点击、桌面片单 / 观看历史这类
        「点片即播」入口）挂上地址后在同一轮调用 play() 直接开播：必须在用户手势里同步调用，
-       iOS Safari 才认；被浏览器自动播放策略拦下时退回「只加载 + 中央播放图标」，和普通载入一致。 */
-    function loadOnly(i, autoplay) {
+       iOS Safari 才认；被浏览器自动播放策略拦下时退回「只加载 + 中央播放图标」，和普通载入一致。
+       startTime 可选：从指定秒数接着看（页面重载 / 内核重建后按播放现场恢复时用，
+       元数据一到先跳到该进度再起播，不闪片头）。 */
+    function loadOnly(i, autoplay, startTime) {
         if (i < 0 || i >= playlist.length) return;
         const wantPlay = autoplay === true;
+        const rawStart = Number(startTime);
+        const resumeAt = Number.isFinite(rawStart) && rawStart > 0 ? rawStart : 0;
+        const token = ++loadToken;
+        pendingResumeAt = resumeAt;
         if (currentPlayStarted) recordHistory(true);
         clearTimeout(historySyncTimer);
         historySyncTimer = 0;
@@ -1932,6 +2024,7 @@
         index = i;
         const item = playlist[i];
         syncMovieUrl(i);
+        writePlaybackSession(i, resumeAt, wantPlay);
 
         sourceReady = false;
         sourceRefreshCount = 0;
@@ -1983,6 +2076,17 @@
 
         const onMeta = function () {
             video.removeEventListener('loadedmetadata', onMeta);
+            /* 这一轮片源已经被更新的 loadOnly / selectOnly 顶掉：别再碰新片源的进度和播放状态 */
+            if (token !== loadToken) return;
+            if (resumeAt > 0) {
+                const dur = video.duration;
+                const target = dur && isFinite(dur) && dur > 0
+                    ? Math.min(resumeAt, Math.max(0, dur - 0.5))
+                    : resumeAt;
+                try { video.currentTime = target; } catch (e) {}
+                pendingResumeAt = 0;
+                savePlaybackSession(true);
+            }
             if (!wantPlay && !video.paused) {
                 try { video.pause(); } catch (e) {}
             }
@@ -2004,17 +2108,29 @@
                     if (active && video.paused) showPauseIcon();
                 }, 60);
             };
-            try {
-                const p = video.play();
-                if (p && typeof p.then === 'function') {
-                    p.catch(function (err) {
-                        /* 连续点别的影片 / 切走视图导致的 AbortError 不算被拦，保持静默 */
-                        if (err && err.name === 'AbortError') return;
-                        fallBackToPaused();
-                    });
+            const startPlay = function () {
+                try {
+                    const p = video.play();
+                    if (p && typeof p.then === 'function') {
+                        p.catch(function (err) {
+                            /* 连续点别的影片 / 切走视图导致的 AbortError 不算被拦，保持静默 */
+                            if (err && err.name === 'AbortError') return;
+                            fallBackToPaused();
+                        });
+                    }
+                } catch (e) {
+                    fallBackToPaused();
                 }
-            } catch (e) {
-                fallBackToPaused();
+            };
+            if (resumeAt > 0) {
+                /* 从上次进度续播：等 onMeta 先把 currentTime 拨过去，再起播 */
+                video.addEventListener('loadedmetadata', function onResumeMeta() {
+                    video.removeEventListener('loadedmetadata', onResumeMeta);
+                    if (token !== loadToken) return;
+                    startPlay();
+                });
+            } else {
+                startPlay();
             }
         }
     }
@@ -2031,7 +2147,10 @@
     }
     function applyMobileMode() {
         isMobile = detectMobile();
-        if (container) container.classList.toggle('is-mobile', isMobile);
+        if (container) {
+            container.classList.toggle('is-mobile', isMobile);
+            container.classList.toggle('is-wechat-mobile', prefersWebFullscreen());
+        }
     }
 
     /* 播放器画面高度：统一交给 CSS 的 16:9（选集栏已移到画面右侧 / 下方，
@@ -2233,6 +2352,8 @@
         dragging = false;
         index = -1;
         loadStartedAt = 0;
+        pendingResumeAt = 0;
+        loadToken += 1;
         resumeCandidate = null;
         resumePromptShown = false;
         resumePromptDismissed = false;
@@ -2286,24 +2407,96 @@
         }
     }
 
+    /* 从内存挂起状态回到电影页：片源、进度、缓冲、倍速、音量、选集高亮都还在，
+       这里只刷新界面状态，不碰 video.src / load()。 */
+    function resumeFromSuspend(resume) {
+        /* 标题 / 地址栏同步回当前影片（离开电影页时被换成了其它视图的标题与路径） */
+        syncMovieUrl(index);
+        setPanelState(true);
+        sizeMovieFrame();
+        measureDescOverflow();
+        hideOverlay();
+        hideLoading();
+        hideResumePrompt();
+        renderList();
+        updateNowPlaying();
+        updateProgress();
+        updateBuffer();
+        updatePlayBtn();
+        paintVolume();
+        const fsOn = getFsEl() === stage;
+        btnFull.innerHTML = fsOn ? SVG.fsExit : SVG.fsEnter;
+        btnFull.title = fsOn ? '退出全屏 (F)' : '全屏 (F)';
+        scheduleWatermarkLayout();
+        if (resume && !video.ended) {
+            const fallBackToPaused = function () {
+                if (!active) return;
+                updateNowPlaying();
+                updatePlayBtn();
+                showPauseIcon();
+            };
+            try {
+                const p = video.play();
+                if (p && typeof p.then === 'function') {
+                    p.catch(function (err) {
+                        if (err && err.name === 'AbortError') return;
+                        fallBackToPaused();
+                    });
+                }
+            } catch (e) {
+                fallBackToPaused();
+            }
+        } else {
+            showPauseIcon();
+            maybeShowResumePrompt();
+        }
+        showBar();
+        scheduleHide(2600);
+    }
+
     function show() {
         if (!mounted) return;
         active = true;
         document.documentElement.classList.add('movie-view-open');
         applyMobileMode();
-        resetPlayer();
         /* 从 /movie/01/ 这种影片链接进来时，载入对应那部（先暂停，等用户点播放） */
         const initialIndex = readIndexFromMoviePath();
-        if (initialIndex >= 0) loadOnly(initialIndex, false);
+
+        /* 从导航栏切走再回来：片源和进度还在内存里，直接续上——不重新挂 src、
+           不重新 load、不重新缓冲。只有地址指向另一部影片时才重新载入。 */
+        if (suspended && index >= 0 && video.getAttribute('src') && !video.error
+            && (initialIndex < 0 || initialIndex === index)) {
+            const resume = resumeOnShow;
+            suspended = false;
+            resumeOnShow = false;
+            resumeFromSuspend(resume);
+            return;
+        }
+
+        suspended = false;
+        resumeOnShow = false;
+        resetPlayer();
+
+        /* 同一标签页里页面被刷新 / 被手机内核重载过：按离开前的播放现场接着来，
+           不从头开始（例如部分手机微信退出原生全屏会重建页面）。 */
+        const saved = readPlaybackSession();
+        if (saved && (initialIndex < 0 || initialIndex === saved.i)) {
+            loadOnly(saved.i, saved.playing, saved.t);
+        } else {
+            clearPlaybackSession();
+            if (initialIndex >= 0) loadOnly(initialIndex, false);
+        }
         sizeMovieFrame();
         measureDescOverflow();
     }
 
     function hide() {
+        const hasSource = !!(index >= 0 && video && video.getAttribute('src') && !video.error);
+        const wasPlaying = hasSource && !video.paused && !video.ended;
+        const leavingTime = hasSource && isFinite(video.currentTime) ? video.currentTime : 0;
         recordHistory(true);
         active = false;
         document.documentElement.classList.remove('movie-view-open');
-        pictureReady = false;
         scheduleWatermarkLayout();
         closeSubmission(true, true);
         closeContact(true, true);
@@ -2319,6 +2512,47 @@
         noPictureTimer = 0;
         stateEmitTimer = 0;
         historySyncTimer = 0;
+        dragging = false;
+        progressBar.classList.remove('dragging');
+        volPanelOpen = false;
+        speedPanelOpen = false;
+        volBox.classList.remove('open');
+        speedBox.classList.remove('open');
+        hideResumePrompt();
+        document.removeEventListener('keydown', onErrorKeydown, true);
+        document.documentElement.classList.remove('movie-error-open');
+        document.body.classList.remove('movie-error-open');
+        overlay.classList.remove('is-open');
+        overlay.hidden = true;
+        bar.classList.remove('show');
+        hideLoading();
+        hidePlayIcon();
+        exitFullscreenIfNeeded();
+        clearWebFullscreen();
+        if (toastEl) toastEl.classList.remove('show');
+
+        /* 片源已经挂好（在看 / 暂停中）：只暂停，**不卸载**。
+           片源、缓冲、进度、倍速、音量、选集高亮与侧栏简介全部原样留着，
+           从导航栏切回电影页时 show() 直接接着用（离开前在播就自动续播），
+           不再重新加载、不再从头缓冲。 */
+        if (hasSource) {
+            suspended = true;
+            resumeOnShow = wasPlaying;
+            try { video.pause(); } catch (e) {}
+            writePlaybackSession(index, leavingTime, resumeOnShow);
+            lastWasPlaying = false;
+            if (currentPlayStarted) recordHistory(true);
+            updateNowPlaying();
+            updatePlayBtn();
+            return;
+        }
+
+        /* 还没挂片源（刚进视图 / 只点了分享选中 / 片源报错）：回到「刚打开播放器」
+           的空状态，下次进来重新走初始流程 */
+        suspended = false;
+        resumeOnShow = false;
+        clearPlaybackSession();
+        pendingResumeAt = 0;
         currentPlayStarted = false;
         sourceReady = false;
         sourceRefreshCount = 0;
@@ -2332,28 +2566,16 @@
         resumeCandidate = null;
         resumePromptShown = false;
         resumePromptDismissed = false;
-        hideResumePrompt();
-        document.removeEventListener('keydown', onErrorKeydown, true);
-        document.documentElement.classList.remove('movie-error-open');
-        document.body.classList.remove('movie-error-open');
-        overlay.classList.remove('is-open');
-        overlay.hidden = true;
-        bar.classList.remove('show');
+        pictureReady = false;
         setPanelState(false);
-        hideLoading();
-        hidePlayIcon();
-        exitFullscreenIfNeeded();
-        clearWebFullscreen();
         try { video.pause(); } catch (e) {}
-        clearTimeout(pauseIconTimer);
         video.removeAttribute('src');
         try { video.load(); } catch (e) {}
         index = -1;
         switching = false;
         loadStartedAt = 0;
+        loadToken += 1;
         resetPictureWatch();
-        clearTimeout(stateEmitTimer);
-        stateEmitTimer = 0;
         updateNowPlaying();
     }
 
@@ -2658,6 +2880,7 @@
             checkPictureSupport();
             queueMovieState();
             recordHistory(false);
+            savePlaybackSession(false);
         });
         video.addEventListener('progress', updateBuffer);
         video.addEventListener('loadedmetadata', function () {
@@ -2667,7 +2890,7 @@
             updateBuffer();
         });
         video.addEventListener('durationchange', function () { updateProgress(); updateBuffer(); });
-        video.addEventListener('seeked', updateProgress);
+        video.addEventListener('seeked', function () { updateProgress(); savePlaybackSession(true); });
 
         /* 水印：拿到首帧画面后显示；换源 / 清空 / 报错时收起 */
         video.addEventListener('loadeddata', function () {
@@ -2693,6 +2916,7 @@
             currentPlayStarted = true;
             recordHistory(true);
             maybeShowResumePrompt();
+            savePlaybackSession(true);
         });
         video.addEventListener('playing', function () {
             checkPictureSupport();
@@ -2705,6 +2929,7 @@
             if (switching) return;
             lastWasPlaying = false;
             if (currentPlayStarted) recordHistory(true);
+            savePlaybackSession(true);
             clearTimeout(pauseIconTimer);
             pauseIconTimer = setTimeout(function () {
                 if (active && video.paused && !switching) showPauseIcon();
@@ -2717,6 +2942,7 @@
             updateNowPlaying();
             hideResumePrompt();
             if (currentPlayStarted) recordHistory(true);
+            if (index >= 0) writePlaybackSession(index, 0, false);
             if (active) showPauseIcon();
             if (index + 1 < playlist.length) loadOnly(index + 1);
         });
@@ -3062,6 +3288,14 @@
                     scheduleHide(HIDE_DELAY);
                 }
             }
+        });
+
+        /* 页面被刷新 / 被内核重载 / 切到后台前，把播放现场记进 sessionStorage：
+           重新回到电影页时能接上同一部影片和进度，不从头再来 */
+        window.addEventListener('pagehide', function () { savePlaybackSession(true); });
+        window.addEventListener('beforeunload', function () { savePlaybackSession(true); });
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'hidden') savePlaybackSession(true);
         });
 
         /* ---- 窗口尺寸 / 横竖屏 ---- */

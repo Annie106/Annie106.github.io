@@ -6602,9 +6602,12 @@
             gap: 16px;
             /* 气泡贴在遮罩顶部；导航栏此时在遮罩下方（被压暗），
                气泡以更高层级叠在它上面显示，正是想要的效果。
-               12px 是安全距离，避免贴着微信标题栏。 */
-            padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px
-                calc(env(safe-area-inset-bottom, 0px) + 16px);
+               12px 是安全距离，避免贴着微信标题栏。
+               底部**不**在遮罩上留 padding：白底卡片要一直铺到屏幕最底，
+               手势区只靠卡片自己的 padding-bottom 让位。以前两层都垫了
+               env(safe-area-inset-bottom)，安卓微信进过全屏后这个值会变成
+               几十像素，卡片被整条顶起来，底下露出一截被压暗的页脚。 */
+            padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px 0;
             /* 0.62 是和之前样式一致的遮罩浓度（0.66 会把背景压得更黑、
                导航栏的白色描边显得更扎眼） */
             background: rgba(0, 0, 0, 0.62);
@@ -6703,7 +6706,8 @@
             width: 100%;
             margin-top: auto;
             padding: 22px 20px calc(20px + env(safe-area-inset-bottom, 0px));
-            border-radius: 18px;
+            /* 贴底抽屉：只圆上面两角，底边和屏幕底边齐平 */
+            border-radius: 18px 18px 0 0;
             background: var(--color-surface);
             box-shadow: var(--shadow-lg);
             text-align: center;
