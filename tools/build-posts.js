@@ -414,6 +414,21 @@ const MUSIC_URL = SITE + 'music/';
 const TRACKS_FILE = path.join(ROOT, 'music', 'tracks.js');
 const MUSIC_PAGE_MARK = '<!-- annie-music-page -->';
 
+/* 歌曲页专属：把 body 末尾的音乐两个脚本（tracks.js + ui.js）挪到音乐卡片后面。
+   直接打开 /music/<slug>/ 时，解析到这里就执行 ui.js 并拉开播放器，不等后面
+   posts-data / script.js 那些首屏脚本（它们照旧在 body 末尾）。
+   ⚠️ 只改歌曲页产物，index.html / 文章页不动：提前的同步脚本会阻塞它后面的
+   HTML 解析，而文章页正文、首页文章列表都在后面，提前会把它们的首屏拖慢。
+   ⚠️ 这两段文字要和 index.html 逐字同步（对不上 replaceOnce 会直接报错）。 */
+const MUSIC_SCRIPTS_BLOCK = [
+    '    <!-- 音乐模块：tracks.js 只是数据（约 2KB），ui.js 负责卡片 / 迷你播放条 / 音乐页的界面。',
+    '         真正重的播放引擎 core.js 和它的 dock.css 仍然要等第一次点播放才加载。 -->',
+    '    <script src="music/tracks.js"></script>',
+    '    <script src="music/ui.js"></script>',
+    ''
+].join('\n');
+const MUSIC_SCRIPTS_ANCHOR = '            <!-- 移动端天气摘要卡骨架（≤720px）：静态写在首屏里，和上面的文章骨架';
+
 function musicIdSlug(track) {
     return String(track && track.id != null ? track.id : '')
         .trim()
@@ -495,13 +510,18 @@ function musicHead(track, index) {
     );
     const url = musicTrackUrl(index, track);
     const cover = musicCoverUrl(track);
+    /* 播放页样式 / 封面提前拉：深链打开时 ui.js 一执行就 openPlayer()（见 index.html
+       里音乐脚本的位置），不等它们再走两个来回。只给歌曲页加，首页 / 文章页不加。 */
+    const preloads = ['    <link rel="preload" href="music/player.css" as="style">'];
+    if (track.cover) preloads.push('    <link rel="preload" href="' + escapeHtml(cover) + '" as="image">');
     return [
         /* 歌曲页在 /music/<slug>/ 下面，相对资源按站点根解析；和文章页一致用静态 base */
         '    <base href="/">',
         '    <title>' + escapeHtml(title) + '</title>',
         '    <meta name="description" content="' + escapeHtml(desc) + '">',
         '    <meta name="author" content="' + escapeHtml(AUTHOR) + '">',
-        '    <link rel="canonical" href="' + escapeHtml(url) + '">',
+        '    <link rel="canonical" href="' + escapeHtml(url) + '">'
+    ].concat(preloads, [
 
         '    <meta property="og:type" content="website">',
         '    <meta property="og:site_name" content="' + escapeHtml(SITE_NAME) + '">',
@@ -516,7 +536,22 @@ function musicHead(track, index) {
         '    <meta name="twitter:image" content="' + escapeHtml(cover) + '">',
 
         '    <link rel="image_src" href="' + escapeHtml(cover) + '">'
+    ]).join('\n');
+}
+
+function hoistMusicScripts(html) {
+    html = replaceOnce(html, MUSIC_SCRIPTS_BLOCK, '', '音乐脚本移除点');
+    const moved = [
+        '            <!-- 音乐模块（tracks.js 数据 + ui.js 界面）从 body 末尾挪到音乐卡片后面：',
+        '                 直接打开 /music/<slug>/ 时，解析到这里就执行 ui.js 并拉开播放器，',
+        '                 不用等后面的 posts-data / script.js 那些首屏脚本（见 music/ui.js init）。',
+        '                 ⚠️ 必须在 script.js 之前（相对路径按解析到那一刻算）。 -->',
+        '            <script src="music/tracks.js"></script>',
+        '            <script src="music/ui.js"></script>',
+        '',
+        ''
     ].join('\n');
+    return replaceOnce(html, MUSIC_SCRIPTS_ANCHOR, moved + MUSIC_SCRIPTS_ANCHOR, '音乐脚本插入点');
 }
 
 function buildMusicPage(template, track, index) {
@@ -562,6 +597,9 @@ function buildMusicPage(template, track, index) {
         ),
         'robots 标签'
     );
+
+    /* 深链打开要尽快拉起播放器：音乐脚本挪到音乐卡片后面 */
+    html = hoistMusicScripts(html);
 
     /* body 保持首页视图可见（不再有 #view-music 曲库页）：分享链接打开时
        页面是首页 + 自动拉起的播放浮层，关掉浮层就是首页。 */

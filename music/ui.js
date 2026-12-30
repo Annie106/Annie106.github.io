@@ -3638,12 +3638,12 @@
         renderAll();
         if (state.retryIn > 0 && !state.locked) startInitialCooldownTick();
 
+        /* 直接打开 /music/<slug>/：ui.js 就在音乐卡片后面（见 index.html），
+           脚本跑起来时卡片 DOM 已经就绪，不用等 load —— load 要等 body 末尾
+           那一串首屏脚本和图片全下载完，深链打开会白白干等好几秒。
+           下一帧就拉开播放器；player.css 和封面已在页面 head 里 preload。 */
         if (readTrackSlugFromPath()) {
-            var openOnLoad = function () {
-                window.requestAnimationFrame(openDeepLinkedTrack);
-            };
-            if (document.readyState === 'complete') openOnLoad();
-            else window.addEventListener('load', openOnLoad, { once: true });
+            window.requestAnimationFrame(openDeepLinkedTrack);
         }
     }
 
