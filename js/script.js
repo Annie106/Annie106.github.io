@@ -6656,6 +6656,31 @@
                 navigateToTag(tag);
             });
 
+            /* 站内视图链接兜底：任何指向本站 index.html?view=xxx（或 ?view=xxx）
+               的普通左键点击都不该整页跳转。整页重载会重建首页，返回时两侧
+               卡片、侧栏滚动位置、入场动画全部重来（页脚「在关于页查看全部」
+               就漏过拦截，踩过这个坑）。nav / 页脚 / 各卡片入口有自己的处理，
+               它们的 preventDefault 会让这里直接跳过；这里只兜住之后新增的
+               普通 <a href>。href 保留原样，新标签 / 禁用 JS / 爬虫照旧走真地址。 */
+            document.addEventListener('click', function(e) {
+                const link = e.target instanceof Element ? e.target.closest('a[href]') : null;
+                if (!link) return;
+                if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                const targetAttr = (link.getAttribute('target') || '').trim().toLowerCase();
+                if (targetAttr && targetAttr !== '_self') return;
+                if (link.hasAttribute('download') || link.hasAttribute('data-confirm-leave')) return;
+                let url;
+                try { url = new URL(link.href, window.location.href); } catch (error) { return; }
+                if (url.origin !== window.location.origin || url.hash) return;
+                let basePath = siteBasePath();
+                if (basePath.charAt(basePath.length - 1) !== '/') basePath += '/';
+                if (url.pathname !== basePath && url.pathname !== basePath + 'index.html') return;
+                const view = url.searchParams.get('view');
+                if (!view || !VALID_VIEWS.includes(view)) return;
+                e.preventDefault();
+                document.dispatchEvent(new CustomEvent('annie:open-view', { detail: { view: view } }));
+            });
+
             /* 站内标签详情里的文章条目：和归档 / 相关文章一样走 openArticle。 */
             document.addEventListener('click', function(e) {
                 const link = e.target instanceof Element ? e.target.closest('[data-tag-article]') : null;

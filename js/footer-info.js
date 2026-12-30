@@ -154,6 +154,27 @@
         });
     }
 
+    /* 「在关于页查看全部」：href 保留真地址（新标签 / 禁用 JS 照旧可用），
+       普通左键点击改成站内 SPA 切到 about，并先收起浮层。
+       别让浏览器整页跳转 —— 整页重载会重建首页，返回时卡片和侧栏
+       都要重新加载一遍。 */
+    const moreLink = pop.querySelector('.footer-info-more a[href]');
+    if (moreLink) {
+        moreLink.addEventListener('click', function (event) {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+            let view = '';
+            try {
+                view = new URL(moreLink.href, window.location.href).searchParams.get('view') || '';
+            } catch (error) {
+                return;
+            }
+            if (!view) return;
+            event.preventDefault();
+            closePop(true);
+            document.dispatchEvent(new CustomEvent('annie:open-view', { detail: { view: view } }));
+        });
+    }
+
     /* 点面板和入口以外的地方：直接收起，不抢焦点（点哪儿就继续操作哪儿）。
        用捕获阶段：页面里不少卡片 / 按钮的点击处理会 stopPropagation，
        冒泡阶段挂在 document 上会被漏掉，点了空白处面板还赖着不走。

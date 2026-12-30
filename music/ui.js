@@ -547,6 +547,14 @@
         }).catch(function () { setCardLoading(false); });
     }
 
+    /* 首页音乐卡片的播放键：开始播放的同时打开播放器浮层。
+       暂停仍然只暂停；迷你条里的播放键仍只管播放/暂停，不抢着开浮层。 */
+    function toggleFromCard() {
+        var current = engine ? engine.getState() : state;
+        if (!current.playing) openPlayer();
+        toggle();
+    }
+
     function select(index) {
         if (engine) {
             var current = engine.getState();
@@ -1575,7 +1583,7 @@
             });
         }
 
-        if (el.toggle) el.toggle.addEventListener('click', toggle);
+        if (el.toggle) el.toggle.addEventListener('click', toggleFromCard);
 
         var prev = card.querySelector('[data-music="prev"]');
         var next = card.querySelector('[data-music="next"]');
