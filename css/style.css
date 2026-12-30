@@ -6503,7 +6503,11 @@
         .wechat-share-guide-body {
             width: 100%;
             margin-top: auto;
-            padding: 22px 20px calc(20px + env(safe-area-inset-bottom, 0px));
+            /* 底部给系统导航条留足位置：Android 微信里 env(safe-area-inset-bottom)
+               经常是 0，不能只靠它，至少留 36px（加上基础的 20px 共 56px），
+               iOS 全面屏再叠上真实安全区 */
+            padding: 22px 20px 56px;
+            padding: 22px 20px calc(20px + max(env(safe-area-inset-bottom, 0px), 36px));
             /* 贴底抽屉：只圆上面两角，底边和屏幕底边齐平 */
             border-radius: 18px 18px 0 0;
             background: var(--color-surface);

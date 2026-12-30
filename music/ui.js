@@ -296,6 +296,52 @@
         if (apple) apple.setAttribute('href', cover || SITE_APPLE_ICON_URL);
     }
 
+    /* 分享卡片元信息（og / twitter / image_src）也跟着当前歌曲走。
+       从首页点播放时地址只是 SPA 改写成 /music/<slug>/，如果不同步这里，
+       微信等抓取当前页面 DOM 分享时，标题变了但缩略图还是首页的 share_cover。 */
+    var SITE_DESC_FALLBACK = '记录阅读、成长和日常灵感。';
+
+    function setMetaContent(selector, value) {
+        var el = document.head.querySelector(selector);
+        if (el) el.setAttribute('content', value);
+    }
+
+    function trackShareDesc(track) {
+        var who = [];
+        if (track.artist) who.push(String(track.artist).trim());
+        if (track.album) who.push('专辑《' + String(track.album).trim() + '》');
+        var text = '在 Annie 的音乐页收听《' + String(track.title || '').trim() + '》' +
+            (who.length ? ' - ' + who.join(' · ') : '') +
+            '，附歌词与完整曲目列表。';
+        var chars = Array.from(text);
+        return chars.length > 120 ? chars.slice(0, 120).join('') + '…' : chars.join('');
+    }
+
+    function syncPageShareMeta(track) {
+        var title, desc, url, image;
+        if (track) {
+            title = trackDocumentTitle(track);
+            desc = trackShareDesc(track);
+            url = trackPageUrlAt(state.index);
+            image = track.cover ? resolveUrl(track.cover) : resolveUrl('share_cover.jpg');
+        } else {
+            title = siteDisplayTitle();
+            desc = SITE_DESC_FALLBACK;
+            url = resolveUrl('.');
+            image = resolveUrl('share_cover.jpg');
+        }
+        setMetaContent('meta[name="description"]', desc);
+        setMetaContent('meta[property="og:title"]', title);
+        setMetaContent('meta[property="og:description"]', desc);
+        setMetaContent('meta[property="og:url"]', url);
+        setMetaContent('meta[property="og:image"]', image);
+        setMetaContent('meta[name="twitter:title"]', title);
+        setMetaContent('meta[name="twitter:description"]', desc);
+        setMetaContent('meta[name="twitter:image"]', image);
+        var imageSrc = document.head.querySelector('link[rel="image_src"]');
+        if (imageSrc) imageSrc.setAttribute('href', image);
+    }
+
     function formatTime(seconds) {
         var total = Math.max(0, Math.floor(Number(seconds) || 0));
         return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
@@ -327,6 +373,7 @@
         var title = trackDocumentTitle(track);
         if (document.title !== title) document.title = title;
         syncPageIcon(track);
+        syncPageShareMeta(track);
         try {
             var next = new URL('music/' + trackSlugAt(state.index) + '/', baseUrl);
             if (next.pathname !== window.location.pathname) {
@@ -354,6 +401,7 @@
         } catch (error) {}
         if (title && document.title !== title) document.title = title;
         syncPageIcon(null);
+        syncPageShareMeta(null);
     }
 
     /* ---------------- 元素 ---------------- */
