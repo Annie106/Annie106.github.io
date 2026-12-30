@@ -31,8 +31,10 @@
    整屏全屏）。版面只认 .is-fullscreen 这一条 class，由 ui.js 的 toggleFullscreen
    加上 / 去掉：
      · 面板去掉圆角、宽度上限和高度上限，铺满视口
-     · 面板头收成右上角一颗悬浮关闭键（曲名已在主体里放大展示，不重复标题）
-     · 主体收进 1020px 的居中舞台：唱片放大，右列标题 / 歌词居中，走带栏同轴
+     · 顶部是一条真实顶栏：左「正在播放」，右「投稿 + 关闭」
+     · 主体铺满可用宽度（左右只留 20~48px 边距），左列唱片垂直居中、
+       右列标题 / 歌词 / 注记从顶贯穿到底：歌词区随高度伸缩，把富余高度吃掉
+     · 走带栏与主体同一条边线，进度条铺满可用宽度
      · 底色叠一层很淡的封面色氛围光（--mp-accent），零额外图片请求
    展开 / 收拢那一下的 FLIP 动画在 ui.js 里用 WAAPI 演，这里只管终态。 */
 .mp-modal.is-fullscreen {
@@ -58,23 +60,16 @@
     backdrop-filter: none;
 }
 
-/* 播放列表抽屉滑入 / 收起那几百毫秒里同样先摘掉背板模糊：
-   抽屉 / scrim 每帧动一次，后面的 backdrop-filter 就重算一次（CPU 渲染实测掉到 30fps）。
-   动画收尾（ui.js 定时器）再静态补回，观感只是 3px 模糊晚半拍到位。 */
-.mp-modal.is-queue-animating .mp-backdrop {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-}
-
 .mp-modal.is-fullscreen .mp-panel {
     /* 高度主导唱片大小，但也别在竖屏平板（800px 宽档）里吃掉大半个身位 */
-    --mp-disc: clamp(180px, min(38vh, 34vw), 380px);
+    --mp-disc: clamp(220px, min(42vh, 30vw), 420px);
     /* 氛围光用 z-index:-1 垫在底色之上、内容之下（负层只在新建层叠上下文里成立） */
     isolation: isolate;
     width: 100%;
     max-width: none;
     height: 100%;
     max-height: none;
+    padding-bottom: 0;
     border: 0;
     border-radius: 0;
     box-shadow: none;
@@ -98,26 +93,30 @@
     opacity: 0.14;
 }
 
+/* 全屏顶部恢复一条真实顶栏（标题 + 投稿 / 关闭），不再把整条顶端留空 */
 .mp-modal.is-fullscreen .mp-panel-head {
-    position: absolute;
-    top: 0;
-    right: 0;
+    position: relative;
     z-index: 3;
-    padding: 14px 16px;
+    flex: none;
+    padding: max(14px, env(safe-area-inset-top, 0px)) clamp(20px, 3vw, 48px) 8px;
     border-bottom: 0;
     background: transparent;
 }
 
 .mp-modal.is-fullscreen .mp-panel-title {
-    display: none;
+    display: block;
+    font-size: 0.78rem;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    color: var(--mp-muted);
 }
 
-/* 高度从「跟着内容走」变成「铺满」之后，把富余的高度给歌词：
-   唱片保持舞台中央，歌词区一直长到走带栏上方 */
+/* 高度从「跟着内容走」变成「铺满」之后，右列歌词随高度伸展：
+   标题贴右列顶部、歌词吃掉中间、注记落在走带栏上方，不再把内容居中吊在一小块里 */
 .mp-modal.is-fullscreen .mp-panel-body {
     display: flex;
     flex-direction: column;
-    padding: 28px clamp(24px, 6vw, 88px) 20px;
+    padding: 4px clamp(20px, 3vw, 48px) 12px;
 }
 
 .mp-modal.is-fullscreen .mp-body {
@@ -125,7 +124,7 @@
     min-height: 0;
     align-items: stretch;
     width: 100%;
-    max-width: 1020px;
+    max-width: none;
     margin: 0 auto;
 }
 
@@ -135,68 +134,66 @@
 
 .mp-modal.is-fullscreen .mp-info {
     min-height: 0;
+    height: 100%;
     align-items: center;
     text-align: center;
+    padding: 4px 0 2px;
 }
 
 .mp-modal.is-fullscreen .mp-error {
     align-self: stretch;
     text-align: left;
+    margin-top: 10px;
 }
 
 .mp-modal.is-fullscreen .mp-lyric {
     flex: 1 1 auto;
     max-height: none;
     width: 100%;
-    max-width: 640px;
-    margin-left: auto;
-    margin-right: auto;
+    max-width: 820px;
+    margin: 14px auto 0;
     /* 全屏下一整块面板都是舞台，歌词内侧那条细滚动条像一道多余的分隔线；
        滚轮 / 触摸 / 拖拽照常，这里只把它藏掉 */
     scrollbar-width: none;
 }
 
-/* 走带栏同轴收在 1020px 里，按钮不贴着显示器两个角 */
+.mp-modal.is-fullscreen .mp-note {
+    flex: none;
+    max-width: 680px;
+    margin: 10px auto 0;
+}
+
+/* 走带栏和主体共用一条边线，进度条铺满可用宽度，不在两侧留大块空白 */
 .mp-modal.is-fullscreen .mp-barwrap {
-    padding: 14px clamp(24px, 6vw, 88px) max(18px, 2.4vh);
+    padding: 12px clamp(20px, 3vw, 48px) max(18px, 2.6vh);
 }
 
 .mp-modal.is-fullscreen .mp-barwrap > .mp-progress,
 .mp-modal.is-fullscreen .mp-barwrap > .mp-transport {
     width: 100%;
-    max-width: 1020px;
-    margin-left: auto;
-    margin-right: auto;
+    max-width: none;
+    margin-left: 0;
+    margin-right: 0;
 }
 
 /* 双栏舞台只适用于 ≥721px（≤720 是上下堆叠，列定义在下面的媒体查询里） */
 @media (min-width: 721px) {
     .mp-modal.is-fullscreen .mp-body {
-        grid-template-columns: minmax(0, var(--mp-disc)) minmax(0, 1fr);
-        gap: clamp(32px, 5vw, 72px);
-    }
-
-    /* 标题 + 歌词作为一整块挨着唱片垂直居中：
-       别让标题被甩到面板最顶上、离中间的唱片老远 */
-    .mp-modal.is-fullscreen .mp-info {
-        align-self: center;
-        max-height: 100%;
+        grid-template-columns: minmax(240px, 0.85fr) minmax(0, 1.35fr);
+        gap: clamp(28px, 4vw, 64px);
     }
 
     .mp-modal.is-fullscreen .mp-title {
-        font-size: clamp(1.35rem, 1.9vw, 1.75rem);
+        font-size: clamp(1.4rem, 2vw, 1.85rem);
     }
 
     .mp-modal.is-fullscreen .mp-meta {
         margin-top: 6px;
-        font-size: 0.82rem;
+        font-size: 0.84rem;
     }
 
     .mp-modal.is-fullscreen .mp-lyric {
-        flex: 0 1 auto;
-        height: clamp(180px, 34vh, 340px);
-        min-height: 132px;
-        margin-top: 18px;
+        min-height: 120px;
     }
 
     .mp-modal.is-fullscreen .mp-queue-sheet {
@@ -332,6 +329,53 @@
     font-size: 15px;
     font-weight: 500;
     letter-spacing: 0.01em;
+}
+
+/* 头部右侧动作组：投稿入口 + 关闭；全屏时标题隐藏，这组仍钉在右上角 */
+.mp-panel-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+}
+
+.mp-submit-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 11px 6px 9px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--mp-muted);
+    font-family: inherit;
+    font-size: 0.74rem;
+    font-weight: 500;
+    line-height: 1.35;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.mp-submit-link i {
+    font-size: 0.9rem;
+    line-height: 1;
+}
+
+.mp-submit-link:focus-visible {
+    outline: 2px solid var(--color-text-primary);
+    outline-offset: 2px;
+}
+
+html:not(.is-touch-input) .mp-submit-link:is(:hover, .is-ctx-target) {
+    color: var(--mp-fg);
+    border-color: var(--color-text-tertiary);
+    background: var(--mp-hover-bg);
+}
+
+.mp-submit-link:active {
+    transform: scale(0.96);
 }
 
 /* 关闭按钮：圆形、透明底，悬停才亮一档 */
@@ -498,6 +542,15 @@
     color: #b22b2b;
     font-size: 0.78rem;
     line-height: 1.6;
+}
+
+/* 每日播放流量注记：原来在曲库页底部，曲库页删掉后收进播放器歌词下方 */
+.mp-note {
+    margin: 12px 0 0;
+    color: var(--mp-faint);
+    font-size: 0.72rem;
+    line-height: 1.7;
+    text-align: center;
 }
 
 .mp-lyric {
@@ -1171,7 +1224,19 @@ html.mp-modal-open {
     /* 全屏下没有卡片框约束，唱片可以比卡片里略大一点；
        但仍要克制，歌词区才是窄屏的主角 */
     .mp-modal.is-fullscreen .mp-panel {
-        --mp-disc: clamp(132px, 19vh, 168px);
+        --mp-disc: clamp(140px, 23vh, 190px);
+    }
+
+    .mp-modal.is-fullscreen .mp-note {
+        max-width: 520px;
+        margin-top: 10px;
+        font-size: 0.68rem;
+        line-height: 1.6;
+    }
+
+    /* 竖向堆叠时由第二行（minmax(0,1fr)）撑满剩余高度，不让 info 自己定高 */
+    .mp-modal.is-fullscreen .mp-info {
+        height: auto;
     }
 
     .mp-panel-body {
@@ -1322,10 +1387,14 @@ html.mp-modal-open {
         padding: 10px 16px calc(12px + env(safe-area-inset-bottom));
     }
 
-    /* 全屏时面板头只剩右上角关闭键，内容区顶部留出它那一行；
-       左右边距回到窄屏卡片同样的 16px，不跟着桌面档变宽 */
+    /* 全屏时顶栏保留「正在播放」+ 投稿 / 关闭；左右边距回到窄屏 16px */
+    .mp-modal.is-fullscreen .mp-panel-head {
+        padding-left: 16px;
+        padding-right: max(16px, env(safe-area-inset-right, 0px));
+    }
+
     .mp-modal.is-fullscreen .mp-panel-body {
-        padding: 22px 16px 10px;
+        padding: 8px 16px 10px;
     }
 
     .mp-modal.is-fullscreen .mp-barwrap {
@@ -1395,6 +1464,32 @@ html.mp-modal-open {
     .mp-panel-body {
         padding-top: 14px;
     }
+
+    /* 全屏矮屏（横屏手机 / 小笔记本）：别让固定 200px 起的歌词把走带栏顶出屏幕 */
+    .mp-modal.is-fullscreen .mp-panel {
+        --mp-disc: clamp(120px, 30vh, 190px);
+    }
+
+    .mp-modal.is-fullscreen .mp-panel-head {
+        padding-top: 8px;
+        padding-bottom: 4px;
+    }
+
+    .mp-modal.is-fullscreen .mp-panel-body {
+        padding: 6px clamp(18px, 4vw, 48px) 8px;
+    }
+
+    .mp-modal.is-fullscreen .mp-lyric {
+        height: clamp(96px, 24vh, 170px);
+        min-height: 84px;
+        margin-top: 8px;
+    }
+
+    .mp-modal.is-fullscreen .mp-note {
+        margin-top: 6px;
+        font-size: 0.66rem;
+        line-height: 1.5;
+    }
 }
 
 @keyframes mp-spin {
@@ -1458,4 +1553,10 @@ html.mp-modal-open {
    仍低于联系浮窗 / 反馈面板（1600），高于右键菜单（1520）。 */
 #siteToast {
     z-index: 1550;
+}
+
+/* 微信里的分享引导浮层全站是 1200，播放页打开（1500）时要盖到它上面，
+   否则点分享后引导气泡会藏在播放页后面看不见 */
+html.mp-modal-open .wechat-share-guide {
+    z-index: 1700;
 }

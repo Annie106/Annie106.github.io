@@ -4615,7 +4615,9 @@
         .leave-confirm {
             position: fixed;
             inset: 0;
-            z-index: 130;
+            /* 必须压过播放器（1500）、右键菜单（1520）和看图（1700）：
+               播放器里点「投稿」弹出的确认框不能被播放浮层盖住 */
+            z-index: 2000;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -5970,6 +5972,7 @@
             color: inherit;
             font: inherit;
             text-align: left;
+            text-decoration: none;
             cursor: pointer;
             transition: background var(--dur-1) ease;
         }
@@ -6173,210 +6176,6 @@
             font-size: 0.74rem;
         }
 
-        /* ==================== 站内音乐页 ?view=music ==================== */
-        /* 和「最近折腾」同一套版式：抬头贴左边，列表收到 760px 居中 */
-        #view-music {
-            /* 顶栏和「返回」之间别留一大块空白，收紧到最小 */
-            padding-top: 4px;
-            /* 音乐视图里迷你播放条不会出现（music/ui.js 的 syncDock 在该视图主动隐藏），
-               不再预留底部 96px，否则曲目注记和页脚之间会多出一大块空白 */
-            padding-bottom: 0;
-        }
-
-        /* 音乐页底部的注记直接贴页脚：页面自身不再留 96px，页脚间距也收到
-           和评论页一样的 20px，避免注记与页脚分割线之间出现一大块空白 */
-        #view-music.active-view ~ .site-footer {
-            margin-top: 20px;
-        }
-
-        .music-view-nav {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            margin-bottom: 16px;
-        }
-
-        .music-view-back {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 0;
-            border: 0;
-            background: none;
-            color: var(--color-text-secondary);
-            font: inherit;
-            font-size: 0.88rem;
-            font-weight: 500;
-            cursor: pointer;
-            transition: color 0.18s ease;
-        }
-
-        .music-view-back i {
-            font-size: 1rem;
-        }
-
-        html:not(.is-touch-input) .music-view-back:is(:hover, .is-ctx-target) {
-            color: var(--color-text-primary);
-        }
-
-        /* 和文章页右上角「分享」同一套胶囊，站内的次要按钮都长这样 */
-        .music-view-submit {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 7px 15px;
-            border: 1px solid var(--color-border);
-            border-radius: 999px;
-            background: transparent;
-            color: var(--color-text-secondary);
-            font-size: 0.84rem;
-            font-weight: 500;
-            text-decoration: none;
-            transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease;
-        }
-
-        .music-view-submit i {
-            font-size: 0.95rem;
-        }
-
-        html:not(.is-touch-input) .music-view-submit:is(:hover, .is-ctx-target) {
-            color: var(--color-text-primary);
-            border-color: var(--color-text-tertiary);
-            background: var(--color-surface);
-        }
-
-        .music-view-back:focus-visible,
-        .music-view-submit:focus-visible {
-            outline: 2px solid var(--color-text-primary);
-            outline-offset: 3px;
-            border-radius: 999px;
-        }
-
-        .music-view-bar {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: 10px;
-            /* 铺满容器宽度：宽屏下别只在中间留 760px、两边空一大片 */
-            width: 100%;
-            margin: 24px 0 10px;
-        }
-
-        /* 音乐页唯一的主按钮：打开播放浮层（以前是「播放全部」）。
-           起播交给曲目行和播放页里的播放键，这里只做一件事。 */
-        .music-view-open {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            padding: 11px 20px 11px 17px;
-            border: 0;
-            border-radius: 999px;
-            background: var(--color-text-primary);
-            color: var(--color-bg);
-            font: inherit;
-            font-size: 0.9rem;
-            font-weight: 600;
-            cursor: pointer;
-            box-shadow: 0 12px 26px -14px rgba(0, 0, 0, 0.55);
-            transition: transform 0.18s ease, box-shadow 0.18s ease;
-        }
-
-        .music-view-open i {
-            font-size: 1rem;
-            line-height: 1;
-        }
-
-        @media (hover: hover) {
-            html:not(.is-touch-input) .music-view-open:is(:hover, .is-ctx-target) {
-                transform: translateY(-1px);
-                box-shadow: 0 16px 30px -14px rgba(0, 0, 0, 0.6);
-            }
-        }
-
-        .music-view-open:active {
-            transform: scale(0.98);
-        }
-
-        .music-view-mode {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 10px 15px;
-            border: 1px solid var(--color-border);
-            border-radius: 999px;
-            background: transparent;
-            color: var(--color-text-secondary);
-            font: inherit;
-            font-size: 0.84rem;
-            font-weight: 500;
-            cursor: pointer;
-            transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease;
-        }
-
-        .music-view-mode svg {
-            display: none;
-            width: 16px;
-            height: 16px;
-        }
-
-        .music-view-mode[data-mode="list"] .icon-mode-list,
-        .music-view-mode[data-mode="shuffle"] .icon-mode-shuffle,
-        .music-view-mode[data-mode="one"] .icon-mode-one {
-            display: block;
-        }
-
-        html:not(.is-touch-input) .music-view-mode:is(:hover, .is-ctx-target) {
-            color: var(--color-text-primary);
-            border-color: var(--color-text-tertiary);
-            background: var(--color-surface);
-        }
-
-        .music-view-open:focus-visible,
-        .music-view-mode:focus-visible {
-            outline: 2px solid var(--color-text-primary);
-            outline-offset: 3px;
-        }
-
-        .music-view-count {
-            margin-left: auto;
-            color: var(--color-text-tertiary);
-            font-size: 0.76rem;
-            font-variant-numeric: tabular-nums;
-        }
-
-        .music-view-error {
-            margin: 10px 0 0;
-            padding: 10px 14px;
-            border: 1px solid rgba(178, 43, 43, 0.22);
-            border-radius: 10px;
-            background: rgba(178, 43, 43, 0.06);
-            color: #b22b2b;
-            font-size: 0.84rem;
-            line-height: 1.6;
-        }
-
-        .music-tracklist--view {
-            width: 100%;
-            margin: 6px 0 0;
-            gap: 2px;
-        }
-
-        .music-view-note {
-            width: 100%;
-            margin: 30px 0 0;
-            color: var(--color-text-tertiary);
-            font-size: 0.74rem;
-            line-height: 1.85;
-        }
-
-        .music-view-note code {
-            padding: 1px 5px;
-            border-radius: 4px;
-            background: var(--color-surface);
-            font-size: 0.95em;
-        }
-
         @keyframes music-entry-spin {
             to {
                 transform: rotate(360deg);
@@ -6413,8 +6212,7 @@
             }
         }
 
-        [data-theme="dark"] .music-entry[data-error="true"] .music-entry-meta,
-        [data-theme="dark"] .music-view-error {
+        [data-theme="dark"] .music-entry[data-error="true"] .music-entry-meta {
             color: #ff8f88;
         }
 
@@ -6808,6 +6606,7 @@
 
         /* ==================== 页脚 ==================== */
         .site-footer {
+            position: relative;
             text-align: center;
             padding: 36px 0 28px 0;
             font-size: 0.75rem;
@@ -6822,6 +6621,192 @@
         }
         .site-footer a:is(:hover, .is-ctx-target) {
             text-decoration: underline;
+        }
+
+        /* ---------- 页脚速览浮层（index.html 的 .footer-info-pop + js/footer-info.js） ----------
+           绝对定位在页脚文字上方：开关不占文档流，不会把页脚或正文顶动。
+           底色 / 描边 / 阴影沿用右键菜单那套变量，深浅主题自动跟随。 */
+        .site-footer a.footer-info-link:focus-visible {
+            outline: 2px solid var(--color-text-primary);
+            outline-offset: 2px;
+            border-radius: 2px;
+        }
+        .site-footer a.footer-info-link[aria-expanded="true"] {
+            color: var(--color-text-primary);
+            text-decoration: underline;
+            text-decoration-thickness: 1px;
+            text-underline-offset: 3px;
+        }
+        .footer-info-pop {
+            position: absolute;
+            left: 50%;
+            bottom: calc(100% - 26px);
+            z-index: 30;
+            display: flex;
+            flex-direction: column;
+            width: min(540px, calc(100vw - 32px));
+            max-height: min(60vh, 430px);
+            transform: translate(-50%, 0);
+            text-align: left;
+            font-size: 0.84rem;
+            line-height: 1.8;
+            letter-spacing: 0;
+            color: var(--color-text-primary);
+            background: var(--menu-bg);
+            border: 1px solid var(--menu-border);
+            border-radius: var(--radius-card);
+            box-shadow: var(--menu-shadow);
+        }
+        .footer-info-pop[hidden] {
+            display: none;
+        }
+        /* 入场 / 切换 / 收起各一条 keyframes，由 JS 换类触发（AGENTS：进出场用 @keyframes，
+           不用 transition，同一帧的两次样式变更会被合并跳过）。
+           both 让收起动画停在透明末帧，等 JS 收掉 hidden 再真正 display:none。
+           基础规则里不挂 animation：否则 hidden 一去就自动播、没法区分首次打开和切换。 */
+        .footer-info-pop.is-entering {
+            animation: footerInfoPopIn var(--dur-2) var(--ease-out) both;
+        }
+        .footer-info-pop.is-switching {
+            animation: footerInfoSwitch var(--dur-2) var(--ease-out) both;
+        }
+        .footer-info-pop.is-leaving {
+            animation: footerInfoPopOut var(--dur-1) var(--ease-exit) both;
+        }
+        /* 面板本身只是焦点落点（tabindex="-1"），不是控件，不画外框；
+           里面关闭按钮和链接各自有焦点环 */
+        .footer-info-pop:focus,
+        .footer-info-pop:focus-visible {
+            outline: none;
+        }
+        @keyframes footerInfoPopIn {
+            from { opacity: 0; transform: translate(-50%, 8px) scale(0.985); }
+            to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+        }
+        @keyframes footerInfoSwitch {
+            from { opacity: 0.55; transform: translate(-50%, 5px); }
+            to { opacity: 1; transform: translate(-50%, 0); }
+        }
+        @keyframes footerInfoPopOut {
+            from { opacity: 1; transform: translate(-50%, 0) scale(1); }
+            to { opacity: 0; transform: translate(-50%, 6px) scale(0.985); }
+        }
+        .footer-info-close {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 28px;
+            height: 28px;
+            border: 0;
+            border-radius: 50%;
+            background: transparent;
+            color: var(--color-text-tertiary);
+            font-size: 1rem;
+            line-height: 1;
+            cursor: pointer;
+            transition: color var(--transition-fast), background-color var(--transition-fast);
+        }
+        .footer-info-close:hover {
+            color: var(--color-text-primary);
+            background: var(--card-control-bg-hover);
+        }
+        .footer-info-close:active {
+            background: var(--card-control-bg-active);
+        }
+        .footer-info-close:focus-visible {
+            outline: 2px solid var(--color-text-primary);
+            outline-offset: 2px;
+        }
+        .footer-info-scroll {
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            padding: 18px 22px 4px;
+        }
+        .footer-info-panel p {
+            font-size: 0.84rem;
+            line-height: 1.85;
+            color: var(--color-text-secondary);
+        }
+        .footer-info-panel p + p {
+            margin-top: 8px;
+        }
+        .footer-info-panel .footer-info-kicker {
+            margin-bottom: 4px;
+            font-size: 0.68rem;
+            line-height: 1.4;
+            letter-spacing: 0.12em;
+            color: var(--color-text-tertiary);
+        }
+        .footer-info-title {
+            margin-bottom: 10px;
+            padding-right: 30px;
+            font-size: 1.05rem;
+            font-weight: 600;
+            line-height: 1.4;
+            color: var(--color-text-primary);
+        }
+        .footer-info-panel .footer-info-lead {
+            color: var(--color-text-primary);
+            font-weight: 500;
+        }
+        .footer-info-facts {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px 18px;
+            margin-top: 12px;
+            padding-top: 10px;
+            border-top: 1px solid var(--color-border-light);
+        }
+        .footer-info-facts > div {
+            display: flex;
+            gap: 6px;
+            font-size: 0.78rem;
+            line-height: 1.7;
+        }
+        .footer-info-facts dt {
+            color: var(--color-text-tertiary);
+        }
+        .footer-info-facts dd {
+            color: var(--color-text-secondary);
+        }
+        .footer-info-more {
+            display: flex;
+            justify-content: flex-end;
+            padding: 8px 22px 14px;
+        }
+        .site-footer .footer-info-more a {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            font-size: 0.78rem;
+            line-height: 1.6;
+            color: var(--color-text-secondary);
+            text-decoration: none;
+        }
+        .site-footer .footer-info-more a:hover {
+            color: var(--color-text-primary);
+            text-decoration: underline;
+            text-underline-offset: 3px;
+        }
+        .footer-info-more i {
+            font-size: 0.9rem;
+            transition: transform var(--transition-fast);
+        }
+        .site-footer .footer-info-more a:is(:hover, :focus-visible) i {
+            transform: translateX(2px);
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .footer-info-pop.is-entering,
+            .footer-info-pop.is-switching,
+            .footer-info-pop.is-leaving {
+                animation: none;
+            }
+            .footer-info-more i {
+                transition: none;
+            }
         }
 
         /* ==================== 响应式 ==================== */
@@ -8955,13 +8940,13 @@
             background: rgba(255, 255, 255, 0.04);
         }
 
-        /* 列表区把剩下的高度全吃掉、自己滚：头部和底部那条「打开完整曲库」
-           始终钉在浮层的两端，歌再多也不会把它们顶出屏幕 */
+        /* 列表区把剩下的高度全吃掉、自己滚：头部固定在上沿，歌再多也不会被顶出屏幕。
+           底部留出安全区（原来那条「打开完整曲库」已经删了）。 */
         .music-entry-list.is-sheet .music-tracklist {
             flex: 1 1 auto;
             min-height: 0;
             max-height: none;
-            padding: 8px 10px;
+            padding: 8px 10px calc(12px + env(safe-area-inset-bottom));
             overflow-y: auto;
             overscroll-behavior: contain;
             /* 行高不是整除数时最后一行会被切一半，底部淡出把「还有更多」说清楚 */
@@ -8969,22 +8954,9 @@
             mask-image: linear-gradient(180deg, #000 0%, #000 92%, transparent 100%);
         }
 
-        /* 走到 body 上以后 --me-* 就不在作用域里了，这里换成全站变量 */
+        /* 旧版底部「打开完整曲库」链接的规则已随曲库页删除，遇到旧 DOM 也不再撑高度 */
         .music-entry-list.is-sheet .music-entry-more {
-            flex: none;
-            /* 底部留白 20px（比 12px 松一点，按钮下沿不贴着屏幕边）：
-               面板高度上限不变，多出来的 8px 由上面 flex:1 的列表让出来 */
-            margin: 4px 12px calc(20px + env(safe-area-inset-bottom));
-            background: var(--color-tag-bg);
-            color: var(--color-text-primary);
-        }
-
-        .music-entry-list.is-sheet .music-entry-more i {
-            color: var(--color-text-tertiary);
-        }
-
-        html:not(.is-touch-input) .music-entry-list.is-sheet .music-entry-more:is(:hover, .is-ctx-target) {
-            background: var(--color-border-light);
+            display: none;
         }
 
         /* 浮层期间卡片上那颗「播放列表」保持按下态 */

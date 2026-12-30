@@ -1361,7 +1361,8 @@ pinned: false
                     </div>
                     <p>微信内置浏览器既没有系统分享面板，也不允许网页主动弹出「分享给朋友」。所以微信里点「分享」时，会先<strong>自动复制链接</strong>，再弹出一个提示浮层，告诉用户点右上角的「···」→「分享给朋友」。链接已经复制好了，也可以直接粘贴给好友。</p>
                     <p>鸿蒙 NEXT 版微信用的是 ArkWeb 内核，同样按微信内处理，不需要额外配置。判断逻辑在 <code>js/script.js</code> 的 <code>isWeChatBrowser()</code>。</p>
-                    <p><strong>它怎么区分微信和手机浏览器：</strong>只认微信明确留下的标记——UA 里的 <code>MicroMessenger</code> / <code>Weixin</code> / <code>wxwork</code> / <code>WeChat/</code>，或者页面里微信注入的 <code>WeixinJSBridge</code> / <code>__wxjs_environment</code>。不再用「ArkWeb 内核 + 没有 <code>navigator.share</code>」反推微信：鸿蒙上的系统浏览器和第三方浏览器同样基于 ArkWeb，也不一定实现 Web Share API，那样会把普通浏览器误判成微信，点分享就只复制链接并弹出「点击右上角」引导。现在鸿蒙浏览器按普通浏览器处理，优先调用系统分享面板；面板不可用就在页面里复制链接并提示。微信内仍然走「复制链接 + 引导浮层」。</p>
+                    <p><strong>它怎么区分微信和手机浏览器：</strong>只认微信明确留下的标记——UA 里的 <code>MicroMessenger</code> / <code>Weixin</code> / <code>wxwork</code> / <code>WeChat/</code>，或者页面里微信注入的 <code>WeixinJSBridge</code> / <code>__wxjs_environment</code>。不再用「ArkWeb 内核 + 没有 <code>navigator.share</code>」反推微信：鸿蒙上的系统浏览器和第三方浏览器同样基于 ArkWeb，也不一定实现 Web Share API，那样会把普通浏览器误判成微信，点分享就只复制链接并弹出「点击右上角」引导。现在鸿蒙浏览器按普通浏览器处理，优先调用系统分享面板；没有 Web Share API 时就在页面里复制链接并提示。微信内仍然走「复制链接 + 引导浮层」。</p>
+                    <p><strong>鸿蒙浏览器为什么常常只复制链接：</strong>鸿蒙 NEXT 的浏览器 / App 内置网页大多使用 ArkWeb 内核，没有实现 <code>navigator.share</code>（系统分享面板只能由原生应用通过 Share Kit 拉起，纯网页调不到）；安卓 Chrome、Edge 等实现了 Web Share API 的浏览器点分享才会直接弹系统分享面板。遇到这种情况页面会复制链接并弹出轻提示，这是目前纯静态网页能做到的兜底。</p>
                 </div>
 
                 <!-- 6.8 图文页（内嵌页面） -->
@@ -1452,7 +1453,7 @@ pinned: false
                     <i class="ri-music-2-line"></i>
                     6.10 换背景音乐
                 </h3>
-                <p>曲目都在 <code>music/tracks.js</code> 里，整个文件就是一张列表（音乐页是站内的 <code>/?view=music</code>，从首页卡片的「播放列表 → 打开完整曲库」进去）：</p>
+                <p>曲目都在 <code>music/tracks.js</code> 里，整个文件就是一张列表（完整曲库页已删：音乐只保留首页卡片、播放浮层和播放列表；每首歌仍有独立地址 <code>/music/&lt;slug&gt;/</code>，slug 由 <code>id</code> 推出来，打开就是首页 + 播放浮层，分享标题带歌名）：</p>
                 <pre><code>window.ANNIE_MUSIC_TRACKS = [
     {
         id: "song-id",
@@ -2251,8 +2252,8 @@ rm -rf "$TMP"</code></pre>
                             </tr>
                             <tr>
                                 <td>歌单</td>
-                                <td><code>?view=music</code></td>
-                                <td>曲目列表和播放模式，曲目在 <code>music/tracks.js</code>（见 6.10）</td>
+                                <td>首页音乐卡片 / <code>/music/&lt;slug&gt;/</code></td>
+                                <td>没有独立曲库页：首页卡片与播放浮层共享播放列表，曲目在 <code>music/tracks.js</code>（见 6.10）；每首歌独立链接打开即播放浮层</td>
                             </tr>
                             <tr>
                                 <td>关于</td>

@@ -90,9 +90,44 @@
      */
     var LOCKOUT_SECONDS = 60;          // 等待阶梯涨到这个数就停止重试
     var LOCK_KEY = 'annie-music-lockout';
+    /* 失败次数与等待截止时间也落盘：刷新页面不能把倒计时清零，否则刷新一下
+       又能立刻发请求、下一次失败还从 10 秒重新算。按自然日存，跨天作废
+       （和 LOCK_KEY 同口径）。ui.js 首屏读同一个 key，刷新后立刻接着倒计时。 */
+    var COOLDOWN_KEY = 'annie-music-cooldown-v1';
 
-    var failureCount = 0;      // 连续失败次数，真正放出声（playing）后清零
-    var retryAt = 0;           // 时间戳，早于它一律不发请求；0 表示不禁
+    function readCooldown() {
+        try {
+            var raw = JSON.parse(localStorage.getItem(COOLDOWN_KEY) || 'null');
+            if (!raw || typeof raw !== 'object' || raw.day !== todayKey()) return null;
+            var failures = parseInt(raw.failures, 10);
+            if (!isFinite(failures) || failures < 0) failures = 0;
+            if (failures > 8) failures = 8;
+            var savedRetryAt = Number(raw.retryAt);
+            if (!isFinite(savedRetryAt) || savedRetryAt < 0) savedRetryAt = 0;
+            return { failures: failures, retryAt: savedRetryAt };
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function saveCooldown() {
+        try {
+            localStorage.setItem(COOLDOWN_KEY, JSON.stringify({
+                day: todayKey(),
+                failures: failureCount,
+                retryAt: retryAt
+            }));
+        } catch (error) { /* 隐私模式 / 存不下就只保留本次会话 */ }
+    }
+
+    function clearCooldown() {
+        try { localStorage.removeItem(COOLDOWN_KEY); } catch (error) {}
+    }
+
+    var savedCooldown = readCooldown();
+
+    var failureCount = savedCooldown ? savedCooldown.failures : 0; // 连续失败次数，真正放出声（playing）后清零
+    var retryAt = savedCooldown && savedCooldown.retryAt > Date.now() ? savedCooldown.retryAt : 0; // 时间戳，早于它一律不发请求；0 表示不禁
     var retryTimer = null;     // 只刷新倒计时文案，不参与放行判定
     var retryShown = -1;       // 上一次推给 UI 的剩余秒数，避免每 250ms 重画
     var attemptOpen = false;   // 有一次请求已发出、结果还没回来（用于给重复报告去重）
@@ -217,17 +252,21 @@
     }
 
     function clearLock() {
+        /* 换了一天 / 成功出声：等待倒计时和失败次数一起清掉 */
+        clearCooldown();
         if (!lockedDate) return;
         lockedDate = '';
         /* 换了一天就重新从「立即重试」开始数：否则昨天攒到的 8 次会让
            今天第一次失败就直接又锁死 */
         failureCount = 0;
+        retryAt = 0;
         try { localStorage.removeItem(LOCK_KEY); } catch (error) { /* 隐私模式 */ }
     }
 
     function lockForToday() {
         lockedDate = todayKey();
         retryAt = 0;
+        clearCooldown();
         clearRetryTick();
         try { localStorage.setItem(LOCK_KEY, lockedDate); } catch (error) { /* 存不下就只锁本次会话 */ }
     }
@@ -329,8 +368,10 @@
             return;
         }
 
-        /* 计时起点 = 这一次失败被确认的时刻 */
+        /* 计时起点 = 这一次失败被确认的时刻；次数和截止时间立刻落盘，
+           刷新页面 / 关标签页再打开都接着原来的倒计时和失败阶梯走 */
         retryAt = seconds > 0 ? now + seconds * 1000 : 0;
+        saveCooldown();
 
         state.error = reason;
         syncMediaSessionState();
@@ -527,6 +568,19 @@
         audio.pause();
     }
 
+    /* 只选中一首、不播放（/music/<歌曲>/ 前进后退时把地址和选中曲目对齐）。
+       会停掉正在播的旧歌并换好 src；preload 仍是 none，不会发音频请求。 */
+    function select(index) {
+        if (!tracks.length) return;
+        if (!canRequest()) {
+            reportCooldown();
+            return;
+        }
+        if (typeof index !== 'number' || isNaN(index)) return;
+        if (state.playing && audio) audio.pause();
+        load(index, false);
+    }
+
     function toggle() {
         if (!tracks.length) return;
         if (state.playing) {
@@ -640,19 +694,30 @@
         });
     }
 
-    function init(list) {
+    /* startIndex 可选：/music/<歌曲>/ 直链进来时，界面先把当前曲目定在那首；
+       引擎第一次加载要沿用这个位置，否则点播放键会从第一首开始。 */
+    function init(list, startIndex) {
         tracks = (Array.isArray(list) ? list : []).filter(function (track) {
             return track && track.src && track.title;
         });
         state.ready = true;
-        state.index = clampIndex(state.index);
+        if (typeof startIndex === 'number') state.index = clampIndex(startIndex);
+        else state.index = clampIndex(state.index);
         if (audio) {
             audio.volume = state.volume;
             audio.muted = state.muted;
         }
         /* 今天已经被锁死过（localStorage 里记着）：一进页面就把话说清楚，
-           否则用户会先点一下没反应，才知道今天听不了。 */
-        if (isLockedOut()) state.error = 'quota';
+           否则用户会先点一下没反应，才知道今天听不了。
+           没过期的等待期（刷新 / 重开页面带过来的）同样立刻显示倒计时。 */
+        if (isLockedOut()) {
+            state.error = 'quota';
+        } else if (retryAt > Date.now()) {
+            state.error = 'quota';
+            scheduleRetryTick();
+        } else if (retryAt) {
+            retryAt = 0;
+        }
         syncMediaSessionTrack();
         bindMediaSessionActions();
         emit('init');
@@ -715,6 +780,7 @@
         subscribe: subscribe,
         play: play,
         pause: pause,
+        select: select,
         toggle: toggle,
         next: next,
         prev: prev,

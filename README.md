@@ -159,7 +159,7 @@ archive/                    留档的旧文件，不进产物（构建白名单�
 | 文章不可用提示 / 原因页 | `project_subpage/blog/article_unavailable.html` / `article_unavailable_reasons.html` |
 | 表单收件 / 删掉反馈与投稿 | `forms/README.md`（key 在哪、怎么换、怎么整块删）；`node forms/find-form-refs.js` 出位置清单 |
 | 文章卡片菜单 | `js/script.js` 的 `articleMenus`（按文章 id） |
-| 音乐 | `music/tracks.js`（加歌、换直链、换封面只改这里；页面是 `?view=music`） |
+| 音乐 | `music/tracks.js`（加歌、换直链、换封面只改这里；完整曲库页已删，只保留首页卡片 + 播放浮层 + 播放列表；每首歌独立地址 `/music/<slug>/`，slug 由 `id` 推出来，打开即首页 + 播放浮层） |
 | 视频列表 | `movie/videos.js` 的 `window.ANNIE_MOVIE_VIDEOS`（站点里是 `/movie/`，每部影片地址 `/movie/<两位序号>/`，选集项是真链接、点击 / 切播 / 自动连播都会同步地址栏与标签页标题；`desc` 过长时侧栏自动折叠，支持换行（单换行折行、空行分段，模板字符串直接多行书写））；`cdn.rlax.cn` 链接填原地址即可：模块自动加 `download=1` 走 302 签名直链，过期自动续播 |
 | 电影片源内嵌黑边 | 填好 `movie/videos.js` 后双击根目录 `检测电影黑边.bat`（输入片名；直接回车测整份片单），自动检测并写入 `crop`；没有内嵌黑边或本身是宽银幕尺寸（如 1920×800）不用写 |
 | 样式 | `css/style.css` |

@@ -72,6 +72,8 @@ const ASSERTIONS = {
     'js/context-menu.js': ['siteContextMenu', 'post-menu-item'],
     /* 锁滚动守卫：被改名 / 没引上不会报错，只会让浮层一开页面就横跳一下 */
     'js/page-scroll-guard.js': ['data-scroll-guard', 'data-desktop-cards'],
+    /* 页脚速览浮层：独立文件，被改名 / 压没不会报错，只会让页脚入口静默跳回整页跳转 */
+    'js/footer-info.js': ['[data-footer-info]', 'data-footer-info-ready'],
     'music/core.js': ['AnnieMusic'],
     'music/ui.js': ['AnnieMusicUI'],
     'music/tracks.js': ['window.ANNIE_MUSIC_TRACKS'],

@@ -3595,19 +3595,27 @@
             + '</section>';
     }
 
+    function musicModeText() {
+        var mode = '';
+        try {
+            if (window.AnnieMusicUI && typeof window.AnnieMusicUI.getState === 'function') {
+                mode = window.AnnieMusicUI.getState().mode || '';
+            }
+        } catch (error) {}
+        return ({ list: '顺序播放', shuffle: '随机播放', one: '循环播放' })[mode] || '顺序播放';
+    }
+
     function musicNowCardHtml(index, views, tier) {
         var tracks = (Array.isArray(window.ANNIE_MUSIC_TRACKS) ? window.ANNIE_MUSIC_TRACKS : []).filter(function (track) {
             return !!(track && track.title);
         });
         var titleEl = document.getElementById('musicEntryTitle');
         var metaEl = document.getElementById('musicEntryMeta');
-        var modeEl = document.getElementById('musicViewModeText');
         var title = titleEl ? String(titleEl.textContent || '').trim() : '';
         var meta = metaEl ? String(metaEl.textContent || '').trim() : '';
-        var mode = modeEl ? String(modeEl.textContent || '').trim() : '';
+        var mode = musicModeText();
         if (!title && tracks[0]) title = tracks[0].title;
         if (!meta && tracks[0]) meta = tracks[0].artist || '';
-        if (!mode) mode = '顺序播放';
         var countText = tracks.length ? tracks.length + ' 首' : '歌单';
         return ''
             + '<section class="dr-card dr-route-music' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="歌单速览">'
@@ -3910,17 +3918,15 @@
         if (!cards.length) return;
         var titleEl = document.getElementById('musicEntryTitle');
         var metaEl = document.getElementById('musicEntryMeta');
-        var modeEl = document.getElementById('musicViewModeText');
         var tracks = (Array.isArray(window.ANNIE_MUSIC_TRACKS) ? window.ANNIE_MUSIC_TRACKS : []).filter(function (track) {
             return !!(track && track.title);
         });
         var first = tracks[0] || null;
         var title = titleEl ? String(titleEl.textContent || '').trim() : '';
         var meta = metaEl ? String(metaEl.textContent || '').trim() : '';
-        var mode = modeEl ? String(modeEl.textContent || '').trim() : '';
+        var mode = musicModeText();
         if (!title && first) title = first.title;
         if (!meta && first) meta = first.artist || '';
-        if (!mode) mode = '顺序播放';
         var countText = tracks.length ? tracks.length + ' 首' : '歌单';
         for (var i = 0; i < cards.length; i += 1) {
             var card = cards[i];
@@ -4424,7 +4430,7 @@
             });
 
         routeMusicObserver = new MutationObserver(function () { syncMusicCard(); });
-        ['musicEntryTitle', 'musicEntryMeta', 'musicViewModeText', 'musicViewCount'].forEach(function (id) {
+        ['musicEntryTitle', 'musicEntryMeta'].forEach(function (id) {
             var el = document.getElementById(id);
             if (el) routeMusicObserver.observe(el, { childList: true, subtree: true, characterData: true });
         });
@@ -4687,8 +4693,9 @@
         }
         if (target.closest('[data-dr-music-open]')) {
             event.preventDefault();
-            var openBtn = document.getElementById('musicViewOpen');
-            if (openBtn) openBtn.click();
+            if (window.AnnieMusicUI && typeof window.AnnieMusicUI.openPlayer === 'function') {
+                window.AnnieMusicUI.openPlayer();
+            }
             return;
         }
         var playlistRow = target.closest('[data-dr-movie-pl-index]');

@@ -321,10 +321,6 @@
                                 </button>
                             </div>
                             <ul class="music-tracklist music-tracklist--card" id="musicCardList"></ul>
-                            <a class="music-entry-more" href="?view=music" data-music-open-view>
-                                <span><i class="ri-equalizer-2-line" aria-hidden="true"></i> 打开完整曲库</span>
-                                <i class="ri-arrow-right-line" aria-hidden="true"></i>
-                            </a>
                         </div>
                     </div>
                 </div>
@@ -983,70 +979,10 @@
         </div>
 
         <!-- ==================== 音乐 ==================== -->
-        <!-- 不占导航栏，地址是 ?view=music。曲目、封面、直链全在 music/tracks.js，
-             列表和播放状态由 music/ui.js 渲染 —— 和首页卡片、右下角播放条共用同一份状态。 -->
-        <div id="view-music" class="view" style="display:none;">
-            <div class="music-view-nav">
-                <button class="music-view-back" id="musicViewBack" type="button">
-                    <i class="ri-arrow-left-line" aria-hidden="true"></i>
-                    返回
-                </button>
-                <!-- 点「投稿」先弹站内的确认窗（和 RSS 那条同一套），文案自己写：
-                     直接跳腾讯问卷是一个明显的「换站」动作，讲清楚去干什么、
-                     填完怎么回来，比默认那句「即将离开当前页面」有用。
-                     data-confirm-title / -desc 是可选覆盖，见 js/leave-confirm.js。 -->
-                <a class="music-view-submit"
-                   href="https://wj.qq.com/s2/28952923/g929/"
-                   target="_blank" rel="noopener noreferrer"
-                   data-confirm-leave="腾讯问卷"
-                   data-confirm-title="打开音乐投稿问卷"
-                   data-confirm-desc="继续会在新标签页打开腾讯问卷，填完关掉就回到音乐页。">
-                    <i class="ri-send-plane-line" aria-hidden="true"></i>
-                    投稿
-                </a>
-            </div>
-            <header class="tweaks-hero">
-                <p class="tweaks-eyebrow">// MUSIC</p>
-                <h1 class="tweaks-title">听点声音</h1>
-                <p class="tweaks-lead" id="musicViewLead">点开就放，播放器在第一次点播放时才加载。</p>
-            </header>
-
-            <div class="music-view-bar">
-                <!-- 只负责把播放页拉起来，不在这里起播：播放本身从下面的曲目行点进去，
-                     真正的播放 / 暂停 / 歌词都在播放页里（见 ui.js 的 openPlayer） -->
-                <button class="music-view-open" id="musicViewOpen" type="button">
-                    <i class="ri-play-line" aria-hidden="true"></i>
-                    打开播放页面
-                </button>
-                <!-- 点一下换一种模式：顺序 → 随机 → 单曲循环，文案跟着变 -->
-                <button class="music-view-mode" id="musicViewMode" type="button"
-                        data-mode="list" aria-label="播放模式：顺序播放">
-                    <svg class="icon-mode-list" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                        <path d="M4 7h11M4 12h11M4 17h7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path>
-                        <path d="M17.4 15.2l2.1 1.8-2.1 1.8M19.5 17H15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>
-                    </svg>
-                    <svg class="icon-mode-shuffle" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                        <path d="M4 7h3.2l9.6 10H20M4 17h3.2l2.6-2.7M13.4 9.6L16.8 7H20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>
-                        <path d="M17.6 4.6L20 7l-2.4 2.4M17.6 14.6L20 17l-2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>
-                    </svg>
-                    <svg class="icon-mode-one" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                        <path d="M4 7h11M4 12h11M4 17h7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path>
-                        <path d="M17.4 14.4l1.6-1.1v5.9M16.4 19.2h4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path>
-                    </svg>
-                    <span id="musicViewModeText">顺序播放</span>
-                </button>
-                <span class="music-view-count" id="musicViewCount">2 首</span>
-            </div>
-
-            <p class="music-view-error" id="musicViewError" hidden>当前 IP 今日播放额度已用完，请明天再来</p>
-
-            <ul class="music-tracklist music-tracklist--view" id="musicViewList"></ul>
-
-            <p class="music-view-note">
-                每日播放流量存在一定限制，
-                具体限流由音频所在的服务器执行。
-            </p>
-        </div>
+        <!-- 完整曲库页已删：音乐只保留首页卡片、播放浮层和两处播放列表。
+             每首歌的独立地址 /music/<slug>/ 由 tools/build-posts.js 生成静态壳，
+             打开时自动拉起播放浮层（暂停态），页面标题就是歌名。
+             曲目、封面、直链全在 music/tracks.js，列表和播放状态由 music/ui.js 渲染。 -->
 
         <!-- ==================== 标签总览 ==================== -->
         <!-- 不占导航栏。每个标签是一条指向 /tags/<标签>/ 的真链接：
@@ -1145,7 +1081,7 @@
             </section>
 
             <!-- 版本号：从页脚挪到这里，收在关于页右下角 -->
-            <p class="about-version">版本 0.4.34.05</p>
+            <p class="about-version">版本 0.4.35.08</p>
         </div>
 
         <!-- ==================== 文章详情视图 ==================== -->
@@ -1262,7 +1198,44 @@
 
         <!-- ==================== 页脚 ==================== -->
         <footer class="site-footer">
-            <p>© 2026 <a href="index.html?view=about">Annie</a> · 由 <a href="index.html?view=about">RH 工作室</a> 维护 · 保留所有权利</p>
+            <p>© 2026 <a class="footer-info-link" href="index.html?view=about" data-footer-info="annie" aria-expanded="false" aria-controls="footerInfoPop">Annie</a> · 由 <a class="footer-info-link" href="index.html?view=about" data-footer-info="studio" aria-expanded="false" aria-controls="footerInfoPop">RH 工作室</a> 维护 · 保留所有权利</p>
+
+            <!-- 页脚速览浮层：点「Annie」「RH 工作室」不跳转，直接在页脚上方展开对应内容。
+                 显隐 / 焦点 / Esc / 点外部关闭都在 js/footer-info.js。
+                 两块文案摘自 #view-about，改关于页时记得同步这里；
+                 href 仍然保留，禁用 JS 或新标签打开时照旧去关于页。 -->
+            <div class="footer-info-pop" id="footerInfoPop" role="dialog" aria-modal="false"
+                 aria-labelledby="footerInfoAnnieTitle" tabindex="-1" hidden>
+                <button type="button" class="footer-info-close" id="footerInfoClose" aria-label="关闭速览">
+                    <i class="ri-close-line" aria-hidden="true"></i>
+                </button>
+
+                <div class="footer-info-scroll">
+                    <div class="footer-info-panel" data-footer-panel="annie" hidden>
+                        <p class="footer-info-kicker">关于作者</p>
+                        <h2 class="footer-info-title" id="footerInfoAnnieTitle">Annie</h2>
+                        <p class="footer-info-lead">写点东西，也折腾点东西 · 这个站是我一个人从零搭起来的</p>
+                        <p>苦命高中牲。剩下的时间大多花在两件事上：去各大博客寻找灵感，和睡觉。哦打游戏应该算是第三件事。</p>
+                        <dl class="footer-info-facts">
+                            <div><dt>身份</dt><dd>学生 · 独立博客作者</dd></div>
+                            <div><dt>在玩</dt><dd>第五人格 · 和平精英</dd></div>
+                            <div><dt>长期研究</dt><dd>这个博客本身</dd></div>
+                        </dl>
+                    </div>
+
+                    <div class="footer-info-panel" data-footer-panel="studio" hidden>
+                        <p class="footer-info-kicker">关于工作室</p>
+                        <h2 class="footer-info-title" id="footerInfoStudioTitle">RH 工作室</h2>
+                        <p>RH 工作室是一间专注于个人博客创作与内容沉淀的个人工作室。不追逐流量，不制造喧嚣，只希望在快速更迭的数字时代里，为值得被记录的文字、思绪与故事，保留一方温润的土壤。</p>
+                        <p>工作室由 Annie 一手创立并主理，从选题策划、文字撰写，到页面运维与视觉打磨，皆由 Annie 亲力亲为。RH 是工作室的代号，也是 Annie 对“记录与人文”这份初心的缩写。</p>
+                        <p>这地方没什么正经定位，写的大多是生活里那些具体的小事，和一些想不明白的问题。路过就随便翻翻，看得下去就常来。</p>
+                    </div>
+                </div>
+
+                <p class="footer-info-more">
+                    <a href="index.html?view=about">在关于页查看全部 <i class="ri-arrow-right-line" aria-hidden="true"></i></a>
+                </p>
+            </div>
         </footer>
     </div>
 
@@ -1460,6 +1433,9 @@
          只服务「站内视图 + 浮层」，独立页没有这些浮层，不用引。
          必须排在 script.js 前（相对路径规则见上面那段注释）。 -->
     <script src="js/page-scroll-guard.js"></script>
+    <!-- 页脚「Annie / RH 工作室」速览浮层：点击不再跳关于页，在原位展开对应内容。
+         不依赖 script.js，排在它前面即可（文章页从 index.html 的产物继承）。 -->
+    <script src="js/footer-info.js"></script>
     <script src="js/script.js"></script>
     <script>
         (function () {

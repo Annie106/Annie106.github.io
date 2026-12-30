@@ -975,6 +975,12 @@
             frag.appendChild(makeItem('复制歌名', 'ri-music-2-line', function () {
                 copyText([title, sub].filter(Boolean).join(' - '), '歌名已复制');
             }));
+            /* 每首歌都有独立地址 /music/<slug>/（曲目行本身就是真链接） */
+            if (hit && hit.href) {
+                frag.appendChild(makeItem('复制歌曲链接', 'ri-link', function () {
+                    copyText(hit.href, '歌曲链接已复制');
+                }));
+            }
             return frag;
         }
 

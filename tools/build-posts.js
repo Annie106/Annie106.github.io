@@ -393,6 +393,181 @@ function buildMoviePage(template, video, index) {
     return html;
 }
 
+/* ==================== 每首歌的独立页（/music/<slug>/） ====================
+
+   完整曲库页已删：音乐只保留首页卡片、播放浮层和播放列表。
+   每首歌仍有一份自己的静态壳，用来分享 / 直接打开：
+   打开时页面是首页 + 自动拉起的播放浮层（暂停态），head 换成这首歌的
+   title / description / og（标签和分享标题都带歌名）。
+
+       https://annie106.github.io/music/marriage/   （slug 由 tracks.js 的 id 推出）
+
+   slug 规则必须和 music/ui.js 的 slugify() 逐字一致：id 转小写、连续非字母数字
+   压成一个 -、去首尾 -；推不出内容时回退 track-<序号>。src/标题不完整的条目
+   前端会过滤掉，这里也按同一口径过滤后再编序号，两边下标才对得上。
+
+   注意：music/ 目录里同时放着曲目 / 界面 / 引擎资源与 lyrics/，<slug>/index.html
+   只是补进去的页面；构建末尾会清掉上次生成、这次已不存在的歌曲目录（只认带
+   MUSIC_PAGE_MARK 的 index.html，不碰歌词目录），旧版生成的 music/index.html 也顺手删掉。 */
+
+const MUSIC_URL = SITE + 'music/';
+const TRACKS_FILE = path.join(ROOT, 'music', 'tracks.js');
+const MUSIC_PAGE_MARK = '<!-- annie-music-page -->';
+
+function musicIdSlug(track) {
+    return String(track && track.id != null ? track.id : '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+}
+
+function musicSlug(index, track) {
+    return musicIdSlug(track) || ('track-' + (index + 1));
+}
+
+function musicTrackUrl(index, track) {
+    return MUSIC_URL + musicSlug(index, track) + '/';
+}
+
+function loadMusicTracks() {
+    const code = fs.readFileSync(TRACKS_FILE, 'utf8');
+    const sandbox = { window: {} };
+    vm.createContext(sandbox);
+    vm.runInContext(code, sandbox, { filename: 'music/tracks.js' });
+
+    const raw = sandbox.window.ANNIE_MUSIC_TRACKS;
+    if (!Array.isArray(raw)) {
+        throw new Error('music/tracks.js 里没拿到 window.ANNIE_MUSIC_TRACKS，格式是不是被改过？');
+    }
+    /* 过滤口径同 music/ui.js 顶部的 TRACKS：缺 src / 标题的条目前端直接不显示，
+       这里也不能算进序号，否则 /music/<slug>/ 和页面里的曲目会错位。 */
+    const list = raw.filter(function (track) {
+        return track && track.src && track.title;
+    });
+    const seen = Object.create(null);
+    list.forEach(function (track, index) {
+        const slug = musicSlug(index, track);
+        if (seen[slug]) {
+            throw new Error(
+                'music/tracks.js 第 ' + (index + 1) + ' 条（' + track.title + '）和前面的条目推出一样的链接名 ' +
+                slug + '，请改掉其中一个 id'
+            );
+        }
+        seen[slug] = true;
+    });
+    return list;
+}
+
+function musicCoverUrl(track) {
+    if (!track || !track.cover) return FALLBACK_COVER;
+    const raw = String(track.cover).trim();
+    if (/^https?:\/\//i.test(raw)) return raw;
+    try {
+        return new URL(encodeURI(raw.replace(/^\.?\//, '')), SITE).href;
+    } catch (error) {
+        return FALLBACK_COVER;
+    }
+}
+
+/* 歌曲页的标签图标用封面（有配封面才替换；没配就保留站点 favicon.svg）。
+   封面都是正方形图，按扩展名给 type；认不出来就不写 type 交给浏览器猜。 */
+function musicIconType(url) {
+    const ext = String(url).split(/[?#]/)[0].toLowerCase();
+    if (/\.jpe?g$/.test(ext)) return 'image/jpeg';
+    if (/\.png$/.test(ext)) return 'image/png';
+    if (/\.webp$/.test(ext)) return 'image/webp';
+    if (/\.gif$/.test(ext)) return 'image/gif';
+    return '';
+}
+
+function musicHead(track, index) {
+    const titleText = String(track.title).trim();
+    const title = titleText + ' · 音乐 · ' + SITE_NAME;
+    const who = [];
+    if (track.artist) who.push(String(track.artist).trim());
+    if (track.album) who.push('专辑《' + String(track.album).trim() + '》');
+    const desc = clamp(
+        '在 Annie 的音乐页收听《' + titleText + '》' +
+            (who.length ? ' - ' + who.join(' · ') : '') +
+            '，附歌词与完整曲目列表。',
+        DESC_MAX
+    );
+    const url = musicTrackUrl(index, track);
+    const cover = musicCoverUrl(track);
+    return [
+        /* 歌曲页在 /music/<slug>/ 下面，相对资源按站点根解析；和文章页一致用静态 base */
+        '    <base href="/">',
+        '    <title>' + escapeHtml(title) + '</title>',
+        '    <meta name="description" content="' + escapeHtml(desc) + '">',
+        '    <meta name="author" content="' + escapeHtml(AUTHOR) + '">',
+        '    <link rel="canonical" href="' + escapeHtml(url) + '">',
+
+        '    <meta property="og:type" content="website">',
+        '    <meta property="og:site_name" content="' + escapeHtml(SITE_NAME) + '">',
+        '    <meta property="og:title" content="' + escapeHtml(title) + '">',
+        '    <meta property="og:description" content="' + escapeHtml(desc) + '">',
+        '    <meta property="og:url" content="' + escapeHtml(url) + '">',
+        '    <meta property="og:image" content="' + escapeHtml(cover) + '">',
+
+        '    <meta name="twitter:card" content="summary">',
+        '    <meta name="twitter:title" content="' + escapeHtml(title) + '">',
+        '    <meta name="twitter:description" content="' + escapeHtml(desc) + '">',
+        '    <meta name="twitter:image" content="' + escapeHtml(cover) + '">',
+
+        '    <link rel="image_src" href="' + escapeHtml(cover) + '">'
+    ].join('\n');
+}
+
+function buildMusicPage(template, track, index) {
+    let html = template;
+    // 先删首页那几条元信息，再插歌曲页自己的，顺序不能反
+    html = html.replace(/^ {4}<title>[^\n]*<\/title>\n/m, '');
+    html = html.replace(/^ {4}<meta name="description"[^\n]*\n/m, '');
+    html = html.replace(/^ {4}<meta property="og:[^\n]*\n/mg, '');
+    html = html.replace(/^ {4}<meta name="twitter:[^\n]*\n/mg, '');
+    html = html.replace(/^ {4}<link rel="image_src"[^\n]*\n/m, '');
+
+    html = replaceOnce(
+        html,
+        '<meta charset="UTF-8">',
+        '<meta charset="UTF-8">\n' + musicHead(track, index),
+        'head 插入点'
+    );
+    /* 有封面的歌把标签图标 / 主屏图标换成封面（模板里这两行是固定写法） */
+    const coverHref = track && track.cover ? musicCoverUrl(track) : '';
+    if (coverHref) {
+        const type = musicIconType(coverHref);
+        html = replaceOnce(
+            html,
+            '    <link rel="icon" type="image/svg+xml" href="favicon.svg">\n',
+            '    <link rel="icon"' + (type ? ' type="' + type + '"' : '') +
+                ' href="' + escapeHtml(coverHref) + '">\n',
+            'favicon 标签'
+        );
+        html = replaceOnce(
+            html,
+            '    <link rel="apple-touch-icon" sizes="180x180" href="images/apple-touch-icon.png">\n',
+            '    <link rel="apple-touch-icon" sizes="180x180" href="' + escapeHtml(coverHref) + '">\n',
+            'apple-touch-icon 标签'
+        );
+    }
+
+    html = replaceOnce(
+        html,
+        MARK_ROBOTS,
+        MARK_ROBOTS.replace(
+            'noindex,follow',
+            ALLOW_SEARCH_INDEXING ? 'index,follow' : 'noindex,follow'
+        ),
+        'robots 标签'
+    );
+
+    /* body 保持首页视图可见（不再有 #view-music 曲库页）：分享链接打开时
+       页面是首页 + 自动拉起的播放浮层，关掉浮层就是首页。 */
+    return MUSIC_PAGE_MARK + '\n' + html;
+}
+
 function loadTemplate() {
     if (!fs.existsSync(TEMPLATE_FILE)) {
         throw new Error('dist/index.html 不存在。先跑 node tools/build-site.js 再跑这个脚本。');
@@ -711,7 +886,7 @@ ${items}
 `;
 }
 
-function buildSitemap(posts, tagGroups, videos) {
+function buildSitemap(posts, tagGroups, videos, tracks) {
     const latest = posts.length ? sortKey(posts[0]).slice(0, 10) : '';
 
     const lines = [
@@ -735,6 +910,15 @@ function buildSitemap(posts, tagGroups, videos) {
     (videos || []).forEach(function (video, index) {
         lines.push('  <url>');
         lines.push('    <loc>' + escapeXml(movieVideoUrl(index)) + '</loc>');
+        lines.push('    <changefreq>monthly</changefreq>');
+        lines.push('    <priority>0.6</priority>');
+        lines.push('  </url>');
+    });
+
+    // 每首歌的独立页（/music/<slug>/）；完整曲库页 /music/ 已删，不再生成索引页
+    (tracks || []).forEach(function (track, index) {
+        lines.push('  <url>');
+        lines.push('    <loc>' + escapeXml(musicTrackUrl(index, track)) + '</loc>');
         lines.push('    <changefreq>monthly</changefreq>');
         lines.push('    <priority>0.6</priority>');
         lines.push('  </url>');
@@ -816,6 +1000,8 @@ function main() {
     const template = loadTemplate();
     // 片单顺序就是 /movie/01/、/movie/02/… 的序号顺序
     const videos = loadMovieVideos();
+    // 曲目顺序（按前端同一口径过滤后）决定 /music/<slug>/ 的编号回退
+    const tracks = loadMusicTracks();
 
     /* 电影页：/movie/ 是目录索引，和播放器资源（loader.js 等）同在 dist/movie/ 下；
        每部影片再生成一份 dist/movie/<序号>/index.html（/movie/01/…），
@@ -831,6 +1017,34 @@ function main() {
     writeFile(path.join(movieRoot, 'index.html'), buildMoviePage(template, null, -1));
     videos.forEach(function (video, index) {
         writeFile(path.join(movieRoot, movieSlug(index), 'index.html'), buildMoviePage(template, video, index));
+    });
+
+    /* 音乐页：/music/ 是目录索引，和曲目 / 界面 / 引擎资源同在 dist/music/ 下；
+       每首歌再生成一份 dist/music/<slug>/index.html，各自带自己的分享 meta。
+       先清掉上次生成、这次已不存在的歌曲目录（只认带标记的 index.html，
+       lyrics/ 等资源目录不动）。 */
+    /* 音乐：完整曲库页 /music/ 已删，只给每首歌生成 /music/<slug>/
+       （首页 + 自动拉起的播放浮层）。先清掉上次生成、这次已不存在的歌曲目录
+       （只认带标记的 index.html，lyrics/ 等资源目录不动），旧版生成的
+       dist/music/index.html 也顺手删掉，避免留下空的曲库页。 */
+    const musicRoot = path.join(OUT_DIR, 'music');
+    if (fs.existsSync(musicRoot)) {
+        fs.readdirSync(musicRoot, { withFileTypes: true }).forEach(function (entry) {
+            if (!entry.isDirectory()) return;
+            const dir = path.join(musicRoot, entry.name);
+            const indexFile = path.join(dir, 'index.html');
+            if (!fs.existsSync(indexFile)) return;
+            const head = fs.readFileSync(indexFile, 'utf8');
+            if (head.indexOf(MUSIC_PAGE_MARK) === 0) removeDir(dir);
+        });
+        const oldMusicIndex = path.join(musicRoot, 'index.html');
+        if (fs.existsSync(oldMusicIndex)) {
+            const oldHead = fs.readFileSync(oldMusicIndex, 'utf8');
+            if (oldHead.indexOf(MUSIC_PAGE_MARK) === 0) fs.unlinkSync(oldMusicIndex);
+        }
+    }
+    tracks.forEach(function (track, index) {
+        writeFile(path.join(musicRoot, musicSlug(index, track), 'index.html'), buildMusicPage(template, track, index));
     });
 
     posts.forEach(function (post) {
@@ -850,18 +1064,22 @@ function main() {
         writeFile(path.join(tagRoot, entry[0], 'index.html'), buildTagPage(entry[0], entry[1], header));
     });
 
-    writeFile(path.join(OUT_DIR, 'sitemap.xml'), buildSitemap(posts, tagGroups, videos));
+    writeFile(path.join(OUT_DIR, 'sitemap.xml'), buildSitemap(posts, tagGroups, videos, tracks));
     writeFile(path.join(OUT_DIR, 'robots.txt'), buildRobots());
 
     console.log('✅ 静态文章页已生成');
     console.log('   电影页 → dist/movie/index.html（/movie/）');
     console.log('   影片 ' + videos.length + ' 部 → dist/movie/<序号>/index.html（/movie/01/ …）');
+    console.log('   歌曲 ' + tracks.length + ' 首 → dist/music/<slug>/index.html（/music/marriage/ …，完整曲库页已删）');
     console.log('   文章 ' + posts.length + ' 篇 → dist/posts/<id>/index.html');
     console.log('   标签 ' + tagGroups.length + ' 个 → dist/tags/<标签>/index.html');
-    console.log('   dist/sitemap.xml（' + (posts.length + 2 + videos.length + tagGroups.length) + ' 个地址）');
+    console.log('   dist/sitemap.xml（' + (posts.length + 2 + videos.length + tracks.length + tagGroups.length) + ' 个地址）');
     console.log('   dist/robots.txt');
     videos.forEach(function (video, index) {
         console.log('   · /movie/' + movieSlug(index) + '/  ' + (video.name || ''));
+    });
+    tracks.forEach(function (track, index) {
+        console.log('   · /music/' + musicSlug(index, track) + '/  ' + String(track.title || '').trim());
     });
     posts.forEach(function (post) {
         console.log('   · /posts/' + post.id + '/  ' + (post.title || ''));

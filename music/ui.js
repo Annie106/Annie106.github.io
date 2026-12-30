@@ -3,8 +3,7 @@
  * 这一个文件负责音乐的所有「看得见的部分」：
  *   1. 首页那张卡片（封面 / 标题 / 上一首·播放·下一首 / 进度 / 播放列表）
  *   2. 文章页右下角的迷你播放条（同样带播放列表）
- *   3. 站内 ?view=music 音乐页（曲目列表 + 播放全部 + 播放模式）
- *   4. 播放模块（内容区顶上的一块卡片，点卡片封面或任意一首歌展开）
+ *   3. 播放浮层（歌词 / 进度 / 音量 / 播放列表）
  *
  * 播放本身不在这里：core.js 里只有一个 <audio>，本文件只是它的几块 UI。
  * 为了让卡片首屏就有封面、标题和歌单，本文件是**首屏加载**的（约 12KB gzip），
@@ -22,6 +21,56 @@
     var TRACKS = (Array.isArray(window.ANNIE_MUSIC_TRACKS) ? window.ANNIE_MUSIC_TRACKS : [])
         .filter(function (track) { return track && track.src && track.title; });
 
+    /* ---------------- 歌曲独立链接 ----------------
+     * 每首歌一个地址：/music/<slug>/。slug 由 tracks.js 的 id 推出来（小写、
+     * 连续非字母数字压成一个 -）；和 tools/build-posts.js 的 musicSlug() 必须
+     * 逐字一致，否则静态页目录和前端认的地址会对不上。没写 id / 推出空串时
+     * 回退成 track-<序号>（两边同样回退）。 */
+    var SITE_TITLE_FALLBACK = 'Annie · 个人博客';
+
+    function slugify(value) {
+        return String(value == null ? '' : value)
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '');
+    }
+
+    function trackSlugAt(index) {
+        var track = TRACKS[index];
+        var slug = slugify(track && track.id);
+        return slug || ('track-' + (index + 1));
+    }
+
+    function trackIndexBySlug(slug) {
+        if (!slug) return -1;
+        for (var i = 0; i < TRACKS.length; i += 1) {
+            if (trackSlugAt(i) === slug) return i;
+        }
+        return -1;
+    }
+
+    /* 当前地址是不是 /music/<slug>/（或 /music/<slug>/index.html） */
+    function readTrackSlugFromPath() {
+        var matched = /\/music\/([a-z0-9-]+)\/(?:index\.html)?$/i.exec(window.location.pathname);
+        return matched ? matched[1].toLowerCase() : '';
+    }
+
+    function siteDisplayTitle() {
+        var meta = document.querySelector('meta[property="og:site_name"]');
+        return (meta && meta.getAttribute('content')) || SITE_TITLE_FALLBACK;
+    }
+
+    /* 和静态页 <title> 保持同一格式：歌名 · 音乐 · 站点名 */
+    function trackDocumentTitle(track) {
+        var title = String(track && track.title || '').trim();
+        return (title ? title + ' · ' : '') + '音乐 · ' + siteDisplayTitle();
+    }
+
+    function trackPageUrlAt(index) {
+        return resolveUrl('music/' + trackSlugAt(index) + '/');
+    }
+
     var MODES = ['list', 'shuffle', 'one'];
     var MODE_TEXT = { list: '顺序播放', shuffle: '随机播放', one: '循环播放' };
     var STORAGE_KEY = 'annie-music-prefs-v1';
@@ -29,6 +78,9 @@
        首屏读不到它的锁，只能自己看一遍 localStorage。改一处记得同步另一处
        （和 normalizeVolume 一样，是刻意的重复）。 */
     var LOCK_KEY = 'annie-music-lockout';
+    /* 和 core.js 的 COOLDOWN_KEY 必须一致：失败次数 / 等待截止时间落盘，
+       刷新页面后首屏就能接着显示倒计时（引擎还没加载时由本文件自己走秒）。 */
+    var COOLDOWN_KEY = 'annie-music-cooldown-v1';
     var DEFAULT_ACCENT = '#b45f74';
 
     /* 播放不出来时统一说这句：限流、防盗链、直链过期，对访客来说都是
@@ -95,24 +147,89 @@
         }
     }
 
+    function uiTodayKey() {
+        var date = new Date();
+        return date.getFullYear() + '-' + (date.getMonth() + 1) + '-' + date.getDate();
+    }
+
+    /* 刷新 / 重开页面后接上 core.js 落盘的等待期与失败次数（跨天作废） */
+    function readCooldownToday() {
+        try {
+            var raw = JSON.parse(localStorage.getItem(COOLDOWN_KEY) || 'null');
+            if (!raw || typeof raw !== 'object' || raw.day !== uiTodayKey()) return null;
+            var failures = parseInt(raw.failures, 10);
+            if (!isFinite(failures) || failures < 0) failures = 0;
+            if (failures > 8) failures = 8;
+            var retryAt = Number(raw.retryAt);
+            if (!isFinite(retryAt) || retryAt < 0) retryAt = 0;
+            return { failures: failures, retryAt: retryAt };
+        } catch (error) {
+            return null;
+        }
+    }
+
+    var cooldownOnLoad = readCooldownToday();
+    var initialCooldownAt = cooldownOnLoad && cooldownOnLoad.retryAt > Date.now()
+        ? cooldownOnLoad.retryAt
+        : 0;
+    var initialRetryIn = initialCooldownAt
+        ? Math.ceil((initialCooldownAt - Date.now()) / 1000)
+        : 0;
+
+    /* 直接打开 /music/<slug>/ 时先把选中曲目定在那首（不播放；引擎起来后沿用） */
+    var initialTrackIndex = trackIndexBySlug(readTrackSlugFromPath());
+    if (initialTrackIndex < 0) initialTrackIndex = 0;
+
     var state = {
-        index: 0,
+        index: initialTrackIndex,
         playing: false,
         buffering: false,
-        error: lockedOnLoad ? 'quota' : '',
+        error: (lockedOnLoad || initialRetryIn > 0) ? 'quota' : '',
         /* 失败链：failures 是连续失败次数，retryIn 是还剩几秒才能再请求，
            locked 是「今天已经彻底放不出来」（失败阶梯涨到 60 秒就锁到明天）。
-           引擎没起来时都是 0 / false，文案自然退回普通状态。 */
-        failures: 0,
-        retryIn: 0,
+           首屏先从 localStorage 恢复，刷新页面不会把倒计时清零。 */
+        failures: cooldownOnLoad ? cooldownOnLoad.failures : 0,
+        retryIn: initialRetryIn,
         locked: lockedOnLoad,
         currentTime: 0,
-        duration: TRACKS[0] ? Number(TRACKS[0].duration) || 0 : 0,
+        duration: TRACKS[initialTrackIndex] ? Number(TRACKS[initialTrackIndex].duration) || 0 : 0,
         mode: MODES.indexOf(initialPrefs.mode) >= 0 ? initialPrefs.mode : 'list',
         volume: normalizeVolume(initialPrefs.volume, 0.3),
         muted: initialPrefs.muted === true,
         count: TRACKS.length
     };
+
+    /* 引擎还没加载时，首屏恢复的等待期由这里按绝对时间戳走秒；引擎起来后
+       立刻交给 core.js 的 retryTick，避免两套计时器互相覆盖。 */
+    var initialCooldownTimer = 0;
+
+    function stopInitialCooldownTick() {
+        if (!initialCooldownTimer) return;
+        window.clearInterval(initialCooldownTimer);
+        initialCooldownTimer = 0;
+    }
+
+    function startInitialCooldownTick() {
+        if (!initialCooldownAt || initialCooldownAt <= Date.now()) return;
+        stopInitialCooldownTick();
+        initialCooldownTimer = window.setInterval(function () {
+            if (engine) { stopInitialCooldownTick(); return; }
+            var remain = initialCooldownAt - Date.now();
+            if (remain <= 0) {
+                initialCooldownAt = 0;
+                stopInitialCooldownTick();
+                state.retryIn = 0;
+                if (!state.locked && state.error !== 'blocked') state.error = '';
+                renderAll();
+                return;
+            }
+            var seconds = Math.ceil(remain / 1000);
+            if (seconds !== state.retryIn) {
+                state.retryIn = seconds;
+                renderAll();
+            }
+        }, 250);
+    }
 
     function resolveBase() {
         var self = document.currentScript;
@@ -147,6 +264,38 @@
         try { return new URL(String(path).replace(/^\.?\//, ''), baseUrl).href; } catch (error) { return path; }
     }
 
+    /* 歌曲页的标签图标 / 主屏图标跟着正在播放的歌走（有封面用封面，没封面回站点图标）；
+       和 tools/build-posts.js 生成的 /music/<slug>/ 静态 head 保持同一套规则。 */
+    var SITE_ICON_URL = resolveUrl('favicon.svg');
+    var SITE_APPLE_ICON_URL = resolveUrl('images/apple-touch-icon.png');
+
+    function iconMimeForUrl(url) {
+        var clean = String(url).split(/[?#]/)[0].toLowerCase();
+        if (/\.jpe?g$/.test(clean)) return 'image/jpeg';
+        if (/\.png$/.test(clean)) return 'image/png';
+        if (/\.webp$/.test(clean)) return 'image/webp';
+        if (/\.gif$/.test(clean)) return 'image/gif';
+        return '';
+    }
+
+    function syncPageIcon(track) {
+        var cover = track && track.cover ? resolveUrl(track.cover) : '';
+        var icon = document.querySelector('link[rel="icon"]');
+        if (icon) {
+            if (cover) {
+                var type = iconMimeForUrl(cover);
+                icon.setAttribute('href', cover);
+                if (type) icon.setAttribute('type', type);
+                else icon.removeAttribute('type');
+            } else {
+                icon.setAttribute('href', SITE_ICON_URL);
+                icon.setAttribute('type', 'image/svg+xml');
+            }
+        }
+        var apple = document.querySelector('link[rel="apple-touch-icon"]');
+        if (apple) apple.setAttribute('href', cover || SITE_APPLE_ICON_URL);
+    }
+
     function formatTime(seconds) {
         var total = Math.max(0, Math.floor(Number(seconds) || 0));
         return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
@@ -161,14 +310,55 @@
         return [track.artist, track.album].filter(Boolean).join(' · ');
     }
 
+    /* 播放浮层打开时，把地址栏和标签页标题同步成当前歌曲的独立链接
+       /music/<slug>/ —— 复制 / 分享出去的链接就是这首歌，标签标题也带歌名。
+       关闭浮层时恢复到打开前的地址和标题（通常是首页 / 与站点默认标题）。 */
+    var playerReturnPath = null;
+    var playerReturnTitle = null;
+
+    function sitePath() {
+        try { return new URL(baseUrl).pathname; } catch (error) { return '/'; }
+    }
+
+    function syncTrackRoute() {
+        if (!playerOpen) return;
+        var track = currentTrack();
+        if (!track) return;
+        var title = trackDocumentTitle(track);
+        if (document.title !== title) document.title = title;
+        syncPageIcon(track);
+        try {
+            var next = new URL('music/' + trackSlugAt(state.index) + '/', baseUrl);
+            if (next.pathname !== window.location.pathname) {
+                history.replaceState(history.state, '', next.pathname);
+            }
+        } catch (error) {}
+    }
+
+    function rememberPlayerRoute() {
+        var onTrackPath = !!readTrackSlugFromPath();
+        playerReturnPath = onTrackPath ? sitePath() : (window.location.pathname + window.location.search);
+        playerReturnTitle = onTrackPath ? siteDisplayTitle() : document.title;
+    }
+
+    function restorePlayerRoute() {
+        if (playerReturnPath == null) return;
+        var target = playerReturnPath;
+        var title = playerReturnTitle;
+        playerReturnPath = null;
+        playerReturnTitle = null;
+        try {
+            if (target !== window.location.pathname + window.location.search) {
+                history.replaceState(history.state, '', target);
+            }
+        } catch (error) {}
+        if (title && document.title !== title) document.title = title;
+        syncPageIcon(null);
+    }
+
     /* ---------------- 元素 ---------------- */
 
     var card = document.querySelector('[data-music-card]');
-    /* 音乐现在只承载于首页的 #view-music（站内视图）。独立页 /music/ 已经
-       撤掉（改成跳转 ?view=music），所以这里只剩一种承载，用不着再区分。
-       view 拿的是 #view-music；querySelector('.music-page') 是历史兜底，
-       留着无害，万一以后又内嵌到别的静态页也还能复用同一套渲染。 */
-    var view = document.getElementById('view-music') || document.querySelector('.music-page');
 
     var el = {
         cover: document.getElementById('musicEntryCover'),
@@ -186,17 +376,9 @@
         volFill: document.getElementById('musicEntryVolFill'),
         volValue: document.getElementById('musicEntryVolValue'),
         mute: document.getElementById('musicEntryMute'),
-        back: document.getElementById('musicViewBack'),
         list: document.getElementById('musicEntryList'),
         sheetClose: document.getElementById('musicSheetClose'),
-        rows: document.getElementById('musicCardList'),
-        viewOpen: document.getElementById('musicViewOpen'),
-        viewMode: document.getElementById('musicViewMode'),
-        viewModeText: document.getElementById('musicViewModeText'),
-        viewCount: document.getElementById('musicViewCount'),
-        viewError: document.getElementById('musicViewError'),
-        viewLead: document.getElementById('musicViewLead'),
-        viewRows: document.getElementById('musicViewList')
+        rows: document.getElementById('musicCardList')
     };
 
     var dock = null;
@@ -234,13 +416,18 @@
         if (engineLoading) return engineLoading;
 
         var dir = (card && card.getAttribute('data-music-module')) || 'music/';
-        var root = new URL(dir, document.baseURI).href;
+        /* ⚠️ 不能用 document.baseURI：地址被 syncTrackRoute / syncUrlWithView 改成
+           /music/<slug>/ 后，没有 <base> 的页面（首页 SPA、仓库根预览）baseURI
+           会跟着变成嵌套路径，拼出 /music/<slug>/music/core.js 直接 404。
+           baseUrl 是脚本启动时按 ui.js 自己的 src 算的站点根，之后不再变。 */
+        var root = new URL(dir, baseUrl).href;
 
         engineLoading = loadStyle(root + 'dock.css')
             .then(function () { return loadScript(root + 'core.js'); })
             .then(function () {
+                stopInitialCooldownTick();
                 engine = window.AnnieMusic;
-                engine.init(TRACKS);
+                engine.init(TRACKS, state.index);
                 buildDock();
                 /* subscribe 会立刻用当前状态回调一次，所以这里不用再手动 applyState */
                 engine.subscribe(applyState);
@@ -273,6 +460,7 @@
         state.volume = next.volume;
         state.muted = next.muted;
         renderAll();
+        syncTrackRoute();
 
         /* 暂停时用户滚开了歌词 → 那时候不回中（见 scheduleLyricReturn）；
            重新起播就把「跟着唱到哪」这条规则接回来，照样停手 5 秒才回 */
@@ -319,6 +507,16 @@
             else engine.play(index);
             return;
         }
+        /* 引擎还没加载（第一次点歌）：先把界面和地址同步到目标曲目再拉引擎。
+           否则 openPlayer() 紧跟着同步地址时会拿旧曲目写历史，关掉播放页
+           一后退地址又跳回上一首。 */
+        if (index !== state.index && TRACKS[index]) {
+            state.index = index;
+            state.duration = Number(TRACKS[index].duration) || 0;
+            state.currentTime = 0;
+            renderAll();
+            syncTrackRoute();
+        }
         setCardLoading(true);
         ensureEngine().then(function (instance) {
             setCardLoading(false);
@@ -347,6 +545,78 @@
         var text = MODE_TEXT[mode];
         if (!text || typeof window.AnnieToast !== 'function') return;
         window.AnnieToast('已切换为' + text);
+    }
+
+    /* 播放器里的轻提示统一走全站顶部提示（script.js 的 window.AnnieToast） */
+    function notify(text, isError) {
+        if (typeof window.AnnieToast === 'function') window.AnnieToast(text, isError);
+    }
+
+    function legacyCopyText(text) {
+        if (typeof document.execCommand !== 'function') return false;
+        var area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.top = '-9999px';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (error) { ok = false; }
+        document.body.removeChild(area);
+        return ok;
+    }
+
+    function copyShareText(text) {
+        if (navigator.clipboard && window.isSecureContext && typeof navigator.clipboard.writeText === 'function') {
+            return navigator.clipboard.writeText(text).then(
+                function () { return true; },
+                function () { return legacyCopyText(text); }
+            );
+        }
+        return Promise.resolve(legacyCopyText(text));
+    }
+
+    /* 分享正在播放（或当前选中）的歌：链接就是它的独立页面 /music/<slug>/。
+       微信内置浏览器走全站那套「复制链接 + 右上角分享引导浮层」；
+       其它浏览器优先系统分享面板，不可用 / 被拒时退回复制链接并轻提示。 */
+    function shareCurrentTrack() {
+        var track = currentTrack();
+        if (!track) return;
+        var url = trackPageUrlAt(state.index);
+        var title = trackDocumentTitle(track);
+        function fallback() {
+            copyShareText(url).then(function (ok) {
+                notify(ok ? '歌曲链接已复制' : '复制失败，可长按地址栏手动复制', !ok);
+            });
+        }
+        var bridge = window.AnnieShareInWeChat;
+        if (typeof bridge === 'function'
+            && typeof bridge.isWeChat === 'function'
+            && bridge.isWeChat()) {
+            bridge(url);
+            return;
+        }
+        if (typeof window.AnnieSystemShare === 'function') {
+            if (!window.AnnieSystemShare({ title: title, url: url }, fallback)) fallback();
+            return;
+        }
+        if (typeof navigator.share === 'function') {
+            try {
+                var result = navigator.share({ title: title, url: url });
+                if (result && typeof result.then === 'function') {
+                    result.catch(function (error) {
+                        if (error && error.name === 'AbortError') return;
+                        fallback();
+                    });
+                    return;
+                }
+            } catch (error) {
+                if (error && error.name === 'AbortError') return;
+            }
+        }
+        fallback();
     }
 
     function seekRatio(ratio) {
@@ -453,11 +723,9 @@
             .replace('请明天再来', '请\u2060明\u2060天\u2060再\u2060来');
     }
 
-    /* 音乐页的列表和卡片读的是同一份数据，所以没有单独的 renderView：
-       renderCard 里顺手把页头的按钮文案、模式、行状态一起刷了。 */
+    /* 卡片歌单、迷你播放条、播放浮层读的是同一份数据，写一处就够了。 */
     function renderAll() {
         renderCard();
-        renderView();
         renderDock();
         renderPlayer();
     }
@@ -517,34 +785,6 @@
         }
 
         markRows(el.rows);
-    }
-
-    /* 独立页 /music/ 没有首页卡片，renderCard 会在开头 return。
-       音乐页自己的文案 / 状态必须单独渲染，别塞在 renderCard 里，
-       否则独立页的曲目数、错误横幅、播放模式全是静态兜底值。 */
-    function renderView() {
-        if (!view) return;
-        var error = state.error ? errorText() : '';
-
-        markRows(el.viewRows);
-
-        if (el.viewLead) {
-            el.viewLead.textContent = TRACKS.length
-                ? '共 ' + TRACKS.length + ' 首。点开就放，播放器在第一次点播放时才加载。'
-                : '还没有曲目。';
-        }
-        if (el.viewCount) el.viewCount.textContent = TRACKS.length + ' 首';
-        if (el.viewMode) {
-            el.viewMode.dataset.mode = state.mode;
-            el.viewMode.setAttribute('aria-label', '播放模式：' + MODE_TEXT[state.mode]);
-        }
-        if (el.viewModeText) el.viewModeText.textContent = MODE_TEXT[state.mode];
-
-        if (el.viewError) {
-            el.viewError.hidden = !error;
-            if (error) el.viewError.textContent = error;
-        }
-        view.dataset.error = error ? 'true' : 'false';
     }
 
     /* ---------------- 封面占位 ----------------
@@ -641,9 +881,11 @@
             item.className = 'mt-row' + (variant === 'lg' ? ' mt-row--lg' : '');
             item.dataset.index = String(index);
 
-            var button = document.createElement('button');
-            button.type = 'button';
+            /* 真链接：中键 / Ctrl 点能在新标签打开这首歌的独立地址 /music/<slug>/；
+               普通点击仍由本模块接管（播这首 + 拉播放页），地址栏同步成同一地址。 */
+            var button = document.createElement('a');
             button.className = 'mt-row-hit';
+            button.href = trackPageUrlAt(index);
             button.setAttribute('aria-label', '播放 ' + track.title);
 
             var slot = document.createElement('span');
@@ -713,7 +955,16 @@
             button.appendChild(art);
             button.appendChild(text);
             button.appendChild(time);
-            button.addEventListener('click', function () {
+            button.addEventListener('click', function (event) {
+                /* Ctrl / Cmd / Shift / Alt / 中键：交给浏览器按 href 开新标签 */
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                event.preventDefault();
+                playFromRow(index);
+                closeDockPanel();
+            });
+            button.addEventListener('keydown', function (event) {
+                if (event.key !== ' ' && event.key !== 'Spacebar') return;
+                event.preventDefault();
                 playFromRow(index);
                 closeDockPanel();
             });
@@ -1351,20 +1602,6 @@
                 }).catch(function () {});
             });
         }
-
-        var more = card.querySelector('[data-music-open-view]');
-        if (more) {
-            more.addEventListener('click', function (event) {
-                event.preventDefault();
-                /* 先收起歌单再切视图（收起动画和切页同时跑）。
-                   窄屏这块已经搬到 body 上了，不主动收的话它会悬在音乐页上面 ——
-                   「打开完整曲库」之后还压着一层播放列表就是这个。
-                   浮层有自己的历史记录：先退掉它，popstate 落地后再切视图，
-                   否则音乐页的记录会压在浮层记录上面，返回时多出一层。
-                   桌面那份在卡片里，跟着首页一起隐藏，顺手关掉是为了回到首页时不留尾巴 */
-                closeCardList('tap', openMusicView);
-            });
-        }
     }
 
     /* 进度 / 音量共用的拖动条。
@@ -1432,7 +1669,7 @@
             /* 移动端折叠态的圆钮：点它展开成完整胶囊（桌面端 CSS 里 display:none） */
             '<button class="music-dock-fab" type="button" data-music="expand" aria-label="展开播放条" aria-expanded="false"><i class="ri-music-2-line" aria-hidden="true"></i></button>',
             '<span class="music-dock-progress" role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><span class="music-dock-progress-fill"></span></span>',
-            '<button class="music-dock-open" type="button" data-music="open-view" aria-label="打开音乐页">',
+            '<button class="music-dock-open" type="button" data-music="open-player" aria-label="打开播放页">',
             '    <span class="music-dock-art" data-cover="false"><img class="music-dock-cover" alt="" hidden><span class="music-dock-disc"></span></span>',
             '</button>',
             '<div class="music-dock-info">',
@@ -1492,10 +1729,9 @@
             if (action === 'prev') step('prev');
             else if (action === 'next') step('next');
             else if (action === 'toggle') toggle();
-            /* 迷你条只出现在「卡片看不见」的页面（文章页等）。那里点开播放模块
-               要先把人拽到页面顶上，等于把人从正在读的段落里拔出来 ——
-               所以这里仍然回曲库页，播放模块只在首页和曲库内部展开。 */
-            else if (action === 'open-view') openMusicView();
+            /* 迷你条只出现在卡片看不见的页面（文章页等）。点封面直接拉起播放浮层，
+               不再去已删掉的完整曲库页。 */
+            else if (action === 'open-player') openPlayer();
             else if (action === 'expand') expandDock();
             else if (action === 'list') toggleDockPanel();
             else if (action === 'close') {
@@ -1716,18 +1952,11 @@
 
     /* 卡片看得见时不出播放条，否则一屏两个一模一样的控件。
        停在中途（currentTime > 0）或出错时也留着，方便回去接着听 / 重试。
-       音乐视图（?view=music）本身就是完整曲库界面，也不出迷你条；
        播放页（全屏浮层）盖着的时候同理 —— 它已经把控件全摆在屏幕上了。 */
     function syncDock() {
         if (!dock) return;
         var started = state.currentTime > 0 || state.playing || !!state.error;
         var visible = started && !dockDismissed && !cardVisible && !playerOpen;
-
-        /* 站在音乐视图里：曲库界面已经是完整播放器，右下角再挂一个会重复 */
-        var musicView = document.getElementById('view-music');
-        if (visible && musicView && musicView.classList.contains('active-view')) {
-            visible = false;
-        }
 
         /* 不再做页脚避让：窄屏的迷你条已经收成贴左边缘的半枚小胶囊
            （见 dock.css 的 ≤600px 段），只占屏幕左沿一小块，不会再盖住
@@ -1767,7 +1996,6 @@
     var playerQueueOpen = false;
     var queueAnims = [];            // 播放列表抽屉开关的 WAAPI 动画（连点时要掐掉）
     var queueCloseTimer = 0;        // 收起动画结束后落 hidden 的定时器
-    var queueBlurTimer = 0;         // 抽屉动画结束后恢复背板模糊的定时器
     var fsAnims = [];               // 网页全屏展开 / 收拢的 WAAPI 动画（连点时要掐掉）
     var fsSettleTimer = 0;          // 退出全屏动画收尾后恢复背板模糊的定时器
     var playerStyleReady = false;
@@ -1820,7 +2048,8 @@
     var lyricRequest = 0;
 
     function playerRoot() {
-        return new URL((card && card.getAttribute('data-music-module')) || 'music/', document.baseURI).href;
+        /* 同 ensureEngine：站点根固定用启动时的 baseUrl，别用会随地址栏变化的 baseURI */
+        return new URL((card && card.getAttribute('data-music-module')) || 'music/', baseUrl).href;
     }
 
     function prefersReducedMotion() {
@@ -1851,7 +2080,11 @@
             '<div class="mp-panel" role="dialog" aria-modal="true" aria-labelledby="mpPanelTitle" tabindex="-1">',
             '  <div class="mp-panel-head">',
             '    <h2 class="mp-panel-title" id="mpPanelTitle">正在播放</h2>',
-            '    <button class="mp-panel-close" type="button" data-mp="close" aria-label="关闭播放页">' + ICONS.close + '</button>',
+            '    <div class="mp-panel-actions">',
+            '      <button class="mp-submit-link mp-share-btn" type="button" data-mp="share" aria-label="分享这首歌曲" title="分享这首歌曲"><i class="ri-share-line" aria-hidden="true"></i><span>分享</span></button>',
+            '      <a class="mp-submit-link" href="https://wj.qq.com/s2/28952923/g929/" target="_blank" rel="noopener noreferrer" data-confirm-leave="腾讯问卷" data-confirm-title="打开音乐投稿问卷" data-confirm-desc="继续会在新标签页打开腾讯问卷，填完关掉就回到播放页。" title="投稿音乐"><i class="ri-send-plane-line" aria-hidden="true"></i><span>投稿</span></a>',
+            '      <button class="mp-panel-close" type="button" data-mp="close" aria-label="关闭播放页">' + ICONS.close + '</button>',
+            '    </div>',
             '  </div>',
             '  <div class="mp-panel-body">',
             '    <div class="mp-body">',
@@ -1869,6 +2102,7 @@
             '        </div>',
             '        <p class="mp-error" hidden></p>',
             '        <div class="mp-lyric" role="region" aria-label="歌词"></div>',
+            '        <p class="mp-note">每日播放流量存在一定限制，具体限流由音频所在的服务器执行。</p>',
             '      </div>',
             '    </div>',
             '  </div>',
@@ -1975,6 +2209,7 @@
             else if (action === 'mode') cycleMode();
             else if (action === 'fullscreen') toggleFullscreen();
             else if (action === 'queue') toggleQueue();
+            else if (action === 'share') shareCurrentTrack();
             else if (action === 'mute') {
                 ensureEngine().then(function (instance) { instance.toggleMute(); }).catch(function () {});
             }
@@ -2256,7 +2491,7 @@
         }
     }
 
-    /* 直接打开某个站内视图（书签 / 分享链接，比如 ?view=music）时，
+    /* 直接打开某个站内视图（书签 / 分享链接，比如 ?view=archive）时，
        那一条历史记录里是没有 annieView 的。收起播放页靠 back() 退回它，
        script.js 的 popstate 认不出视图就兜底成首页 —— 于是「关播放页」
        变成「回首页」。所以压播放页记录之前，先给当前这条补上视图名
@@ -2316,24 +2551,14 @@
     }
 
     /* 播放页唱片 morph 的起点：当前曲目在页面上可见的那个圆封面。
-       首页是音乐卡片（.music-entry-art），曲库页是当前行或第一行的 .mt-art。
-       隐藏视图里的元素没有渲染框（rect 为 0），不能拿来当旧快照来源。 */
+       首页是音乐卡片（.music-entry-art）。整块曲库页已经删掉，不再有列表行候选。
+       隐藏 / 无渲染框的元素不能拿来当旧快照来源。 */
     function findMorphSource() {
-        var candidates = [];
-        if (card) {
-            var cardArt = card.querySelector('.music-entry-art');
-            if (cardArt) candidates.push(cardArt);
-        }
-        if (view) {
-            var rowArt = view.querySelector('.mt-row.is-current .mt-art')
-                || view.querySelector('.mt-row .mt-art');
-            if (rowArt) candidates.push(rowArt);
-        }
-        for (var i = 0; i < candidates.length; i += 1) {
-            var rect = candidates[i].getBoundingClientRect();
-            if (rect.width > 0 && rect.height > 0) return candidates[i];
-        }
-        return null;
+        if (!card) return null;
+        var cardArt = card.querySelector('.music-entry-art');
+        if (!cardArt) return null;
+        var rect = cardArt.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 ? cardArt : null;
     }
 
     function openPlayer() {
@@ -2343,7 +2568,11 @@
             return;
         }
 
+        /* 先记下打开前的地址 / 标题（通常是首页 `/`），再切到当前歌曲的独立地址；
+           关浮层时由 restorePlayerRoute() 原样恢复。 */
+        rememberPlayerRoute();
         playerOpen = true;
+        syncTrackRoute();
         playerReturnFocus = document.activeElement;
 
         /* ⚠️ 先等样式到位再建 DOM：反过来元素会先以「无样式」插进页面，
@@ -2466,6 +2695,7 @@
     function closePlayer() {
         if (!playerOpen) return;
         playerOpen = false;
+        restorePlayerRoute();
         /* 网页全屏跟着播放页一起收：留着的话下次打开直接铺满，
            跟第一次打开的样子不一致；这里不演动画，直接复位 */
         cancelFsAnim();
@@ -2539,11 +2769,6 @@
             window.clearTimeout(queueCloseTimer);
             queueCloseTimer = 0;
         }
-        if (queueBlurTimer) {
-            window.clearTimeout(queueBlurTimer);
-            queueBlurTimer = 0;
-        }
-        if (modal) modal.classList.remove('is-queue-animating');
         queueAnims.forEach(function (anim) {
             try { anim.cancel(); } catch (error) {}
         });
@@ -2599,8 +2824,6 @@
         cancelQueueAnim();
         playerQueueOpen = open;
         player.queueBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-        /* 动画期间摘掉背板模糊（见 player.css 的 .is-queue-animating），收尾再补回 */
-        if (animate && modal) modal.classList.add('is-queue-animating');
 
         if (open) {
             player.queue.hidden = false;
@@ -2618,10 +2841,6 @@
                         { duration: fromOpacity == null ? 240 : 180, easing: 'ease-out' }
                     ));
                 }
-                queueBlurTimer = window.setTimeout(function () {
-                    queueBlurTimer = 0;
-                    if (modal) modal.classList.remove('is-queue-animating');
-                }, 380);
             }
             /* 焦点给抽屉本体，不给第一颗按钮：鼠标点开时不会在关闭键外顶一圈 focus-visible */
             try { sheet.focus({ preventScroll: true }); } catch (error) {}
@@ -2652,7 +2871,6 @@
             queueCloseTimer = 0;
             if (playerQueueOpen) return;
             player.queue.hidden = true;
-            if (modal) modal.classList.remove('is-queue-animating');
             /* 收掉 fill:forwards 的动画，下次打开时元素回到干净基准态 */
             queueAnims.forEach(function (anim) {
                 try { anim.cancel(); } catch (error) {}
@@ -3303,14 +3521,9 @@
         cancelLyricReturn();
     }
 
-    /* ---------------- 站内音乐页 ---------------- */
-
-    /* 音乐页封面的延迟挂载（配合 buildRows 的 deferCover）：
-       视图入场动画 350ms，如果在它启动的同一帧开始解码十几张封面，
-       解码线程会把动画挤掉帧。等列表真正进视口、入场动画演完再挂 src，
-       用户看到的是「黑胶占位 → 封面淡入」，和原来的设计一致。 */
-    var VIEW_ENTER_ANIM_MS = 400;
-
+    /* ---------------- 播放页歌单 · 封面延迟挂载 ----------------
+     * 播放浮层里的歌单用 deferCover：等入场动画演完再挂图，
+     * 否则十几张封面一起解码会把入场挤掉帧（openPlayer 的 520ms 定时里调用）。 */
     function loadDeferredCovers(list) {
         if (!list) return;
         var covers = list.querySelectorAll('.mt-cover[data-src]');
@@ -3320,61 +3533,10 @@
         }
     }
 
-    function watchViewCovers(list) {
-        if (!list) return;
-        if (typeof window.IntersectionObserver !== 'function') {
-            loadDeferredCovers(list);
-            return;
-        }
-        var io = new IntersectionObserver(function (entries) {
-            if (!entries[0] || !entries[0].isIntersecting) return;
-            io.disconnect();
-            window.setTimeout(function () { loadDeferredCovers(list); }, VIEW_ENTER_ANIM_MS);
-        });
-        io.observe(list);
-    }
-
-    function bindView() {
-        if (!view) return;
-        buildRows(el.viewRows, 'lg', true);
-        watchViewCovers(el.viewRows);
-
-        /* 音乐页顶部只留「打开播放页面」这一个入口：它把播放浮层拉起来，
-           不负责起播（起播是曲目行 / 播放页里那颗播放键的事）。
-           翻页、歌词、音量全在播放页里，这里再放一颗「播放全部」等于两处抢同一件事。 */
-        if (el.viewOpen) el.viewOpen.addEventListener('click', openPlayer);
-
-        if (el.back) {
-            el.back.addEventListener('click', function () {
-                /* 站内视图：从音乐页按返回，回退回上一页（script.js 压了历史记录），
-                   没有历史（直接打开 ?view=music）就回首页。 */
-                if (history.state && history.state.annieView === 'music') history.back();
-                else document.dispatchEvent(new CustomEvent('annie:open-view', { detail: { view: 'home' } }));
-            });
-        }
-        if (el.viewMode) {
-            /* 三个图标都写在 HTML 里，CSS 按 data-mode 只显示当前那个 */
-            el.viewMode.addEventListener('click', cycleMode);
-            el.viewMode.dataset.mode = state.mode;
-        }
-        if (el.viewModeText) el.viewModeText.textContent = MODE_TEXT[state.mode];
-    }
-
-    function openMusicView() {
-        /* 所有入口统一到站内视图 ?view=music：卡片标题/封面、歌单里那枚
-           「打开完整曲库」、迷你条的打开按钮都走这里。
-           独立页 /music/ 已经撤掉，改由 script.js 的 SPA 路由切到音乐视图
-           （annie:open-view 事件，会压历史记录、按返回能退回原页）。 */
-        document.dispatchEvent(new CustomEvent('annie:open-view', { detail: { view: 'music' } }));
-    }
-
     /* ---------------- 封面预热 ----------------
-     * 曲目行的封面（音乐页 / 播放页歌单）都是延后挂 src 的（见 buildRows 的
-     * deferCover）：不延后的话，视图第一次显示的那一帧就开始解码十几张封面，
-     * 解码一直占着合成，350ms 的入场动画直接掉帧。
-     * 延后之后封面要等动画演完才来，所以鼠标移到卡片上、键盘聚焦、手指按下时
-     * 先悄悄下载并 decode() 一遍 —— 真点开「打开完整曲库」时直接命中缓存，
-     * 动画一结束封面就在了。
+     * 播放浮层歌单里的封面是延后挂 src 的（见 buildRows 的 deferCover）：
+     * 鼠标移到卡片上、键盘聚焦、手指按下时先悄悄下载并 decode() 一遍，
+     * 真正打开播放页时直接命中缓存，动画一结束封面就在了。
      * 省流量：只有真的对卡片有动作才下（不是首屏无条件预取），
      * Save-Data 或 2G 网络直接跳过（封面一共约 140KB）。 */
     function warmCovers() {
@@ -3396,6 +3558,14 @@
 
     /* ---------------- 启动 ---------------- */
 
+    /* 直接打开 /music/<歌曲>/（分享链接 / 新标签页）时，自动拉开播放页
+       （暂停态、不自动出声），打开就是这首歌；普通站内点击由 playFromRow 播这首并打开。 */
+    function openDeepLinkedTrack() {
+        var index = trackIndexBySlug(readTrackSlugFromPath());
+        if (index < 0 || index !== state.index || playerOpen) return;
+        openPlayer();
+    }
+
     function init() {
         if (!TRACKS.length) {
             renderCard();
@@ -3406,19 +3576,26 @@
             bindCard();
         }
         /* 播放引擎保持懒加载：第一次点播放才拉 core.js + dock.css。
-           音乐页的「打开播放页面」只建浮层，不碰引擎；真正起播的是曲目行
-           和播放页里那颗播放键，都是用户手势，浏览器不允许自动播。 */
-        bindView();
+           首页卡片和播放浮层共享状态；曲目行 / 播放键 / 下一首等都走同一套。 */
         bindOutsideClose();
         bindPlayerHistory();
         renderAll();
+        if (state.retryIn > 0 && !state.locked) startInitialCooldownTick();
+
+        if (readTrackSlugFromPath()) {
+            var openOnLoad = function () {
+                window.requestAnimationFrame(openDeepLinkedTrack);
+            };
+            if (document.readyState === 'complete') openOnLoad();
+            else window.addEventListener('load', openOnLoad, { once: true });
+        }
     }
 
     window.AnnieMusicUI = {
         init: init,
         select: select,
         toggle: toggle,
-        openView: openMusicView,
+        openView: openPlayer,
         openPlayer: openPlayer,
         getState: function () { return state; }
     };

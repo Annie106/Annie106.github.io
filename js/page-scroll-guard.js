@@ -152,7 +152,7 @@
     /* 桌面两侧卡支持的视图（首页 + 子页）；反馈 / 感谢 / 评论视图不加载侧栏卡片。
        电影视图只在桌面端加载（移动端不加电影卡片，见 wantedView）。 */
     const CARD_VIEW_IDS = ['view-home', 'view-blog', 'view-archive', 'view-tweaks', 'view-tags',
-        'view-about', 'view-music', 'view-movie'];
+        'view-about', 'view-movie'];
 
     function wantedView() {
         let activeId = '';

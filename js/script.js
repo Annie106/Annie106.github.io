@@ -125,7 +125,6 @@
             const viewTweaks = $('#view-tweaks');
             const viewTags = $('#view-tags');
             const viewTag = $('#view-tag');
-            const viewMusic = $('#view-music');
             const tagLandingList = $('#tagLandingList');
             /* 电影视图（?view=movie）：主干里只有一个空的 #view-movie，
                标记 / 样式 / 逻辑都在 movie/ 目录（loader.js 首次进入时自己加载），
@@ -284,7 +283,7 @@
             let returningFromArticleButton = false;
             const viewScrollPositions = {
                 home: 0, blog: 0, movie: 0, about: 0,
-                archive: 0, tweaks: 0, tags: 0, tag: 0, music: 0,
+                archive: 0, tweaks: 0, tags: 0, tag: 0,
                 feedback: 0, thanks: 0, comments: 0,
             };
             /* 快速来回切换视图（首页 ⇄ 文章）时，每次切换都会让入场动画
@@ -351,7 +350,7 @@
             // 点击文章跳到独立 HTML 页面后，返回本站时恢复离开时所在的界面：
             // 视图（首页 / 文章列表 / 文章详情 / 电影 / 关于）、当前标签、滚动位置。
             const VIEW_STATE_KEY = 'annie-view-state';
-            const VALID_VIEWS = ['home', 'blog', 'archive', 'tweaks', 'tags', 'tag', 'music', 'movie', 'about', 'article', 'feedback', 'thanks', 'comments'];
+            const VALID_VIEWS = ['home', 'blog', 'archive', 'tweaks', 'tags', 'tag', 'movie', 'about', 'article', 'feedback', 'thanks', 'comments'];
 
             function saveViewState() {
                 if (!VALID_VIEWS.includes(currentView)) return;
@@ -444,9 +443,10 @@
                （实测整站资源全 404）。
                为什么不能写死 '/'：file:// 下根是 file:///C:/…/，写死会让本地预览失效。 */
             const SITE_BASE_URL = (function () {
-                /* 目录形式的站内页面：文章页 /posts/<id>/、电影页 /movie/ 与影片页 /movie/<序号>/。
+                /* 目录形式的站内页面：文章页 /posts/<id>/、电影页 /movie/ 与影片页 /movie/<序号>/、
+                   音乐页 /music/ 与歌曲页 /music/<slug>/。
                    它们都在根下面一层（或两层），资源要按站点根解析。 */
-                const matched = /^(.*?)\/(?:posts\/\d+|movie(?:\/\d+)?)(?:\/(?:index\.html)?)?$/i.exec(window.location.pathname);
+                const matched = /^(.*?)\/(?:posts\/\d+|movie(?:\/\d+)?|music(?:\/[a-z0-9-]+)?)(?:\/(?:index\.html)?)?$/i.exec(window.location.pathname);
                 try {
                     return new URL(matched ? matched[1] + '/' : './', window.location.href).href;
                 } catch (e) {
@@ -566,6 +566,16 @@
                 return /\/movie\/\d+\/?$/i.test(window.location.pathname);
             }
 
+            // 当前地址是不是音乐页（/music/）或某首歌的独立页（/music/<slug>/）
+            function isMusicPagePath() {
+                return /\/music(?:\/(?:[a-z0-9-]+\/?)?)?(?:index\.html)?$/i.test(window.location.pathname);
+            }
+
+            // 当前地址是不是某首歌（/music/<slug>/），歌曲 slug 由 music/ui.js 维护
+            function isMusicTrackPath() {
+                return /\/music\/[a-z0-9-]+\/?(?:index\.html)?$/i.test(window.location.pathname);
+            }
+
             function buildArticleUrl(id) {
                 return siteBaseUrl() + 'posts/' + id + '/';
             }
@@ -657,13 +667,18 @@
                     }
                     return;
                 }
+                /* 完整曲库页已删，音乐改为「首页 + 播放浮层 + 播放列表」。
+                   点开列表里的一首歌时，music/ui.js 会把地址和标签页标题同步成
+                   /music/<slug>/ 与「歌名 · 音乐 · 站点名」；在首页视图下要保留，
+                   关闭播放浮层时由 ui.js 自己收回站点根。 */
+                if (currentView === 'home' && isMusicTrackPath()) return;
                 const url = new URL(window.location.href);
                 /* 从文章页离开时把路径收回站点根：这时 pathname 还停在
                    /posts/<id>/ 上，不重置的话首页会变成 /posts/<id>/?view=blog */
                 url.pathname = siteBasePath();
                 url.searchParams.delete(ARTICLE_PARAM);
                 if (currentView === 'about' || currentView === 'archive' || currentView === 'tweaks'
-                    || currentView === 'tags' || currentView === 'music'
+                    || currentView === 'tags'
                     || currentView === 'feedback' || currentView === 'thanks'
                     || currentView === 'comments') {
                     url.searchParams.set(VIEW_PARAM, currentView);
@@ -5172,15 +5187,7 @@
                 '#articleAdjacent > *',
                 '#articleRelated > *',
                 '#view-article .article-comments',
-                /* —— 音乐视图：抬头 + 操作栏 + 每一条曲目 ——
-                   曲目列表是 music/ui.js 动态画的 <li class="mt-row">，切换视图时
-                   已经存在，可以挂滚动渐显；别挂 .music-tracklist 整块（一个
-                   大列表一屏全出现，等于没动画）。 */
-                '#view-music .music-view-nav',
-                '#view-music .tweaks-hero',
-                '#view-music .music-view-bar',
-                '#view-music .music-tracklist--view .mt-row',
-                '#view-music .music-view-note',
+                /* —— 音乐：首页卡片 + 播放浮层 + 播放列表（无独立曲库页） —— */
                 /* —— 最近折腾（?view=tweaks）：抬头 + 每一条小记 ——
                    列表由 renderTweaksFeed() 画进 #tweaksFeed，切视图时已经在了。 */
                 '#view-tweaks .tweaks-hero',
@@ -5584,9 +5591,17 @@
             }
 
             /* 音乐模块在 music/ 里，不引 script.js，想打开站内页面就发这个事件。
-               只放行 VALID_VIEWS 里的名字，拼错时宁可什么都不做。 */
+               只放行 VALID_VIEWS 里的名字，拼错时宁可什么都不做。
+               旧入口的 music 不是视图了：直接拉起播放浮层（首页卡片 / 桌面卡片的
+               「歌单」「打开播放页」都走这里）。 */
             document.addEventListener('annie:open-view', function (event) {
                 const target = event.detail && event.detail.view;
+                if (target === 'music') {
+                    if (window.AnnieMusicUI && typeof window.AnnieMusicUI.openPlayer === 'function') {
+                        window.AnnieMusicUI.openPlayer();
+                    }
+                    return;
+                }
                 if (!target || !VALID_VIEWS.includes(target)) return;
                 if (currentView === target) return;
                 /* 和点导航一样走 navigateToView：会压一条历史记录，
@@ -5738,7 +5753,7 @@
                 currentView = viewName;
                 // 离开感谢页就把倒计时停掉，别再偷偷把用户送回首页
                 if (viewName !== 'thanks') stopThanksCountdown();
-                [viewHome, viewBlog, viewArchive, viewTweaks, viewTags, viewTag, viewMusic, viewMovie, viewAbout,
+                [viewHome, viewBlog, viewArchive, viewTweaks, viewTags, viewTag, viewMovie, viewAbout,
                     viewArticle, viewFeedback, viewThanks, viewComments].forEach(v => {
                     // 反馈 / 感谢在加载完成前是 null，跳过就好
                     if (!v) return;
@@ -5786,11 +5801,6 @@
                         viewTag.classList.add('active-view');
                         renderTagView(currentTagName);
                     }
-                } else if (viewName === 'music') {
-                    /* 列表本身是 music/ui.js 画的（它在首屏就跑了），这里只负责显示。
-                       音乐不占导航栏，所以 navMap 里映射成 null，不会有高亮。 */
-                    viewMusic.style.display = 'block';
-                    viewMusic.classList.add('active-view');
                 } else if (viewName === 'movie') {
                     viewMovie.style.display = 'block';
                     viewMovie.classList.add('active-view');
@@ -5825,7 +5835,7 @@
                 /* 反馈 / 感谢不属于导航里的任何一栏，映射成 null：
                    否则站在反馈页上会看到「首页」是选中态，比没有高亮更误导。
                    指示块那边找不到 .active 会自己收起，不用额外处理。 */
-                const navMap = { home: 'home', blog: 'blog', archive: 'archive', tweaks: 'home', tags: null, tag: null, music: null, movie: 'movie', about: 'about', article: 'blog', feedback: null, thanks: null, comments: null };
+                const navMap = { home: 'home', blog: 'blog', archive: 'archive', tweaks: 'home', tags: null, tag: null, movie: 'movie', about: 'about', article: 'blog', feedback: null, thanks: null, comments: null };
                 const activeNav = (viewName in navMap) ? navMap[viewName] : 'home';
                 const navLink = activeNav
                     ? document.querySelector(`.nav-links a[data-nav="${activeNav}"]`)
@@ -6931,10 +6941,29 @@
                     return;
                 }
 
+                /* 音乐：完整曲库页已删，歌曲页 /music/<slug>/ 只是首页 + 播放浮层。
+                   首页照常激活，music/ui.js 在 load 后按路径自动拉开播放浮层；
+                   这里只要保留路径和标题，别被 syncUrlWithView 收回站点根。 */
+                if (isMusicPagePath()) {
+                    switchView('home');
+                    playReturnEnterAnimation();
+                    return;
+                }
+
                 // 关于 / 归档 / 折腾 / 反馈 / 提交成功 / 评论 也可以通过 ?view=xxx 直接打开，
                 // 不受本地界面记忆影响。
                 const urlView = new URL(window.location.href).searchParams.get(VIEW_PARAM);
-                /* 音乐页已经内嵌为站内视图 ?view=music，和关于/归档/折腾一样直接打开。 */
+                /* 旧链接 ?view=music：统一回首页并直接拉起播放浮层（它是站内唯一的音乐界面）。 */
+                if (urlView === 'music') {
+                    switchView('home');
+                    playReturnEnterAnimation();
+                    window.requestAnimationFrame(function () {
+                        if (window.AnnieMusicUI && typeof window.AnnieMusicUI.openPlayer === 'function') {
+                            window.AnnieMusicUI.openPlayer();
+                        }
+                    });
+                    return;
+                }
                 /* 反馈 / 感谢视图不在首屏 HTML 里，得先把资源拉下来再切：                /* 反馈 / 感谢视图不在首屏 HTML 里，得先把资源拉下来再切：
                    直接 switchView 也能用（它自己会排一次队），但入场动画会
                    演在还显示着的上一页上，所以这里显式等加载完成。 */
@@ -6957,7 +6986,7 @@
                     return;
                 }
                 if (urlView === 'about' || urlView === 'archive' || urlView === 'tweaks'
-                    || urlView === 'tags' || urlView === 'music' || urlView === 'comments') {
+                    || urlView === 'tags' || urlView === 'comments') {
                     // 评论的文章信息跟着地址栏走，直接打开也能带上
                     if (urlView === 'comments') applyCommentsContext(readCommentsContextFromUrl());
                     switchView(urlView);
