@@ -1539,26 +1539,9 @@
        浏览器原生全屏（隐藏地址栏、状态栏等一切浏览器外壳）。
        个别内核对元素全屏不可用或直接拒绝时，catch 退回「网页全屏」
        （CSS fixed 铺满视口），同一枚全屏键此时切成退出态，再点即可退出。
-       例外：安卓微信（X5 / XWEB 内核）对元素或 <video> 请求原生全屏会被内核
-       接管成自带播放器，退出时页面容易重排甚至被重建（控件错位、进度和片源
-       丢失），这类环境全屏键继续直接走「网页全屏」，控件和进度都在自己手里；
-       鸿蒙 NEXT 微信（ArkWeb）、iOS 微信以及其它浏览器不在此列。 */
-    function isAndroidWeChat() {
-        const ua = navigator.userAgent || '';
-        if (!/Android/i.test(ua)) return false;
-        if (/OpenHarmony|HarmonyOS|ArkWeb/i.test(ua)) return false;
-        if (/MicroMessenger|Weixin|wxwork/i.test(ua)) return true;
-        return !!window.WeixinJSBridge || !!window.__wxjs_environment;
-    }
-    function prefersWebFullscreen() {
-        return isMobile && isAndroidWeChat();
-    }
+       （2026-12-30 实测 REDMI Note 15 Pro / 微信 8.0.81：原生全屏不再被内核接管，
+       安卓微信不再例外走网页全屏。） */
     async function toggleFull() {
-        /* 安卓微信（X5/XWEB）：直接走网页全屏（见上） */
-        if (prefersWebFullscreen()) {
-            toggleWebFullscreen();
-            return;
-        }
         /* 上次原生全屏被拒、已退回网页全屏：再点全屏键就是退出 */
         if (webFullscreenFallback && !getFsEl()) {
             setWebFullscreen(false);
@@ -1634,7 +1617,7 @@
         document.body.classList.toggle('movie-web-fullscreen-open', on);
         /* 全屏键请求原生全屏被拒、退回网页全屏时，同一枚按钮切成退出态 */
         if (btnFull) {
-            const exitOn = getFsEl() === stage || (on && (webFullscreenFallback || prefersWebFullscreen()));
+            const exitOn = getFsEl() === stage || (on && webFullscreenFallback);
             btnFull.innerHTML = exitOn ? SVG.fsExit : SVG.fsEnter;
             btnFull.title = exitOn ? '退出全屏 (F)' : '全屏 (F)';
             btnFull.setAttribute('aria-label', exitOn ? '退出全屏' : '全屏');
