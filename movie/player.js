@@ -2147,10 +2147,7 @@
     }
     function applyMobileMode() {
         isMobile = detectMobile();
-        if (container) {
-            container.classList.toggle('is-mobile', isMobile);
-            container.classList.toggle('is-wechat-mobile', prefersWebFullscreen());
-        }
+        if (container) container.classList.toggle('is-mobile', isMobile);
     }
 
     /* 播放器画面高度：统一交给 CSS 的 16:9（选集栏已移到画面右侧 / 下方，

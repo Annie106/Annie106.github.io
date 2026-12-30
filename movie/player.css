@@ -377,9 +377,7 @@
         #view-movie.is-mobile .movie-frame:-webkit-full-screen #bar {
             padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
         }
-        /* 手机端微信：全屏键改走自带的网页全屏（见 player.js toggleFull），
-           旁边那枚「网页全屏」键就重复了，收起 */
-        #view-movie.is-wechat-mobile #btnWebFull { display: none; }
+        /* 网页全屏键在所有平台都保留（手机微信里全屏键也走网页全屏，两枚并存） */
         #view-movie.is-mobile #progressRow { gap: 8px; }
         #view-movie.is-mobile #timeCurrent,
         #view-movie.is-mobile #timeTotal { font-size: 11px; min-width: 36px; }
