@@ -515,6 +515,7 @@
     let active = false;
     let isMobile = false;
     let webFullscreen = false;
+    let webFullscreenFallback = false;  // 全屏键请求原生全屏被拒后，退回的网页全屏（全屏键显示退出态）
     let suspended = false;          // 离开视图时只暂停、保留片源与进度（回来续上，不重新加载）
     let resumeOnShow = false;       // 离开视图前正在播放：回来时自动续播
     let sessionSavedAt = 0;         // 上次写播放现场的时刻（限制 timeupdate 的写入频率）
@@ -1534,21 +1535,33 @@
     function getFsEl() {
         return document.fullscreenElement || document.webkitFullscreenElement || null;
     }
-    /* 手机端微信（X5 / XWEB 内核）：对元素或 <video> 请求原生全屏会被内核接管成
-       自带播放器，退出时页面容易重排甚至被重建，表现为控件错位、进度和片源丢失。
-       这类环境全屏键直接走自带的「网页全屏」（CSS fixed 铺满视口），控件、进度、
-       手势全在自己手里，退出也干净。 */
-    function isWeChatBrowser() {
+    /* 所有平台（桌面 / 平板 / 手机，含各家内置浏览器与微信）的全屏键都先请求
+       浏览器原生全屏（隐藏地址栏、状态栏等一切浏览器外壳）。
+       个别内核对元素全屏不可用或直接拒绝时，catch 退回「网页全屏」
+       （CSS fixed 铺满视口），同一枚全屏键此时切成退出态，再点即可退出。
+       例外：安卓微信（X5 / XWEB 内核）对元素或 <video> 请求原生全屏会被内核
+       接管成自带播放器，退出时页面容易重排甚至被重建（控件错位、进度和片源
+       丢失），这类环境全屏键继续直接走「网页全屏」，控件和进度都在自己手里；
+       鸿蒙 NEXT 微信（ArkWeb）、iOS 微信以及其它浏览器不在此列。 */
+    function isAndroidWeChat() {
         const ua = navigator.userAgent || '';
+        if (!/Android/i.test(ua)) return false;
+        if (/OpenHarmony|HarmonyOS|ArkWeb/i.test(ua)) return false;
         if (/MicroMessenger|Weixin|wxwork/i.test(ua)) return true;
         return !!window.WeixinJSBridge || !!window.__wxjs_environment;
     }
     function prefersWebFullscreen() {
-        return isMobile && isWeChatBrowser();
+        return isMobile && isAndroidWeChat();
     }
     async function toggleFull() {
+        /* 安卓微信（X5/XWEB）：直接走网页全屏（见上） */
         if (prefersWebFullscreen()) {
             toggleWebFullscreen();
+            return;
+        }
+        /* 上次原生全屏被拒、已退回网页全屏：再点全屏键就是退出 */
+        if (webFullscreenFallback && !getFsEl()) {
+            setWebFullscreen(false);
             return;
         }
         try {
@@ -1556,14 +1569,14 @@
                 if (stage.requestFullscreen) await stage.requestFullscreen();
                 else if (stage.webkitRequestFullscreen) stage.webkitRequestFullscreen();
                 else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
-                else setWebFullscreen(true, { silent: true });
+                else setWebFullscreen(true, { silent: true, fallback: true });
             } else {
                 if (document.exitFullscreen) await document.exitFullscreen();
                 else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
             }
         } catch (e) {
             /* 原生全屏被拒（部分内置浏览器 / 策略限制）时退回网页全屏，而不是干等着 */
-            if (!getFsEl()) setWebFullscreen(true, { silent: true });
+            if (!getFsEl()) setWebFullscreen(true, { silent: true, fallback: true });
             else toast('无法退出全屏，请再试一次');
         }
     }
@@ -1597,6 +1610,7 @@
             if (btnFull) {
                 btnFull.innerHTML = SVG.fsEnter;
                 btnFull.title = '全屏 (F)';
+                btnFull.setAttribute('aria-label', '全屏');
             }
         }
     }
@@ -1608,6 +1622,7 @@
        ========================================================= */
     function applyWebFullscreenUi(on) {
         webFullscreen = on;
+        if (!on) webFullscreenFallback = false;
         if (container) container.classList.toggle('is-web-fullscreen', on);
         if (btnWebFull) {
             btnWebFull.classList.toggle('active', on);
@@ -1617,11 +1632,12 @@
         }
         document.documentElement.classList.toggle('movie-web-fullscreen-open', on);
         document.body.classList.toggle('movie-web-fullscreen-open', on);
-        /* 手机端微信里全屏键走的就是网页全屏：同一枚按钮的图标 / 文案跟着切 */
-        if (btnFull && prefersWebFullscreen()) {
-            btnFull.innerHTML = on ? SVG.fsExit : SVG.fsEnter;
-            btnFull.title = on ? '退出全屏 (Esc)' : '全屏 (F)';
-            btnFull.setAttribute('aria-label', on ? '退出全屏' : '全屏');
+        /* 全屏键请求原生全屏被拒、退回网页全屏时，同一枚按钮切成退出态 */
+        if (btnFull) {
+            const exitOn = getFsEl() === stage || (on && (webFullscreenFallback || prefersWebFullscreen()));
+            btnFull.innerHTML = exitOn ? SVG.fsExit : SVG.fsEnter;
+            btnFull.title = exitOn ? '退出全屏 (F)' : '全屏 (F)';
+            btnFull.setAttribute('aria-label', exitOn ? '退出全屏' : '全屏');
         }
         if (!on && layoutEl) layoutEl.style.removeProperty('--movie-wfs-h');
         scheduleWatermarkLayout();
@@ -1631,6 +1647,7 @@
         on = !!on;
         if (on === webFullscreen) return;
         if (on && !active) return;
+        webFullscreenFallback = on && !!(opts && opts.fallback);
         if (on && layoutEl) {
             /* 记下原本高度给版面占位，避免 fixed 后页面高度塌掉、背后突然滚一段 */
             const h = Math.round(layoutEl.getBoundingClientRect().height);
@@ -3207,6 +3224,7 @@
                 const on = fsEl === stage;
                 btnFull.innerHTML = on ? SVG.fsExit : SVG.fsEnter;
                 btnFull.title = on ? '退出全屏 (F)' : '全屏 (F)';
+                btnFull.setAttribute('aria-label', on ? '退出全屏' : '全屏');
                 if (container) container.classList.toggle('in-fullscreen', on);
                 scheduleWatermarkLayout();
                 if (active) {
