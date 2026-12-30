@@ -6403,7 +6403,7 @@
                12px 是安全距离，避免贴着微信标题栏。
                底部不在卡片里垫白边（那样只是把白底填满到屏幕底），
                而是给遮罩层留出一条空带：卡片浮在导航条上方，下方是空白。 */
-            padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px max(env(safe-area-inset-bottom, 0px), 48px);
+            padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px max(env(safe-area-inset-bottom, 0px), 16px);
             /* 0.62 是和之前样式一致的遮罩浓度（0.66 会把背景压得更黑、
                导航栏的白色描边显得更扎眼） */
             background: rgba(0, 0, 0, 0.62);
