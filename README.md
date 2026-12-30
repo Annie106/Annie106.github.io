@@ -2,7 +2,7 @@
 
 > 由 AI 辅助构建
 
-原生 HTML + CSS + JavaScript 的静态博客。构建是四步：`build-site.js`（校验图标 + 按白名单复制到 `dist/`）→ `build-comment-counts.js`（抓每篇文章的真实评论数）→ `build-posts.js`（每篇文章的 `/posts/<id>/` 静态页 + `sitemap.xml` + `robots.txt`）→ `minify.js`（压缩产物里的 JS/CSS）。一键：`npm run build`。
+原生 HTML + CSS + JavaScript 的静态博客。构建是五步：`build-site.js`（校验图标 + 按白名单复制到 `dist/`）→ `build-comment-counts.js`（抓每篇文章的真实评论数）→ `build-posts.js`（每篇文章的 `/posts/<id>/` 静态页 + `sitemap.xml` + `robots.txt`）→ `minify.js`（压缩产物里的 JS/CSS）→ `build-critical-css.js`（非首页静态页内联首屏关键 CSS，完整样式改异步加载）。一键：`npm run build`。
 
 完整配置教程在站内「使用指南」文章（`project_subpage/blog/guide.html`），本文件只做速查。
 
@@ -84,6 +84,7 @@ tools/build-site.js         校验图标 + 按白名单生成 dist/（构建第�
 tools/build-comment-counts.js 抓 giscus 的真实评论数写进 dist/js/（第二步）
 tools/build-posts.js        生成每篇文章的静态页 + sitemap.xml + robots.txt（第三步）
 tools/minify.js             压缩 dist/ 里的 JS 和 CSS（第四步，需要 npm install）
+tools/build-critical-css.js 非首页静态页内联首屏关键 CSS（第五步；完整 style.css 改异步加载）
 package.json                唯一的 devDependency：esbuild（只给 minify 用）
 tools/README.md             上面这些怎么用、报错怎么修
 dist/                       发布产物，已 gitignore，由上面几个脚本生成
@@ -133,6 +134,7 @@ archive/                    留档的旧文件，不进产物（构建白名单�
 - 桌面两侧信息卡（≥1500×740 且精确指针）：首页左栏天气 / 欢迎 / 随机一篇 / 最近足迹 / 最近折腾，右栏日历与时间 / 最近更新 / 精选置顶 / 今日一句 / 小站一览 / 站点年轮 / 标签 / 快捷入口；日历与时间卡按秒刷新（时:分:秒）；下方是可上下滚动的连续月份日历（只保留今天前后各 120 个月，滚到边界即停、不露空白），滚轮一次约走两行并带平滑惯性；今天不在可视区时在时间右侧出现纯文字「回到今日」按钮（无底色），点击平滑滚回居中，回到视野内自动隐藏；头部箭头翻月、点年月面板跳任意年份/月份（超出范围的月份禁用）；日期格显示公历 + 农历 + 24 节气 + 常见节日并能点选；卡片背景沿用默认主题，灰黑只改字体与选中态（今天深灰、选中浅灰），左侧日历图标保留站点强调色；年月面板带弹出 / 收起过渡；右键可复制当前时间；其它支持的视图按当前页面换一套卡片（找文章、归档速览、本文速览、相关文章等；反馈 / 感谢 / 评论页不显示卡片），两侧栏各自滚动、上下渐隐，播放条出现时右栏底部留净空，卡片带专属右键菜单；卡片入场动画每张只播一次（`data-dr-entered`），切视图返回不重播，两侧栏按视图记住滚动位置，日历几何没变时只恢复位置不重画；滚轮热区只在卡片（左右对称，栏内留白与卡片间隙直接滚主页面）；卡片上能滚时走原生平滑滚动，到边界 / 卡片栏本身不可滚一律吞掉不带动主页面；连续滚动期间卡片滑走露出的留白仍归侧栏接管，停手 220ms 后热区缩回卡片；内层可滚区与日历优先内部滚动
 - 卡片按钮过渡：日历、天气位置面板、随机 / 标签 / 快捷入口、路由按钮与行项目、标题链接统一带颜色 / 描边 / 位移过渡，按下时轻微缩小或抬底（触屏 `:active` 同样生效）；系统开启减少动态效果时全部直切（`css/desktop-cards.css` 末尾「卡片功能性按钮」段）
 - 卡片站内跳转：快捷入口（归档 / 标签 / 折腾 / 歌单 / 反馈 / 关于）、最近常听、小站名片的「标签总览」、右键菜单里的「打开归档 / 打开歌单 / 查看全部折腾」等所有 `index.html?view=xxx` 链接统一走 SPA（`js/desktop-cards.js` 的 `openInternalViewLink()` → `annie:open-view`），不再整页跳转；返回时卡片不重新加载、不重播入场动画。指向 `/tags/<标签>/` 的标签胶囊 / 热门标签也走站内标签详情视图 `#view-tag`（同样 SPA，不整页刷新）
+- 页脚速览：点「Annie / RH 工作室」展开浮层；浮层里的「在关于页查看全部」由 `js/footer-info.js` 收起浮层后发 `annie:open-view` 走 SPA；`js/script.js` 另有 `?view=xxx` 站内链接的统一点击兜底，新加的普通 `<a href="index.html?view=...">` 也不会整页重载
 - 手机端信息卡（≤720px）：首页英雄区后是天气摘要与欢迎卡，标签云后依次是站点年轮 / 最近足迹 / 快捷入口 / 随机一篇；其它支持的视图不再照搬整组桌面卡片，在正文末尾保留不重复正文、彼此不同类的补充卡片（随机一篇只留在首页；文章列表：站点年轮 + 标签；归档：归档速览 + 热门标签 + 今日一句；折腾：最近更新 + 折腾速览；标签：最近更新 + 热门标签；关于：小站一览 + 小站名片；歌单：最近在听 + 今日一句；文章详情：站点年轮 + 文章详情），反馈 / 感谢 / 评论页不显示；懒加载 + 2.1s 扫光骨架占位（骨架与真实卡片同序同数量），挂载 / 失败 / 省流量时自动摘掉
 - 天气与定位：Open-Meteo 天气（10 分钟刷新）、GeoCN 自动 IP 定位、浏览器精确定位、城市搜索（Open-Meteo Geocoding + Photon + BigDataCloud 反查）；手动 / GPS 位置保留 10 分钟；手机 IP 定位提示可点「精确定位」或关闭；失败给原因与重试；天气图标按天气现象和昼夜换颜色（晴 / 少云 / 夜 / 阴 / 雾 / 雨 / 雪 / 雷，深浅色各一套），卡片本身不变色
 - 滚动出现：首页、文章列表、文章页、归档、关于的元素以及桌面 / 手机信息卡滚进视口才淡入（首页用 1000ms 毛玻璃化开、子页用 520ms 上移弹入）；独立页用 `js/scroll-reveal.js` + `data-reveal-targets`，可选 `data-reveal-stagger` / `-distance` / `-duration` / `-inset`，隐藏态只由脚本添加；系统开启减少动态效果时一律直接可见
@@ -231,6 +233,7 @@ node tools/build-site.js           # 第一步：生成 dist/，白名单在脚�
 node tools/build-comment-counts.js # 第二步：抓真实评论数（会联网，失败按 0 处理）
 node tools/build-posts.js          # 第三步：生成文章静态页 + sitemap + robots
 node tools/minify.js               # 第四步：压缩 dist/ 里的 JS 和 CSS
+node tools/build-critical-css.js   # 第五步：非首页静态页内联首屏关键 CSS
 ```
 
 - 该发布的文件由 `tools/build-site.js` 的白名单决定，开发文件（`AGENTS.md`、`README.md`、`tools/`、`check-icons.bat`、`open-md.bat`、`重新构建.bat`）不会进入产物 —— 线上访问它们是 404。

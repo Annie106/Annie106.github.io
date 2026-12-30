@@ -72,7 +72,7 @@ python -c "import fontTools, brotli"    # 没有任何输出 = 装好了
 npm run build
 ```
 
-一条命令跑完四步：`build-site.js`（复制 + 校验图标）→ `build-comment-counts.js`（上网抓真实评论数）→ `build-posts.js`（文章静态页 + sitemap）→ `minify.js`（压缩）。产物在 `dist/`，本地预览用 `node tools/serve.js`。
+一条命令跑完五步：`build-site.js`（复制 + 校验图标）→ `build-comment-counts.js`（上网抓真实评论数）→ `build-posts.js`（文章静态页 + sitemap）→ `minify.js`（压缩）→ `build-critical-css.js`（非首页首屏关键 CSS 内联）。产物在 `dist/`，本地预览用 `node tools/serve.js`。
 
 只想看样式改动、不关心评论数时，单独跑 `node tools/build-site.js` 也够。
 
@@ -168,7 +168,8 @@ fonts/icons.css + remixicon.woff2     ← 子集（发布，页面实际加载�
 | `build-site.js` | 按白名单复制到 `dist/`；开头先跑图标校验，不一致就中止 |
 | `build-feed.js` | 从 `js/posts-data.js` 生成 `feed.xml` |
 | `build-posts.js` | 给每篇公开文章生成 `/posts/<id>/` 静态页，并写出 `sitemap.xml` + `robots.txt`（必须在 `build-site.js` 之后） |
-| `minify.js` | 压缩 `dist/` 里的 JS 和 CSS（删注释/空白，**不重命名**）。需要 `npm install`，必须最后跑 |
+| `minify.js` | 压缩 `dist/` 里的 JS 和 CSS（删注释/空白，**不重命名**）。需要 `npm install`，必须在复制 / 生成之后跑 |
+| `build-critical-css.js` | 给非首页静态页（文章 / 歌曲 / 标签 / 电影）内联首屏关键 CSS，完整 `style.css` 改 preload 异步加载；必须在 `minify.js` 之后（切的是压过的 CSS），首页不动 |
 | `check-icons.js` | 查 CDN 残留 / 图标名是否存在 / 页面是否漏引 `style.css` |
 | `detect-movie-crop.js` | 测电影片源自带黑边（内嵌在像素里的上下 / 左右黑边），自动写 / 更新 / 移除 `movie/videos.js` 的 `crop`（检测不到内嵌黑边会移除旧 crop 并提示）：`node tools/detect-movie-crop.js 片名` 或 `--all`（也可双击根目录 `检测电影黑边.bat`）；需要本机 Chrome / Edge（`CHROME_PATH` 可指定），无头截图复用固定 profile |
 | `subset-icons.py` | 图标子集生成器（扫全站 `ri-*` → 裁字体 → 重写 `icons.css` → 复核 cmap） |

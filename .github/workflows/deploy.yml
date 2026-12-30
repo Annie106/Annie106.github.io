@@ -82,6 +82,12 @@ jobs:
       - name: 压缩 dist/ 里的 JS 和 CSS
         run: node tools/minify.js
 
+      # 非首页页面（文章 / 歌曲 / 标签 / 电影）把首屏关键 CSS 内联进 <head>，
+      # 完整 style.css 改为 preload 异步加载。必须在 minify 之后：切出来的块要用
+      # 压缩过的 style.css。首页 index.html 保持原样。
+      - name: 内联首屏关键 CSS
+        run: node tools/build-critical-css.js
+
       - name: 配置 Pages
         uses: actions/configure-pages@v6
 

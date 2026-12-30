@@ -980,6 +980,7 @@
 │   ├── build-comment-counts.js ← 抓每篇文章的真实评论数
 │   ├── build-posts.js       ← 给每篇文章生成 /posts/&lt;id&gt;/ 静态页 + sitemap + robots
 │   ├── minify.js            ← 压缩 dist/ 里的 JS 和 CSS（需要 npm install）
+│   ├── build-critical-css.js ← 非首页静态页内联首屏关键 CSS，完整样式改异步加载
 │   ├── build-watch.js       ← 「重新构建.bat」背后的构建与监听
 │   ├── serve.js             ← 本地预览 dist/（带 CORS 头）
 │   ├── new-post.js          ← 新建 / 导入文章（open-md.bat 调它）
@@ -1886,7 +1887,7 @@ git push</code></pre>
                         <tbody>
                             <tr>
                                 <td><strong>GitHub Actions</strong><br>（本仓库用的）</td>
-                                <td>推送后由 <code>.github/workflows/deploy.yml</code> 依次跑 <code>build-site.js</code>、<code>build-comment-counts.js</code>、<code>build-posts.js</code>、<code>minify.js</code>，只把 <code>dist/</code> 里的文件发出去。上线内容由白名单决定，<code>AGENTS.md</code>、<code>tools/</code> 这些开发文件天然不在网上。</td>
+                                <td>推送后由 <code>.github/workflows/deploy.yml</code> 依次跑 <code>build-site.js</code>、<code>build-comment-counts.js</code>、<code>build-posts.js</code>、<code>minify.js</code>、<code>build-critical-css.js</code>，只把 <code>dist/</code> 里的文件发出去。上线内容由白名单决定，<code>AGENTS.md</code>、<code>tools/</code> 这些开发文件天然不在网上。</td>
                             </tr>
                             <tr>
                                 <td><strong>Deploy from a branch</strong><br>（老方式）</td>
@@ -1907,15 +1908,16 @@ git push</code></pre>
                     <i class="ri-terminal-line"></i>
                     本地看「真正会上线的那一份」
                 </h3>
-                <p>线上跑的是 <code>dist/</code> 里的内容，不是仓库根目录。想确认发布后的样子，或者排查「本地好好的、线上却不对」，先构建一次（<strong>四步，顺序不能反</strong>；前面还会先跑一步生成文章数据）：</p>
+                <p>线上跑的是 <code>dist/</code> 里的内容，不是仓库根目录。想确认发布后的样子，或者排查「本地好好的、线上却不对」，先构建一次（<strong>五步，顺序不能反</strong>；前面还会先跑一步生成文章数据）：</p>
                 <pre><code>npm install                        # 只需一次
 node tools/build-posts-data.js     # 由 posts/*.md 生成 js/posts-data.js
 node tools/build-site.js
 node tools/build-comment-counts.js
 node tools/build-posts.js
-node tools/minify.js</code></pre>
-                <p><code>build-posts-data.js</code> 先把 <code>posts/*.md</code> 合成 <code>js/posts-data.js</code>；接着 <code>build-site.js</code> 按白名单把文件复制进 <code>dist/</code>（会先清空它）；然后上网抓每篇文章的真实评论数（giscus，失败按 0 处理）；再给每篇文章生成 <code>dist/posts/&lt;id&gt;/</code> 静态页并写出 <code>sitemap.xml</code> 和 <code>robots.txt</code>；最后把产物里的 JS/CSS 压掉注释和空白（gzip 大约省一半）。</p>
-                <p><strong>顺序不能变</strong>：<code>build-site.js</code> 那步会清空 <code>dist/</code>，所以它后面的步骤必须排在它之后；抓评论数要在压缩之前，否则数据文件不会被压；压缩必须排最后，否则压完又被复制覆盖。嫌麻烦就 <code>npm run build</code>，它会先跑数据生成，再按顺序跑完这四条。</p>
+node tools/minify.js
+node tools/build-critical-css.js</code></pre>
+                <p><code>build-posts-data.js</code> 先把 <code>posts/*.md</code> 合成 <code>js/posts-data.js</code>；接着 <code>build-site.js</code> 按白名单把文件复制进 <code>dist/</code>（会先清空它）；然后上网抓每篇文章的真实评论数（giscus，失败按 0 处理）；再给每篇文章生成 <code>dist/posts/&lt;id&gt;/</code> 静态页并写出 <code>sitemap.xml</code> 和 <code>robots.txt</code>；再把产物里的 JS/CSS 压掉注释和空白（gzip 大约省一半）；最后给非首页静态页（文章 / 歌曲 / 标签 / 电影）内联首屏关键 CSS，完整样式表改成异步加载，首屏不用再等整份 <code>style.css</code>。</p>
+                <p><strong>顺序不能变</strong>：<code>build-site.js</code> 那步会清空 <code>dist/</code>，所以它后面的步骤必须排在它之后；抓评论数要在压缩之前，否则数据文件不会被压；压缩要在复制 / 生成之后跑（否则压完又被复制覆盖），关键 CSS 内联又要排在压缩之后（切的是压过的样式）。嫌麻烦就 <code>npm run build</code>，它会先跑数据生成，再按顺序跑完这五条。</p>
                 <p>然后把静态服务器<strong>指向 <code>dist/</code> 这个文件夹</strong>（不是仓库根目录）再预览。这一点比以前重要：文章页只存在于 <code>dist/</code> 里，对着仓库根起服务器点进文章会 404。</p>
                 <p>这一步要装的东西列在这儿。<strong>访客的浏览器什么都不用装</strong>（站点是纯静态文件，运行时零依赖），只有「要在本地构建或部署」的人才需要下面这些：</p>
 
@@ -2338,6 +2340,7 @@ rm -rf "$TMP"</code></pre>
                 <p>切视图时卡片只换显示哪一组，不会重播入场动画：每张卡首次播完 <code>dr-card-in</code> 后由 <code>desktop-cards.js</code> 打上 <code>data-dr-entered</code>，之后被 <code>display:none</code> 隐藏再显示时不再动画（手机天气 / 欢迎卡同理）。两侧栏各自按视图记住滚动位置，离开时记下、回来时恢复；日历卡只有在隐藏期间尺寸变化或还没量过几何时才重测并重建月份块，几何没变就只恢复 <code>scrollTop</code>，不会每次回首页整块重画。鼠标滚轮热区只在真正的卡片上（左右侧栏卡片等宽、靠中间留白一侧的边界对称）：侧栏还能滚就交给浏览器原生平滑滚动（保留系统滚轮 / 触控板惯性），连续滚动期间卡片滑走露出的留白仍由侧栏接管；到顶 / 底或卡片栏本身不可滚时一律吞掉，不带动主页面；停手 220ms 后热区缩回卡片，栏内留白与卡片间隙直接滚主页面。栏内可独立滚动的小区域（天气位置搜索结果）仍优先自己滚，日历日期区继续走原有的内部滚轮逻辑。</p>
                 <p>卡片里的功能性按钮统一带过渡与按压反馈：日历翻月 / 年月面板 / 日期 / 回到今日、天气位置面板的定位与刷新 / 关闭 / 搜索 / 重试、随机一篇「换一篇」、标签胶囊、快捷入口、路由卡片按钮与行项目、标题链接都会平滑过渡颜色、描边或位移；按下去时轻微缩小或抬底（触屏没有 hover 也有 <code>:active</code> 反馈）。样式集中在 <code>css/desktop-cards.css</code> 末尾「卡片功能性按钮：过渡与按压反馈」段，系统开启减少动态效果时统一直切。</p>
                 <p>卡片里指向站内视图的链接也走 SPA，不整页跳转：快捷入口（归档 / 标签 / 折腾 / 歌单 / 反馈 / 关于）、最近常听的曲目、小站名片的「标签总览」、右键菜单的「打开归档 / 打开歌单 / 查看全部折腾」等 <code>index.html?view=xxx</code> 地址都由 <code>js/desktop-cards.js</code> 的 <code>openInternalViewLink()</code> 发出 <code>annie:open-view</code> 事件切视图；之前它们是原生链接，点一下整页重载，浏览器返回时首页和两侧卡片又得从骨架开始重新加载一遍。指向 <code>/tags/&lt;标签&gt;/</code> 的标签胶囊 / 热门标签 / 标签总览条目同样走站内 <code>#view-tag</code> 标签详情视图（<code>renderTagView()</code> / <code>navigateToTag()</code>，地址仍是 <code>/tags/&lt;标签&gt;/</code>，返回不重载；直接打开 / 刷新 / 爬虫仍落到构建的静态标签页）。</p>
+                <p>页脚速览浮层里的「在关于页查看全部」同样走 SPA：<code>js/footer-info.js</code> 普通左键点击先 <code>preventDefault</code> + 收起浮层，再发 <code>annie:open-view</code> 切到 about，不再整页跳转；<code>js/script.js</code> 还对全站 <code>index.html?view=xxx</code> 的普通左键点击做了统一兜底（跳过已处理 / 修饰键 / 新标签 / 带 hash / <code>data-confirm-leave</code>），以后新加的这类链接也不会让首页整页重载。</p>
                 <div class="guide-tip">
                     <div class="guide-tip-title">
                         <i class="ri-music-2-line"></i>

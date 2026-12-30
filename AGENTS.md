@@ -16,13 +16,14 @@
 - `dist/` 是产物、已 gitignore，**不要提交**。源码保持「双击就能打开」的原样。
 - `js/script.js` 是 SPA 路由核心（视图切换、浏览器返回、滚动恢复），逻辑和历史强耦合。改动前先读相关注释，**不要顺手重构**。
 
-## 五条一改就整页崩的坑
+## 六条一改就整页崩的坑
 
 1. `index.html` **不能加 `<base>`**：预加载扫描器在脚本执行前就解析资源，加了全站 404。
 2. `body` 末尾的相对 `<script src="js/…">` **必须排在 `script.js` 前面**，否则在 `/posts/<id>/` 下会解析成 `/posts/<id>/js/…`。
 3. 运行时拼地址一律用 `siteBaseUrl()`，**不要拿 `location.href` 当基准**。
 4. 站内视图激活是 `.active-view`，文章详情才是 `.active`。写成 `.active` 不报错，只会静默不生效。
 5. 文章之间翻页用 `replaceState` 不用 `pushState`，否则读十篇要按十次返回。
+6. 站内视图链接（`index.html?view=xxx`、`/tags/<标签>/`）**必须在 JS 里拦下来走 SPA**（`preventDefault` + `annie:open-view` / `navigateToView` / `navigateToTag`），别让浏览器整页跳转：整页重载会重建首页，返回时两侧卡片、侧栏滚动位置、入场动画全部重来（页脚速览「在关于页查看全部」就漏过拦截）。`script.js` 对 `?view=` 链接有统一兜底；浮层 / 卡片里的专属入口（`footer-info.js`、`desktop-cards.js`）自己拦并先收起浮层；别用 `location.href` 跳站内视图，`href` 只留作新标签 / 禁用 JS / 爬虫的真地址。
 
 ## 图标：本地子集，禁止 CDN
 
@@ -50,12 +51,15 @@
 
 ## 构建与部署
 
-`npm run build` 四步，顺序固定：
+`npm run build` 五步，顺序固定：
 
 1. `build-site.js` —— 图标校验 + 白名单复制（会先清空 `dist/`）
 2. `build-comment-counts.js` —— 抓 giscus 真实评论数（要覆盖第 1 步复制过去的空表占位）
 3. `build-posts.js` —— `/posts/<id>/` 静态页 + `sitemap.xml` + `robots.txt`
-4. `minify.js` —— 压缩，必须最后（否则被复制覆盖）
+4. `minify.js` —— 压缩（必须在复制 / 生成之后，否则压完又被覆盖）
+5. `build-critical-css.js` —— 非首页静态页（文章 / 歌曲 / 标签 / 电影）内联首屏关键 CSS，完整 `style.css` 改 preload 异步加载；必须在 4 之后（切的是压缩过的 CSS），首页 `index.html` 保持原样
+
+- **关键 CSS 的归类表在 `tools/build-critical-css.js` 顶部**（`CLASS_MODULES` / `ID_MODULES` / `PAGE_SETS` / `KEYFRAMES_MODULES`）：改 `css/style.css` 时**别把首屏用到的选择器改到会被归进 `rest` 的名字**（`search-*`、`ctx-*`、`leave-confirm*`、`about-*`、`archive-*`、`tag-landing*`、`comments-view*`、`tweak-entry`、`music-sheet-*`、`footer-info-*`、`wechat-*` 等），新增页面类型（新目录）要加进 `pageTypeOf` / `PAGE_SETS`；拿不准的类名一律留 `base`（多带不碍事，漏了首屏会错版）。验证：临时移走 `dist/css/style.css` 再截图，应和完整样式一致。
 
 - 评论数**在构建时抓**：`giscus.app/api/discussions` 的 CORS 只放行它自己，浏览器里请求会被拦。仓库里的 `js/comment-counts.js` 是空表占位，**别把抓下来的数字提交回来**；抓取失败按 0 处理，不能让部署失败。
 - `build-site.js` 是发布入口：白名单复制 + 孤儿页检查（有源码没产物就报错）+ `MUST_HAVE` 校验。用白名单是因为漏发会立刻 404，误发却没人察觉。
