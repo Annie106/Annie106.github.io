@@ -6401,11 +6401,9 @@
             /* 气泡贴在遮罩顶部；导航栏此时在遮罩下方（被压暗），
                气泡以更高层级叠在它上面显示，正是想要的效果。
                12px 是安全距离，避免贴着微信标题栏。
-               底部**不**在遮罩上留 padding：白底卡片要一直铺到屏幕最底，
-               手势区只靠卡片自己的 padding-bottom 让位。以前两层都垫了
-               env(safe-area-inset-bottom)，安卓微信进过全屏后这个值会变成
-               几十像素，卡片被整条顶起来，底下露出一截被压暗的页脚。 */
-            padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px 0;
+               底部不在卡片里垫白边（那样只是把白底填满到屏幕底），
+               而是给遮罩层留出一条空带：卡片浮在导航条上方，下方是空白。 */
+            padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px max(env(safe-area-inset-bottom, 0px), 48px);
             /* 0.62 是和之前样式一致的遮罩浓度（0.66 会把背景压得更黑、
                导航栏的白色描边显得更扎眼） */
             background: rgba(0, 0, 0, 0.62);
@@ -6503,13 +6501,9 @@
         .wechat-share-guide-body {
             width: 100%;
             margin-top: auto;
-            /* 底部给系统导航条留足位置：Android 微信里 env(safe-area-inset-bottom)
-               经常是 0，不能只靠它，至少留 36px（加上基础的 20px 共 56px），
-               iOS 全面屏再叠上真实安全区 */
-            padding: 22px 20px 56px;
-            padding: 22px 20px calc(20px + max(env(safe-area-inset-bottom, 0px), 36px));
-            /* 贴底抽屉：只圆上面两角，底边和屏幕底边齐平 */
-            border-radius: 18px 18px 0 0;
+            padding: 22px 20px 20px;
+            /* 下方留了空带，卡片四角都圆，像浮在导航条上方的一张独立卡片 */
+            border-radius: 18px;
             background: var(--color-surface);
             box-shadow: var(--shadow-lg);
             text-align: center;
