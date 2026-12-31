@@ -35,6 +35,8 @@
             <span class="ed-brand-mark" aria-hidden="true">Aa</span>
             <div class="ed-brand-text">
                 <strong class="ed-brand-name">文章编辑器</strong>
+                <!-- 版本标签：与 editor.js 的 EDITOR_VERSION 保持一致（这里留首帧文本，避免 JS 执行前空白） -->
+                <span class="ed-brand-ver" id="edVersion" title="编辑器版本 0.0.3">v0.0.3</span>
             </div>
         </div>
         <div class="ed-topbar-actions">
@@ -314,10 +316,11 @@
 
     <footer class="ed-statusbar">
         <span class="ed-status" id="edStatus" role="status" aria-live="polite">草稿自动保存在本机浏览器</span>
-        <span class="ed-dirty" id="edDirty" hidden title="当前文章有未导出的修改">● 有未导出的修改</span>
+        <button type="button" class="ed-dirty" id="edDirty" hidden title="点击定位到修改的位置">● 有未导出的修改</button>
         <span class="ed-count" id="wordCount">0 字</span>
         <div class="ed-status-actions">
             <button type="button" class="ed-btn ed-btn-ghost" id="btnCopy" title="复制完整 Markdown（含文章信息）">复制 Markdown</button>
+            <button type="button" class="ed-btn ed-btn-ghost" id="btnSubmitArticle" title="把当前文章提交给站主（每天一次）">提交文章</button>
             <button type="button" class="ed-btn ed-btn-primary" id="btnExport" title="保存 .md 文件 (Ctrl+S)">导出 .md</button>
         </div>
     </footer>
@@ -450,6 +453,34 @@
     </form>
 </dialog>
 
+<!-- 提交文章弹窗：署名和邮箱必填；设备信息、写作时长由 editor.js 自动附带 -->
+<dialog class="ed-dialog" id="submitDialog" aria-labelledby="submitDialogTitle">
+    <form id="submitForm" class="ed-form" novalidate>
+        <div class="ed-dialog-head">
+            <h2 class="ed-dialog-title" id="submitDialogTitle">提交文章</h2>
+            <button type="button" class="ed-icon-btn ed-dialog-close" id="btnSubmitClose" aria-label="关闭" title="关闭">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 L18 18 M18 6 L6 18"></path></svg>
+            </button>
+        </div>
+        <div class="ed-dialog-body">
+            <label class="ed-field">
+                <span class="ed-field-label">署名</span>
+                <input type="text" class="ed-input" id="submitAuthor" placeholder="发布时显示的署名" maxlength="40" autocomplete="nickname" required>
+            </label>
+            <label class="ed-field">
+                <span class="ed-field-label">邮箱</span>
+                <input type="email" class="ed-input" id="submitEmail" placeholder="便于站主回复你" autocomplete="email" required>
+            </label>
+            <p class="ed-field-error" id="submitError" role="alert"></p>
+            <p class="ed-field-hint">会把当前文章完整内容（标题、文章信息、正文）提交给站主，每天只能提交一次；提交时会附带当前设备信息和这篇写了多久。</p>
+        </div>
+        <div class="ed-dialog-actions">
+            <button type="button" class="ed-btn ed-btn-ghost" id="btnSubmitCancel">取消</button>
+            <button type="submit" class="ed-btn ed-btn-primary" id="btnSubmitConfirm">确认提交</button>
+        </div>
+    </form>
+</dialog>
+
 <!-- 站内确认弹窗：替代浏览器的 confirm / alert，危险操作（删除 / 覆盖 / 清空）按钮标红 -->
 <dialog class="ed-dialog ed-confirm" id="confirmDialog" aria-labelledby="confirmTitle" aria-describedby="confirmDesc">
     <div class="ed-form">
@@ -477,12 +508,14 @@
     <button type="button" class="ed-toast-close" id="edToastClose" aria-label="关闭提示" title="关闭">&times;</button>
 </div>
 
-<!-- 顺序有依赖：文章数据（算下一个 id）、跳转确认、Markdown 渲染、HTML→Markdown 都要先于 editor.js。
+<!-- 顺序有依赖：文章数据（算下一个 id）、跳转确认、Markdown 渲染、HTML→Markdown、
+     表单配置（提交文章的 key / 防克隆站检测）都要先于 editor.js。
      路径按 <base href="../"> 之后的基准解析，和站内其他页面一样 -->
 <script src="js/posts-data.js"></script>
 <script src="js/leave-confirm.js"></script>
 <script src="js/markdown.js"></script>
 <script src="editor/html-to-markdown.js"></script>
+<script src="js/forms-config.js"></script>
 <script src="editor/editor.js"></script>
 </body>
 </html>

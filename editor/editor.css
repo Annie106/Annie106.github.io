@@ -14,6 +14,8 @@
     --ed-ok-soft: rgba(47, 133, 90, 0.12);
     --ed-danger-soft: rgba(178, 43, 43, 0.12);
     --ed-border-strong: #d0d0d0;
+    --ed-loc-flash-bg: rgba(245, 181, 68, 0.3);
+    --ed-loc-flash-ring: rgba(180, 83, 9, 0.55);
 }
 
 [data-theme="dark"] {
@@ -25,6 +27,8 @@
     --ed-ok-soft: rgba(104, 199, 145, 0.16);
     --ed-danger-soft: rgba(240, 138, 132, 0.16);
     --ed-border-strong: #3d434f;
+    --ed-loc-flash-bg: rgba(245, 181, 68, 0.22);
+    --ed-loc-flash-ring: rgba(245, 181, 68, 0.6);
 }
 
 html {
@@ -212,16 +216,54 @@ html.is-posts-sheet-open body {
     padding: 4px 10px 56px; /* 底部给粘性状态栏留出净空 */
 }
 
-/* 当前文章有未导出的修改：状态栏琥珀色提示 */
+/* 当前文章有未导出的修改：状态栏琥珀色提示（可点击定位修改位置） */
 .ed-dirty {
     flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    font-family: inherit;
     font-size: 0.78rem;
+    line-height: inherit;
     color: var(--ed-warn);
     white-space: nowrap;
+    cursor: pointer;
+}
+
+.ed-dirty:hover {
+    text-decoration: underline;
+}
+
+.ed-dirty:focus-visible {
+    outline: 2px solid var(--ed-warn);
+    outline-offset: 2px;
 }
 
 .ed-dirty[hidden] {
     display: none;
+}
+
+/* 点「有未导出的修改」时，在修改位置短暂盖一层琥珀色高亮框（fixed 挂 body 的浮层，不改正文） */
+.ed-loc-flash {
+    position: absolute;
+    z-index: 27;
+    pointer-events: none;
+    border-radius: 6px;
+    background: var(--ed-loc-flash-bg, rgba(245, 181, 68, 0.3));
+    box-shadow: 0 0 0 2px var(--ed-loc-flash-ring, rgba(180, 83, 9, 0.55));
+    animation: edLocFlash 1.7s ease-out both;
+}
+
+@keyframes edLocFlash {
+    0%,
+    65% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0;
+    }
 }
 
 /* ==================== 顶栏 ==================== */
@@ -272,6 +314,23 @@ html.is-posts-sheet-open body {
     font-size: 0.95rem;
     font-weight: 600;
     white-space: nowrap;
+}
+
+/* 顶栏版本标签：跟着品牌名基线排，淡色胶囊，颜色全走变量（深色自动跟随） */
+.ed-brand-ver {
+    flex: none;
+    align-self: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--color-tag-bg);
+    color: var(--color-text-tertiary);
+    font-size: 0.66rem;
+    font-weight: 500;
+    line-height: 1.5;
+    letter-spacing: 0.01em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    user-select: none;
 }
 
 .ed-topbar-actions {
@@ -1282,6 +1341,63 @@ body.is-img-resizing {
     height: 1px;
     margin: 5px 6px;
     background: var(--color-divider);
+}
+
+/* 选中文字时右键菜单顶部的文字格式面板：和工具栏「字体 / 颜色」组同一套字形，5 列两行小格子 */
+.ed-ctx-fmt {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+    width: 268px;
+    padding: 2px;
+}
+
+.ed-ctx-fmt-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 44px;
+    padding: 4px 2px 3px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-text-primary);
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 0.14s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ed-ctx-fmt-btn:hover {
+        background: var(--color-tag-bg);
+    }
+}
+
+.ed-ctx-fmt-btn:focus-visible {
+    outline: none;
+    background: var(--color-tag-bg);
+}
+
+.ed-ctx-fmt-btn:active {
+    background: var(--color-border);
+}
+
+.ed-ctx-fmt-ic {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 18px;
+    pointer-events: none;
+}
+
+.ed-ctx-fmt-cap {
+    font-size: 10px;
+    line-height: 1;
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+    pointer-events: none;
 }
 
 /* ==================== 导出 / 复制结果提示 ====================
@@ -2425,13 +2541,49 @@ body.is-img-resizing {
 }
 
 @media (max-width: 420px) {
+    /* 窄屏收紧顶栏：品牌区 + 版本标签 + 三个按钮要能在 360px 宽共存 */
+    .ed-topbar {
+        gap: 6px;
+        padding: 0 10px;
+    }
+
+    .ed-brand {
+        gap: 6px;
+    }
+
+    .ed-brand-mark {
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+    }
+
+    .ed-brand-text {
+        gap: 4px;
+    }
+
+    .ed-brand-ver {
+        padding: 1px 4px;
+        font-size: 0.62rem;
+    }
+
+    .ed-topbar-actions {
+        gap: 2px;
+    }
+
     .ed-topbar-actions .ed-btn {
-        padding: 0 8px;
+        padding: 0 6px;
         font-size: 0.78rem;
     }
 
     .ed-statusbar {
         padding-bottom: 12px;
+    }
+}
+
+/* 极窄屏（≤359px，如 320px 老机型）顶栏放不下版本胶囊，先隐藏，避免压住右侧按钮 */
+@media (max-width: 359px) {
+    .ed-brand-ver {
+        display: none;
     }
 }
 
@@ -2441,7 +2593,8 @@ body.is-img-resizing {
     .ed-dialog::backdrop,
     .ed-mdpanel,
     .ed-popover,
-    .ed-toast {
+    .ed-toast,
+    .ed-loc-flash {
         animation: none !important;
         transition: none !important;
     }

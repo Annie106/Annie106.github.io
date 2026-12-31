@@ -34,6 +34,8 @@ const RULES = [
         items: [
             { re: /api\.web3forms\.com/, label: '提交地址' },
             { re: /access_key/, label: 'access_key' },
+            { re: /ORIGINAL_KEY\s*=/, label: '原始 key 常量（换 key 时别改它）' },
+            { re: /ORIGINAL_ORIGIN\s*=/, label: '原始站点域名（换域名才改）' },
             { re: /source_origin/, label: '来源识别字段' }
         ]
     },
@@ -59,7 +61,7 @@ const RULES = [
     {
         title: 'D. 提交限制的 localStorage 键  —— 删功能时顺手清理',
         items: [
-            { re: /annie-feedback-daily-count|annie-movie-submit-date/, label: '每日限制' }
+            { re: /annie-feedback-daily-count|annie-movie-submit-date|annie-editor-submit-date/, label: '每日限制' }
         ]
     }
 ];

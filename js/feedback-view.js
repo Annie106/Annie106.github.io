@@ -61,15 +61,13 @@
 
         <!-- 原生表单提交：web3forms 收下后把整页带到 ?view=thanks。
              redirect 值由本文件的 bind() 补成绝对地址（web3forms 只认绝对 https）。 -->
-        <!-- access_key 天生公开，谁都能拿它提交；别人换域名部署这套源码，访客的数据
-             照样投进你的邮箱。纯静态站没有服务端，这一层拦不住，别再想办法「藏」key。
-             能做的是认来源：source_origin 由 bind() 填成 window.location.origin，真站
-             恒为 https://annie106.github.io，邮件正文里出现别的值就是别人家的页面
-             （它删掉这段脚本则为空，同样是可疑信号）。
+        <!-- access_key 统一从 js/forms-config.js 读（换 key 只改那一处）；这里不再写死 value：
+             脚本没加载 / 配置缺失时字段为空，提交会被 web3forms 拒收，访客数据不会外流。
+             被人换域名部署、还挂着原 key 时，AnnieForms.isBlocked() 会直接禁止提交。
              ⚠️ 别改回 Cloudflare Worker 代理：workers.dev 在国内不可达，试过，投稿
                 会整块失效。想要服务端校验来源只能换掉整个收件服务，见 forms/README.md。 -->
         <form class="feedback-form" id="feedbackForm" action="https://api.web3forms.com/submit" method="POST">
-            <input type="hidden" name="access_key" value="14cc0dde-c616-4604-a802-84686ae0c843">
+            <input type="hidden" name="access_key">
             <input type="hidden" name="source_origin" value="">
             <!-- 蜜罐（honeypot）：真人看不见，脚本会顺手勾上。web3forms 收到
                  勾选过的请求直接丢弃。access_key 天生是公开的，前端限流只能
@@ -211,6 +209,14 @@
 
     function $(sel) { return document.querySelector(sel); }
 
+    /* 表单配置（js/forms-config.js）：key 缺失，或还挂着原 key 却不在原站点 → 禁止提交任何数据 */
+    function getFormsBlock() {
+        if (!window.AnnieForms || typeof window.AnnieForms.isBlocked !== 'function') {
+            return { blocked: true, text: '表单配置缺失：请检查 js/forms-config.js 是否已加载。' };
+        }
+        return window.AnnieForms.isBlocked();
+    }
+
     function getLocalDateKey() {
         var now = new Date();
         var month = String(now.getMonth() + 1).padStart(2, '0');
@@ -258,6 +264,12 @@
        ============================================================ */
     function updateFeedbackSubmitState() {
         if (!els.form || !els.submit) return;
+        var block = getFormsBlock();
+        if (block.blocked) {
+            els.submit.disabled = true;
+            if (els.submitHint) els.submitHint.textContent = block.text;
+            return;
+        }
         var ok = els.form.checkValidity();
         var count;
         try {
@@ -344,6 +356,12 @@
        正常提交（浏览器接管后整页跳到 thanks）走不到这里，只有超限 / 存储
        异常时才拦下来，所以这里只处理「不让提交」的情况。 */
     function guardSubmit(event) {
+        var block = getFormsBlock();
+        if (block.blocked) {
+            event.preventDefault();
+            updateFeedbackSubmitState();
+            return;
+        }
         if (!els.form || !els.form.checkValidity()) {
             event.preventDefault();
             updateFeedbackSubmitState();
@@ -379,6 +397,11 @@
     function bind() {
         var form = els.form;
         if (!form) return;
+
+        /* key 与提交地址统一从 js/forms-config.js 读（换 key 只改那一处） */
+        if (window.AnnieForms && typeof window.AnnieForms.applyToForm === 'function') {
+            window.AnnieForms.applyToForm(form);
+        }
 
         /* 提交成功后的落点（绝对地址；file:// 预览时 web3forms 会拦跳转，干脆不带）。
            必须用站点根拼，不能用当前地址：反馈页可能是在 /posts/<id>/ 上打开的。 */

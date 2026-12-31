@@ -31,6 +31,7 @@
     var btnMdClose = document.getElementById('btnMdClose');
     var btnCopy = document.getElementById('btnCopy');
     var btnExport = document.getElementById('btnExport');
+    var btnSubmitArticle = document.getElementById('btnSubmitArticle');
     var btnNew = document.getElementById('btnNew');
     var btnOpen = document.getElementById('btnOpen');
     var fileInput = document.getElementById('fileInput');
@@ -86,6 +87,7 @@
     // 顶栏：文章目录开关
     var btnPosts = document.getElementById('btnPosts');
     var appEl = document.querySelector('.ed-app');
+    var edVersion = document.getElementById('edVersion');
 
     // 左侧文章目录（仅本地预览可读取 posts/；窄屏是底部上滑面板 + 遮罩）
     var postsBar = document.getElementById('postsBar');
@@ -105,6 +107,16 @@
     var confirmDescEl = document.getElementById('confirmDesc');
     var btnConfirmOk = document.getElementById('btnConfirmOk');
     var btnConfirmCancel = document.getElementById('btnConfirmCancel');
+
+    // 提交文章弹窗（署名 / 邮箱必填；设备信息与写作时长自动附带）
+    var submitDialog = document.getElementById('submitDialog');
+    var submitForm = document.getElementById('submitForm');
+    var submitAuthor = document.getElementById('submitAuthor');
+    var submitEmail = document.getElementById('submitEmail');
+    var submitError = document.getElementById('submitError');
+    var btnSubmitCancel = document.getElementById('btnSubmitCancel');
+    var btnSubmitClose = document.getElementById('btnSubmitClose');
+    var btnSubmitConfirm = document.getElementById('btnSubmitConfirm');
 
     // 图片弹窗
     var imageDialog = document.getElementById('imageDialog');
@@ -155,6 +167,24 @@
     var imgResetBtn = imgToolbar.querySelector('[data-img-reset]');
 
     var DRAFT_KEY = 'annie-editor-draft-v1';
+    /* 「提交文章」每天只能提交一次：localStorage 记最后一次成功提交的日期（只防手滑重复，
+       清缓存 / 换浏览器就能绕过，不是安全措施）。只有 web3forms 返回成功才写入。 */
+    var SUBMIT_DATE_KEY = 'annie-editor-submit-date';
+    /* 上次填过的署名 / 邮箱记在本地，下次打开弹窗自动回填（可改） */
+    var SUBMIT_AUTHOR_KEY = 'annie-editor-submit-author';
+    var SUBMIT_EMAIL_KEY = 'annie-editor-submit-email';
+    var submitInFlight = false;
+    /* 写作时长：累计「打开这篇文章后页面可见」的秒数；切到后台暂停，随草稿一起保存/恢复 */
+    var writingSecondsBase = 0;
+    var writingSegmentStart = Date.now();
+    /* 编辑器版本号：顶栏版本标签和本地服务状态栏都读它。
+       改版本时同步 editor/index.html 里 #edVersion 的首帧文本 */
+    var EDITOR_VERSION = '0.0.2';
+    // 顶栏版本标签统一由 EDITOR_VERSION 写入（HTML 里的文本只是 JS 执行前的占位）
+    if (edVersion) {
+        edVersion.textContent = 'v' + EDITOR_VERSION;
+        edVersion.title = '编辑器版本 ' + EDITOR_VERSION;
+    }
     /* 桌面端左栏的收起 / 展开记忆。v1 曾被窄屏底部面板的自动收起写成 closed，
        导致桌面端打开也是收起的；换 v2 只记桌面端手动操作，窄屏面板不再写 */
     var POSTS_BAR_KEY = 'annie-editor-postsbar-v2';
@@ -167,6 +197,12 @@
     var imgDrag = null;
     /* 当前文章自上次打开 / 保存后有没有改过：状态栏提示 + 切换文章时才弹确认 */
     var dirty = false;
+    /* 干净基线（导出内容快照 / 文章信息 / 正文分块）：用来判断是否改回原样、以及点击定位修改位置 */
+    var cleanSnapshot = null;
+    var cleanMeta = null;
+    var cleanBlocks = [];
+    var locateFlashTimer = null;
+    var locateFlashBoxes = [];
     /* 目录状态分两套：桌面左栏默认展开、手动收起才记 localStorage；窄屏底部面板每次默认收起、不持久化 */
     var postsBarOpenState = true;
     var desktopPostsbarOpen = true;
@@ -500,7 +536,7 @@
     /* ==================== 格式命令 ==================== */
 
     function afterContentChange() {
-        setDirty(true);
+        syncDirtyFromContent();
         syncEmpty();
         updateCount();
         updateMdPreview();
@@ -1132,8 +1168,13 @@
                 return;
             }
             if (postsHint) postsHint.hidden = false;
-            if (btnPostsRefresh) btnPostsRefresh.disabled = true;
-            setPostsMessage('正在读取 posts/ 目录…');
+            /* 目录里已经有行时静默刷新：不换成「正在读取…」也不禁用刷新键，免得每次刷新列表闪一下 */
+            var hasRows = Boolean(postsList.querySelector('.ed-postrow'));
+            var keepScroll = postsList.scrollTop;
+            if (!hasRows) {
+                if (btnPostsRefresh) btnPostsRefresh.disabled = true;
+                setPostsMessage('正在读取 posts/ 目录…');
+            }
             return fetch('/__editor/posts', { cache: 'no-store' }).then(function (response) {
                 return response.json().catch(function () { return {}; }).then(function (data) {
                     return { ok: response.ok, data: data || {} };
@@ -1141,6 +1182,7 @@
             }).then(function (result) {
                 if (!result.ok || !result.data.ok) throw new Error(result.data.error || '读取目录失败');
                 renderPosts(result.data.posts || []);
+                if (hasRows) postsList.scrollTop = keepScroll;
             }).catch(function (error) {
                 setPostsMessage('读取 posts/ 目录失败：' + (error && error.message ? error.message : '未知错误'));
             }).then(function () {
@@ -1311,11 +1353,217 @@
     function setDirty(value) {
         dirty = Boolean(value);
         if (edDirty) edDirty.hidden = !dirty;
+        if (!dirty) clearLocateFlash();
         syncCurrentRowBadge();
     }
 
-    function syncCurrentRowBadge() {
+    /* ---------- 判断「改回原样」：和上次打开 / 保存时的导出内容比对 ---------- */
+
+    function exportSnapshot() {
+        return buildFrontMatter() + '\n\n' + getBodyMarkdown();
+    }
+
+    function blockMarkdownOf(node) {
+        if (!window.AnnieHtmlToMarkdown) return '';
+        var holder = document.createElement('div');
+        holder.appendChild(node.cloneNode(true));
+        return window.AnnieHtmlToMarkdown.convert(holder).trim();
+    }
+
+    /* 和 html-to-markdown.js 里的块级标签表一致：块级元素各自成段，连续的文本 / 行内节点合成一段 */
+    var BODY_BLOCK_TAGS = {
+        P: 1, DIV: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1,
+        BLOCKQUOTE: 1, UL: 1, OL: 1, PRE: 1, HR: 1, TABLE: 1, FIGURE: 1,
+        SECTION: 1, ARTICLE: 1, HEADER: 1, FOOTER: 1
+    };
+
+    function collectBodyGroups() {
+        var groups = [];
+        var inlineGroup = null;
+        Array.prototype.forEach.call(editor.childNodes, function (node) {
+            if (node.nodeType === 1 && BODY_BLOCK_TAGS[node.nodeName.toUpperCase()]) {
+                inlineGroup = null;
+                groups.push({ nodes: [node], el: node, md: blockMarkdownOf(node) });
+                return;
+            }
+            if (node.nodeType === 3) {
+                if (!node.nodeValue.replace(/\u200b/g, '').trim()) return;
+            } else if (node.nodeType !== 1) {
+                return;
+            }
+            if (!inlineGroup) {
+                inlineGroup = { nodes: [], el: null, md: '' };
+                groups.push(inlineGroup);
+            }
+            inlineGroup.nodes.push(node);
+        });
+        groups.forEach(function (group) {
+            if (group.md || !group.nodes.length) return;
+            if (group.nodes.length === 1 && group.nodes[0].nodeType === 1) group.el = group.nodes[0];
+            var holder = document.createElement('div');
+            group.nodes.forEach(function (node) { holder.appendChild(node.cloneNode(true)); });
+            group.md = window.AnnieHtmlToMarkdown ? window.AnnieHtmlToMarkdown.convert(holder).trim() : '';
+        });
+        return groups;
+    }
+
+    /* 把当前状态记成「干净基线」：打开文章 / 新建 / 导出成功后调用 */
+    function markDocumentClean() {
+        cleanSnapshot = exportSnapshot();
+        cleanMeta = getPostMeta();
+        cleanBlocks = collectBodyGroups().map(function (group) { return group.md; });
+        setDirty(false);
+    }
+
+    /* 每次内容或文章信息变化都重新比对：内容改回和原版一致就不再算「有修改」 */
+    function syncDirtyFromContent() {
+        if (cleanSnapshot == null) {
+            setDirty(true);
+            return;
+        }
+        setDirty(exportSnapshot() !== cleanSnapshot);
+    }
+
+    /* ---------- 点击「有未导出的修改」：定位修改位置 ---------- */
+
+    function clearLocateFlash() {
+        clearTimeout(locateFlashTimer);
+        locateFlashTimer = null;
+        locateFlashBoxes.forEach(function (box) { box.remove(); });
+        locateFlashBoxes = [];
+    }
+
+    function addLocateBox(left, top, width, height) {
+        if (!(width > 0) || !(height > 0)) return;
+        var box = document.createElement('div');
+        box.className = 'ed-loc-flash';
+        box.setAttribute('aria-hidden', 'true');
+        box.style.left = Math.round(left) + 'px';
+        box.style.top = Math.round(top) + 'px';
+        box.style.width = Math.round(width) + 'px';
+        box.style.height = Math.round(height) + 'px';
+        document.body.appendChild(box);
+        locateFlashBoxes.push(box);
+    }
+
+    /* 正文分块按 Markdown 文本做一次 LCS 比对：返回当前分块、改动 / 新增的分块，以及删除发生的位置 */
+    function diffBodyGroups() {
+        var current = collectBodyGroups();
+        var base = cleanBlocks;
+        var n = base.length;
+        var m = current.length;
+        var changed = [];
+        var deletionAt = -1;
+        if (n * m > 4000000) {
+            for (var t = 0; t < m; t++) {
+                if (t >= n || base[t] !== current[t].md) changed.push(current[t]);
+            }
+            return { groups: current, changed: changed, deletionAt: deletionAt };
+        }
+        var w = m + 1;
+        var dp = new Uint32Array((n + 1) * w);
+        for (var a = n - 1; a >= 0; a--) {
+            for (var b = m - 1; b >= 0; b--) {
+                dp[a * w + b] = base[a] === current[b].md
+                    ? dp[(a + 1) * w + b + 1] + 1
+                    : Math.max(dp[(a + 1) * w + b], dp[a * w + b + 1]);
+            }
+        }
+        var matched = new Array(m);
+        var i = 0;
+        var j = 0;
+        while (i < n && j < m) {
+            if (base[i] === current[j].md) {
+                matched[j] = true;
+                i++;
+                j++;
+            } else if (dp[(i + 1) * w + j] >= dp[i * w + j + 1]) {
+                if (deletionAt < 0) deletionAt = j;
+                i++;
+            } else {
+                j++;
+            }
+        }
+        if (i < n && deletionAt < 0) deletionAt = j;
+        for (var k = 0; k < m; k++) {
+            if (!matched[k]) changed.push(current[k]);
+        }
+        return { groups: current, changed: changed, deletionAt: deletionAt };
+    }
+
+    function locateChanges() {
+        if (!dirty || cleanSnapshot == null) return;
+        clearLocateFlash();
+
+        var targets = [];
+        var meta = getPostMeta();
+        var baseMeta = cleanMeta || meta;
+        if (titleInput && meta.title !== baseMeta.title) targets.push({ el: titleInput });
+        if (postDate && meta.date !== baseMeta.date) targets.push({ el: postDate.closest('.ed-meta-field') || postDate });
+        if (postTags && meta.tags.join('\u0001') !== baseMeta.tags.join('\u0001')) targets.push({ el: postTags.closest('.ed-meta-field') || postTags });
+        if (postPinned && meta.pinned !== baseMeta.pinned) targets.push({ el: postPinned.closest('.ed-meta-check') || postPinned });
+        if (postExcerpt && meta.excerpt !== baseMeta.excerpt) targets.push({ el: postExcerpt.closest('.ed-meta-field') || postExcerpt });
+
+        var diff = diffBodyGroups();
+        var changedGroups = diff.changed.slice();
+        /* 只删了内容（没有新增 / 改动的块）：高亮删除位置旁边的块 */
+        if (!changedGroups.length && diff.deletionAt >= 0) {
+            var neighbor = diff.groups[diff.deletionAt] || diff.groups[diff.deletionAt - 1];
+            if (neighbor) changedGroups.push(neighbor);
+        }
+        changedGroups.forEach(function (group) { targets.push({ group: group }); });
+        if (!targets.length) return;
+
+        /* 先滚到第一处修改（居中），再按滚动后的位置画高亮框 */
+        var first = targets[0];
+        if (first.el) {
+            first.el.scrollIntoView({ block: 'center', inline: 'nearest' });
+        } else {
+            var firstRange = document.createRange();
+            firstRange.setStartBefore(first.group.nodes[0]);
+            firstRange.setEndAfter(first.group.nodes[first.group.nodes.length - 1]);
+            var firstRects = firstRange.getClientRects();
+            if (firstRects.length) window.scrollBy(0, firstRects[0].top - window.innerHeight / 2);
+        }
+
+        var scrollX = window.pageXOffset || document.documentElement.scrollLeft || 0;
+        var scrollY = window.pageYOffset || document.documentElement.scrollTop || 0;
+        var pad = 4;
+        targets.forEach(function (target) {
+            if (target.group) {
+                var group = target.group;
+                if (group.el) {
+                    var gr = group.el.getBoundingClientRect();
+                    addLocateBox(gr.left + scrollX - pad, gr.top + scrollY - pad, gr.width + pad * 2, gr.height + pad * 2);
+                    return;
+                }
+                var range = document.createRange();
+                range.setStartBefore(group.nodes[0]);
+                range.setEndAfter(group.nodes[group.nodes.length - 1]);
+                Array.prototype.forEach.call(range.getClientRects(), function (rect) {
+                    if (rect.width < 1 || rect.height < 1) return;
+                    addLocateBox(rect.left + scrollX - 2, rect.top + scrollY - 2, rect.width + 4, rect.height + 4);
+                });
+                return;
+            }
+            var r = target.el.getBoundingClientRect();
+            addLocateBox(r.left + scrollX - pad, r.top + scrollY - pad, r.width + pad * 2, r.height + pad * 2);
+        });
+        locateFlashTimer = setTimeout(clearLocateFlash, 1800);
+    }
+
+    if (edDirty) edDirty.addEventListener('click', locateChanges);
+
+    /* 切换文章时只改目录里的「当前」标记，不重新拉目录也不重建行（重建会让列表闪一下、滚动位置也丢） */
+    function syncCurrentPostRow() {
         if (!postsList) return;
+        Array.prototype.forEach.call(postsList.querySelectorAll('.ed-postrow'), function (li) {
+            li.classList.toggle('is-current', Boolean(currentPostFile) && li.getAttribute('data-file') === currentPostFile);
+        });
+        syncCurrentRowBadge();
+    }
+
+    function syncCurrentRowBadge() {        if (!postsList) return;
         Array.prototype.forEach.call(postsList.querySelectorAll('.ed-postrow'), function (li) {
             var isCurrent = Boolean(currentPostFile) && li.getAttribute('data-file') === currentPostFile;
             var top = li.querySelector('.ed-postrow-top');
@@ -2031,7 +2279,7 @@
                 showToast((wasOverwrite ? '已覆盖 ' : '已导出到 ') + 'posts/' + currentPostFile,
                     wasOverwrite ? '文件已更新到仓库的 posts 目录' : '文件已保存到仓库的 posts 目录', false);
                 saveDraft();
-                setDirty(false);
+                markDocumentClean();
                 if (postsBarOpenState) loadPostsList();
                 return;
             }
@@ -2054,7 +2302,7 @@
                             flashStatus('已覆盖 posts/' + currentPostFile);
                             showToast('已覆盖 posts/' + currentPostFile, '文件已更新到仓库的 posts 目录', false);
                             saveDraft();
-                            setDirty(false);
+                            markDocumentClean();
                             if (postsBarOpenState) loadPostsList();
                         } else {
                             var secondMessage = (second.data && second.data.error) || '保存到 posts/ 失败';
@@ -2074,6 +2322,281 @@
         });
     }
 
+    /* ==================== 提交文章（Web3Forms） ====================
+       key 与提交地址统一从 js/forms-config.js 读（换 key 只改那一处）：
+       · 配置缺失，或还挂着原 key 却部署在 https://annie106.github.io 以外的站点 →
+         AnnieForms.isBlocked() 为 true，禁止提交任何数据，提示「你当前使用的key不是你自己的」；
+       · 每天只能提交一次（成功才记 localStorage `annie-editor-submit-date`），失败可重试；
+       · 提交内容 = 文章信息（front matter）+ 完整导出用的 Markdown，和「导出 .md」一致。 */
+
+    function getFormsBlock() {
+        if (!window.AnnieForms || typeof window.AnnieForms.isBlocked !== 'function') {
+            return { blocked: true, text: '表单配置缺失：请检查 js/forms-config.js 是否已加载。' };
+        }
+        return window.AnnieForms.isBlocked();
+    }
+
+    function submitTodayKey() {
+        var d = new Date();
+        return d.getFullYear() + '-' +
+            String(d.getMonth() + 1).padStart(2, '0') + '-' +
+            String(d.getDate()).padStart(2, '0');
+    }
+
+    function readSubmitDate() {
+        try { return localStorage.getItem(SUBMIT_DATE_KEY); } catch (error) { return null; }
+    }
+
+    function writeSubmitDate(value) {
+        try { localStorage.setItem(SUBMIT_DATE_KEY, value); } catch (error) {}
+    }
+
+    function submittedToday() {
+        return readSubmitDate() === submitTodayKey();
+    }
+
+    function syncSubmitButtonTitle() {
+        if (!btnSubmitArticle) return;
+        var block = getFormsBlock();
+        if (block.blocked) btnSubmitArticle.title = block.text;
+        else if (submittedToday()) btnSubmitArticle.title = '今天已经提交过一次文章啦，明天再来吧～';
+        else btnSubmitArticle.title = '把当前文章提交给站主（每天一次）';
+    }
+
+    /* ---------- 写作时长（页面可见才计时，切后台暂停） ---------- */
+
+    function writingElapsedSeconds() {
+        var total = writingSecondsBase;
+        if (writingSegmentStart != null) total += (Date.now() - writingSegmentStart) / 1000;
+        return Math.max(0, Math.round(total));
+    }
+
+    function flushWritingSegment() {
+        if (writingSegmentStart == null) return;
+        writingSecondsBase += (Date.now() - writingSegmentStart) / 1000;
+        writingSegmentStart = Date.now();
+    }
+
+    function resetWritingTimer(seconds) {
+        writingSecondsBase = Math.max(0, Number(seconds) || 0);
+        writingSegmentStart = document.visibilityState === 'hidden' ? null : Date.now();
+    }
+
+    function formatWritingDuration(totalSeconds) {
+        var sec = Math.max(0, Math.round(totalSeconds));
+        var hours = Math.floor(sec / 3600);
+        var minutes = Math.floor((sec % 3600) / 60);
+        var rest = sec % 60;
+        if (hours > 0) return hours + ' 小时 ' + minutes + ' 分 ' + rest + ' 秒';
+        if (minutes > 0) return minutes + ' 分 ' + rest + ' 秒';
+        return rest + ' 秒';
+    }
+
+    function collectDeviceInfo() {
+        var nav = window.navigator || {};
+        var scr = window.screen || {};
+        var ua = nav.userAgent || '';
+        var tzName = '';
+        try { tzName = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (error) {}
+        var offsetMin = -new Date().getTimezoneOffset();
+        var absMin = Math.abs(offsetMin);
+        var tzOffset = 'UTC' + (offsetMin >= 0 ? '+' : '-') +
+            String(Math.floor(absMin / 60)).padStart(2, '0') + ':' + String(absMin % 60).padStart(2, '0');
+        var touch = ('ontouchstart' in window) || (nav.maxTouchPoints > 0);
+        var mobile = /Mobi|Android|iPhone|iPad|iPod/i.test(ua) ||
+            Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+        return [
+            'User-Agent: ' + ua,
+            '平台: ' + (nav.platform || '未知'),
+            '语言: ' + (nav.language || '未知') + (nav.languages && nav.languages.length ? '（' + nav.languages.join(', ') + '）' : ''),
+            '时区: ' + (tzName ? tzName + ' ' : '') + tzOffset,
+            '屏幕: ' + (scr.width || 0) + '×' + (scr.height || 0) + '，视口: ' + window.innerWidth + '×' + window.innerHeight + '，像素比: ' + (window.devicePixelRatio || 1),
+            '设备类型: ' + (mobile ? '移动端' : '桌面端') + '，触屏: ' + (touch ? '是' : '否') +
+                (nav.hardwareConcurrency ? '，CPU 线程: ' + nav.hardwareConcurrency : '')
+        ].join('\n');
+    }
+
+    /* ---------- 提交文章弹窗（署名 / 邮箱必填） ---------- */
+
+    function readSavedSubmitIdentity() {
+        try {
+            return {
+                author: localStorage.getItem(SUBMIT_AUTHOR_KEY) || '',
+                email: localStorage.getItem(SUBMIT_EMAIL_KEY) || ''
+            };
+        } catch (error) {
+            return { author: '', email: '' };
+        }
+    }
+
+    function saveSubmitIdentity(author, email) {
+        try {
+            localStorage.setItem(SUBMIT_AUTHOR_KEY, author);
+            localStorage.setItem(SUBMIT_EMAIL_KEY, email);
+        } catch (error) {}
+    }
+
+    function closeSubmitDialog() {
+        if (submitError) submitError.textContent = '';
+        closeModalDialog(submitDialog);
+    }
+
+    function openSubmitDialog() {
+        if (!submitDialog) return;
+        if (submitError) submitError.textContent = '';
+        var saved = readSavedSubmitIdentity();
+        if (submitAuthor && !submitAuthor.value) submitAuthor.value = saved.author;
+        if (submitEmail && !submitEmail.value) submitEmail.value = saved.email;
+        if (typeof submitDialog.showModal === 'function') submitDialog.showModal();
+        else submitDialog.setAttribute('open', '');
+        if (submitAuthor && !submitAuthor.value.trim()) submitAuthor.focus();
+        else if (submitEmail && !submitEmail.value.trim()) submitEmail.focus();
+        else if (btnSubmitConfirm) btnSubmitConfirm.focus();
+    }
+
+    /* 点「提交文章」：先过 key 检测 / 当日次数 / 空正文，再弹署名邮箱弹窗 */
+    function submitArticle() {
+        if (submitInFlight) return;
+        var block = getFormsBlock();
+        if (block.blocked) {
+            flashStatus(block.text, true);
+            showToast('无法提交', block.text, true);
+            return;
+        }
+        if (submittedToday()) {
+            flashStatus('今天已经提交过一次文章啦，明天再来吧～', true);
+            showToast('每天只能提交一次', '今天已经提交过一次文章啦，明天再来吧～', true);
+            return;
+        }
+        if (!getBodyMarkdown()) {
+            flashStatus('正文为空，先写点内容再提交', true);
+            showToast('没有可提交的内容', '正文是空的，先写点内容再提交', true);
+            return;
+        }
+        openSubmitDialog();
+    }
+
+    /* 弹窗点「确认提交」后真正发送：文章信息 + 完整 Markdown + 署名 / 邮箱 / 设备信息 / 写作时长 */
+    function performSubmitArticle(author, email) {
+        if (submitInFlight) return;
+        var block = getFormsBlock();
+        if (block.blocked) {
+            flashStatus(block.text, true);
+            showToast('无法提交', block.text, true);
+            return;
+        }
+        if (submittedToday()) {
+            flashStatus('今天已经提交过一次文章啦，明天再来吧～', true);
+            showToast('每天只能提交一次', '今天已经提交过一次文章啦，明天再来吧～', true);
+            return;
+        }
+        var body = getBodyMarkdown();
+        if (!body) {
+            flashStatus('正文为空，先写点内容再提交', true);
+            showToast('没有可提交的内容', '正文是空的，先写点内容再提交', true);
+            return;
+        }
+        var cfg = window.ANNIE_FORMS_CONFIG || {};
+        var meta = getPostMeta();
+        var markdown = buildFrontMatter() + '\n\n' + body + '\n';
+        var seconds = writingElapsedSeconds();
+        var data = new FormData();
+        data.append('access_key', cfg.access_key || '');
+        data.append('subject', '博客文章投稿');
+        data.append('from_name', 'Annie 的文章编辑器');
+        data.append('module', 'editor-article');
+        data.append('source_origin', window.location.origin);
+        data.append('author', author);
+        data.append('email', email);
+        data.append('title', meta.title);
+        data.append('article_id', String(meta.id));
+        data.append('date', meta.date);
+        data.append('excerpt', meta.excerpt);
+        data.append('tags', meta.tags.join(', '));
+        data.append('pinned', meta.pinned ? 'true' : 'false');
+        data.append('filename', targetFileName());
+        data.append('device_info', collectDeviceInfo());
+        data.append('writing_seconds', String(seconds));
+        data.append('writing_duration', formatWritingDuration(seconds));
+        data.append('content', markdown);
+
+        submitInFlight = true;
+        if (btnSubmitArticle) {
+            btnSubmitArticle.disabled = true;
+            btnSubmitArticle.textContent = '提交中…';
+        }
+        flashStatus('正在提交文章……');
+        fetch(cfg.web3forms_url || 'https://api.web3forms.com/submit', {
+            method: 'POST',
+            headers: { 'Accept': 'application/json' },
+            body: data
+        }).then(function (response) {
+            return response.json().catch(function () { return null; });
+        }).then(function (result) {
+            if (result && result.success) {
+                writeSubmitDate(submitTodayKey());
+                flashStatus('已提交文章：' + meta.title);
+                showToast('已提交文章', '《' + meta.title + '》已提交，等待处理（每天只能提交一次）', false);
+                return;
+            }
+            throw new Error('submit failed');
+        }).catch(function () {
+            flashStatus('提交失败，请检查网络后重试', true);
+            showToast('提交失败', '没有提交成功，请检查网络后重试', true);
+        }).then(function () {
+            submitInFlight = false;
+            if (btnSubmitArticle) {
+                btnSubmitArticle.disabled = false;
+                btnSubmitArticle.textContent = '提交文章';
+            }
+            syncSubmitButtonTitle();
+        });
+    }
+
+    // 提交弹窗：校验署名 / 邮箱（必填、邮箱格式），通过后保存回填并发送
+    if (submitForm) {
+        submitForm.addEventListener('submit', function (event) {
+            event.preventDefault();
+            var author = submitAuthor ? submitAuthor.value.trim() : '';
+            var email = submitEmail ? submitEmail.value.trim() : '';
+            if (!author) {
+                if (submitError) submitError.textContent = '请填写署名后再提交';
+                if (submitAuthor) submitAuthor.focus();
+                return;
+            }
+            if (!email) {
+                if (submitError) submitError.textContent = '请填写邮箱后再提交';
+                if (submitEmail) submitEmail.focus();
+                return;
+            }
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                if (submitError) submitError.textContent = '邮箱格式不对，请检查一下';
+                if (submitEmail) submitEmail.focus();
+                return;
+            }
+            saveSubmitIdentity(author, email);
+            closeSubmitDialog();
+            performSubmitArticle(author, email);
+        });
+    }
+    [submitAuthor, submitEmail].forEach(function (input) {
+        if (!input) return;
+        input.addEventListener('input', function () {
+            if (submitError) submitError.textContent = '';
+        });
+    });
+    if (btnSubmitCancel) btnSubmitCancel.addEventListener('click', closeSubmitDialog);
+    if (btnSubmitClose) btnSubmitClose.addEventListener('click', closeSubmitDialog);
+    if (submitDialog) {
+        submitDialog.addEventListener('cancel', function (event) {
+            event.preventDefault();
+            closeSubmitDialog();
+        });
+        submitDialog.addEventListener('click', function (event) {
+            if (event.target === submitDialog) closeSubmitDialog();
+        });
+    }
+
     /* 检测页面是否由本地预览服务 tools/serve.js 提供：是的话导出直接写 posts/；线上静态页没有这个接口，走浏览器下载 */
     function detectEditorServer() {
         if (!window.fetch || !/^https?:$/.test(window.location.protocol)) return Promise.resolve();
@@ -2084,7 +2607,7 @@
         }).then(function (data) {
             if (!data || !data.savesDirect) return;
             SAVE_MODE = 'posts';
-            BASE_STATUS = '编辑器版本 0.0.1';
+            BASE_STATUS = '编辑器版本 ' + EDITOR_VERSION;
             if (!statusTimer && statusEl) statusEl.textContent = BASE_STATUS;
             if (btnExport) btnExport.setAttribute('title', '保存 .md 直接到仓库 posts/ 目录 (Ctrl+S)');
         }).catch(function () {});
@@ -2219,6 +2742,7 @@
                 pinned: Boolean(postPinned && postPinned.checked),
                 excerpt: postExcerpt ? postExcerpt.value : '',
                 postFile: currentPostFile || '',
+                writingSeconds: writingElapsedSeconds(),
                 savedAt: Date.now()
             }));
         } catch (error) {
@@ -2275,6 +2799,7 @@
             editor.innerHTML = sanitizeHtml(typeof data.html === 'string' ? data.html : '');
             normalizeImageBlocks();
             if (!editorHasBody()) editor.innerHTML = '';
+            resetWritingTimer(typeof data.writingSeconds === 'number' ? data.writingSeconds : 0);
             return hasContent();
         } catch (error) {
             return false;
@@ -2333,9 +2858,12 @@
         overwriteTrustedFile = '';
         updateDocumentTitle();
         afterContentChange();
-        /* 刚装进来的内容不算「修改过」 */
-        setDirty(false);
-        if (postsBarOpenState) loadPostsList();
+        /* 刚装进来的内容不算「修改过」，记成干净基线 */
+        markDocumentClean();
+        /* 目录内容没变，只更新当前行标记（不重新请求列表，避免切换时列表闪烁） */
+        syncCurrentPostRow();
+        /* 换了文章：这篇的写作时长从 0 起算 */
+        resetWritingTimer(0);
     }
 
     function openMarkdownFile(file) {
@@ -2354,7 +2882,7 @@
     }
 
     function onMetaChanged() {
-        setDirty(true);
+        syncDirtyFromContent();
         updateMdPreview();
         scheduleSave();
     }
@@ -2618,7 +3146,7 @@
     // 标题与文章信息
     if (titleInput) {
         titleInput.addEventListener('input', function () {
-            setDirty(true);
+            syncDirtyFromContent();
             updateDocumentTitle();
             updateMdPreview();
             scheduleSave();
@@ -2790,6 +3318,7 @@
 
     // 顶栏与底部按钮
     if (btnExport) btnExport.addEventListener('click', exportMarkdown);
+    if (btnSubmitArticle) btnSubmitArticle.addEventListener('click', submitArticle);
     if (btnCopy) btnCopy.addEventListener('click', copyMarkdown);
     if (btnMdClose) btnMdClose.addEventListener('click', function () { toggleMdPanel(false); });
 
@@ -2803,7 +3332,8 @@
         try { localStorage.removeItem(DRAFT_KEY); } catch (error) {}
         updateDocumentTitle();
         afterContentChange();
-        setDirty(false);
+        markDocumentClean();
+        resetWritingTimer(0);
         if (postsBarOpenState) loadPostsList();
         editor.focus();
         flashStatus('已新建空白文档');
@@ -2937,12 +3467,20 @@
         if (draftTimer) saveDraft();
     });
     document.addEventListener('visibilitychange', function () {
-        if (document.visibilityState === 'hidden' && draftTimer) saveDraft();
+        if (document.visibilityState === 'hidden') {
+            flushWritingSegment();
+            writingSegmentStart = null;
+            if (draftTimer) saveDraft();
+        } else if (writingSegmentStart == null) {
+            writingSegmentStart = Date.now();
+        }
     });
 
     /* ==================== 编辑器专属右键菜单 ====================
        复用站内 .ctx-menu / .post-menu-item 外观（css/style.css），只在编辑器页出现：
-       · 正文区：剪切 / 复制 / 粘贴（纯文本）/ 全选编辑区 / 插入链接 / 插入图片 / 复制导出 Markdown
+       · 正文区：选中文字时顶部多一块文字格式面板（加粗 / 斜体 / 下划线 / 删除线 /
+         行内代码 / 清除格式 / 增大减小字号 / 文字颜色 / 文字高光，对齐工具栏的字体与颜色组）
+         + 剪切 / 复制 / 粘贴（纯文本）/ 全选编辑区 / 插入链接 / 插入图片 / 复制导出 Markdown
        · 页面空白处：导出 .md / 复制 Markdown / Markdown 源码 / 切换深浅色 / 回到顶部
        输入框、下拉框、原生弹窗内部仍用浏览器自带菜单（粘贴、拼写检查更顺手）。 */
 
@@ -3138,8 +3676,135 @@
         }
     }
 
+    /* ---------- 选中文字时的文字格式面板（右键菜单顶部，对齐工具栏「字体 / 颜色」组） ---------- */
+
+    function openPopoverAtRect(kind, rect) {
+        /* 右键菜单点颜色时菜单已收起，用点之前量到的格子位置当锚点 */
+        openPopover(kind, {
+            getBoundingClientRect: function () { return rect; },
+            setAttribute: function () {}
+        });
+    }
+
+    function applyContextFormat(rect, command) {
+        if (command === 'color' || command === 'highlight') {
+            openPopoverAtRect(command === 'color' ? 'textColor' : 'highlight', rect);
+            return;
+        }
+        if (command === 'inlineCode') {
+            toggleInlineCode();
+            return;
+        }
+        if (command === 'clearFormat') {
+            runCommand('removeFormat');
+            runCommand('formatBlock', '<P>');
+            return;
+        }
+        if (command === 'fontSizeUp') {
+            stepFontSize(1);
+            return;
+        }
+        if (command === 'fontSizeDown') {
+            stepFontSize(-1);
+            return;
+        }
+        runCommand(command);
+    }
+
+    function buildContextFormatPanel() {
+        var panel = document.createElement('div');
+        panel.className = 'ed-ctx-fmt';
+        panel.setAttribute('role', 'group');
+        panel.setAttribute('aria-label', '文字格式');
+
+        function addButton(command, caption, title, ariaLabel, buildIcon) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'ed-ctx-fmt-btn';
+            button.tabIndex = -1;
+            button.setAttribute('role', 'menuitem');
+            button.title = title;
+            button.setAttribute('aria-label', ariaLabel);
+            var icon = document.createElement('span');
+            icon.className = 'ed-ctx-fmt-ic';
+            icon.setAttribute('aria-hidden', 'true');
+            buildIcon(icon);
+            button.appendChild(icon);
+            var cap = document.createElement('span');
+            cap.className = 'ed-ctx-fmt-cap';
+            cap.textContent = caption;
+            button.appendChild(cap);
+            button.addEventListener('click', function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+                var rect = button.getBoundingClientRect();
+                closeEditorContextMenu();
+                restoreContextRange();
+                applyContextFormat(rect, command);
+            });
+            panel.appendChild(button);
+        }
+
+        function addGlyph(className, text) {
+            return function (icon) {
+                var span = document.createElement('span');
+                span.className = 'ed-glyph ' + className;
+                span.textContent = text;
+                icon.appendChild(span);
+            };
+        }
+
+        function addColorBar(icon, wrap, color) {
+            var bar = document.createElement('span');
+            bar.className = 'ed-color-bar';
+            bar.style.background = color;
+            wrap.appendChild(bar);
+            icon.appendChild(wrap);
+        }
+
+        addButton('bold', '加粗', '加粗 (Ctrl+B)', '加粗', addGlyph('ed-glyph-bold', 'B'));
+        addButton('italic', '斜体', '斜体 (Ctrl+I)', '斜体', addGlyph('ed-glyph-italic', 'I'));
+        addButton('underline', '下划线', '下划线 (Ctrl+U)', '下划线', addGlyph('ed-glyph-underline', 'U'));
+        addButton('strikeThrough', '删除线', '删除线', '删除线', addGlyph('ed-glyph-strike', 'S'));
+        addButton('inlineCode', '行内代码', '行内代码', '行内代码', addGlyph('ed-glyph-code', '</>'));
+        addButton('clearFormat', '清除格式', '清除格式（加粗 / 颜色 / 字号等，不删链接文字）', '清除格式', addGlyph('ed-glyph-clear', 'Tx'));
+        addButton('fontSizeUp', '增大字号', '增大字号（Ctrl + ]）', '增大字号', function (icon) {
+            var span = document.createElement('span');
+            span.className = 'ed-glyph ed-glyph-size';
+            span.innerHTML = 'A<svg viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.6 5.1 4 2.7l2.4 2.4"/></svg>';
+            icon.appendChild(span);
+        });
+        addButton('fontSizeDown', '减小字号', '减小字号（Ctrl + [）', '减小字号', function (icon) {
+            var span = document.createElement('span');
+            span.className = 'ed-glyph ed-glyph-size';
+            span.innerHTML = 'A<svg viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.6 2.9 4 5.3l2.4-2.4"/></svg>';
+            icon.appendChild(span);
+        });
+        addButton('color', '文字颜色', '文字颜色（打开调色板）', '文字颜色', function (icon) {
+            var current = ctxMenuRange ? closestStyledValue(ctxMenuRange.startContainer, 'color') : '';
+            var wrap = document.createElement('span');
+            wrap.className = 'ed-color-icon';
+            wrap.textContent = 'A';
+            addColorBar(icon, wrap, current || lastTextColor);
+        });
+        addButton('highlight', '文字高光', '文字高光（打开调色板）', '文字高光', function (icon) {
+            var current = ctxMenuRange ? closestStyledValue(ctxMenuRange.startContainer, 'background-color') : '';
+            var wrap = document.createElement('span');
+            wrap.className = 'ed-color-icon';
+            wrap.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.6 2.2l3.2 3.2-6.6 6.6-3.6.4.4-3.6 6.6-6.6Z"/><path d="M9.2 3.6l3.2 3.2"/></svg>';
+            addColorBar(icon, wrap, current || lastHighlight);
+        });
+        return panel;
+    }
+
     function buildEditorContextItems(container, inEditor) {
         if (inEditor) {
+            var hasSelection = Boolean(ctxMenuRange && !ctxMenuRange.collapsed && ctxMenuRange.toString().trim());
+            /* 选中文字时：最上面加文字格式面板（和工具栏的字体 / 颜色组同一套操作） */
+            if (hasSelection) {
+                container.appendChild(buildContextFormatPanel());
+                addContextMenuSeparator(container);
+            }
             /* 右键点在链接上：把和这个链接直接相关的操作提到最上面 */
             var anchor = ctxMenuLink && editor.contains(ctxMenuLink) ? ctxMenuLink : null;
             if (anchor) {
@@ -3154,7 +3819,6 @@
                 }, false));
                 addContextMenuSeparator(container);
             }
-            var hasSelection = Boolean(ctxMenuRange && !ctxMenuRange.collapsed && ctxMenuRange.toString().trim());
             container.appendChild(makeContextMenuItem('剪切', 'ri-scissors-cut-line', function () { copyEditorSelection(true); }, !hasSelection));
             container.appendChild(makeContextMenuItem('复制', 'ri-file-copy-line', function () { copyEditorSelection(false); }, !hasSelection));
             container.appendChild(makeContextMenuItem('粘贴（纯文本）', 'ri-clipboard-line', pastePlainTextFromClipboard, false));
@@ -3193,7 +3857,7 @@
         ctxMenu.classList.remove('is-open');
         ctxMenu.replaceChildren();
         buildEditorContextItems(ctxMenu, inEditor);
-        ctxMenuItems = Array.prototype.slice.call(ctxMenu.querySelectorAll('.post-menu-item'));
+        ctxMenuItems = Array.prototype.slice.call(ctxMenu.querySelectorAll('.post-menu-item, .ed-ctx-fmt-btn'));
         ctxMenu.inert = false;
 
         ctxMenu.style.left = '0px';
@@ -3315,7 +3979,9 @@
     editorServerReady = detectEditorServer();
 
     var restored = restoreDraft();
-    setDirty(false);
+    if (!restored) resetWritingTimer(0);
+    markDocumentClean();
+    syncSubmitButtonTitle();
     updateDocumentTitle();
     syncEmpty();
     updateCount();

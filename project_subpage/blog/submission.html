@@ -614,16 +614,15 @@
         <p class="disclaimer">投稿暂时关闭，恢复后会重新开放，感谢理解。</p>
       </div>
 
-      <!-- 直连 web3forms。access_key 天生公开（官方设计如此），谁都能拿它提交，
-           所以换个域名部署这套源码的克隆站，也能把访客数据投进你的邮箱 ——
-           纯静态站没有服务端，这一层拦不住，别想办法「藏」key。
-           能做的是认来源：source_origin 由页内脚本填成 window.location.origin，
-           真站恒为 https://annie106.github.io，邮件正文里出现别的值就是别人家的页面
-           （脚本被删则为空，同样可疑）。
+      <!-- 直连 web3forms。access_key 统一从 js/forms-config.js 读（换 key 只改那一处），
+           这里不再写死 value：配置缺失时字段为空，提交会被 web3forms 拒收，不会外流。
+           别人换域名部署还挂着原 key 时，AnnieForms.isBlocked() 会禁止提交任何数据并提示
+           「你当前使用的key不是你自己的」。
+           source_origin 仍由页内脚本填成 window.location.origin（能识别、不能阻止）。
            ⚠️ 别改回 Cloudflare Worker 代理：workers.dev 在国内不可达，试过，
               投稿会整块失效。想要服务端校验来源只能换掉整个收件服务，见 forms/README.md。 -->
       <form class="feedback-form" id="movieForm" action="https://api.web3forms.com/submit" method="POST">
-        <input type="hidden" name="access_key" value="14cc0dde-c616-4604-a802-84686ae0c843">
+        <input type="hidden" name="access_key">
         <input type="hidden" name="source_origin" id="sourceOrigin" value="">
         <!-- 蜜罐：真人看不见，脚本会顺手勾上，web3forms 见到勾选就直接丢弃。
              和 index.html 里反馈表单那份是同一个道理，两处要一起保留。 -->
@@ -748,6 +747,8 @@
 
 <script src="../../js/touch-hover.js"></script>
 <script src="../../js/theme.js"></script>
+<!-- 表单共用配置（access_key / 防克隆站误投），必须在下面的页内脚本之前加载 -->
+<script src="../../js/forms-config.js"></script>
 
 <!-- 滚动出现：抬头、说明、提示条、表单整块滚进视口时淡入上移（本页不引 script.js，用独立版）。
      表单挂成一整块、不拆到每个输入框：拆了以后 Tab 会落进还没显形的字段里。
@@ -787,6 +788,18 @@
   const sourceOriginInput = document.getElementById('sourceOrigin');
   if (sourceOriginInput) sourceOriginInput.value = window.location.origin;
 
+  /* 表单配置（js/forms-config.js）：key / 提交地址统一从那里读；缺失或还挂着原 key
+     却不在原站点时，getFormsBlock().blocked 为 true —— 禁止提交任何数据 */
+  function getFormsBlock() {
+    if (!window.AnnieForms || typeof window.AnnieForms.isBlocked !== 'function') {
+      return { blocked: true, text: '表单配置缺失：请检查 js/forms-config.js 是否已加载。' };
+    }
+    return window.AnnieForms.isBlocked();
+  }
+  if (window.AnnieForms && typeof window.AnnieForms.applyToForm === 'function') {
+    window.AnnieForms.applyToForm(form);
+  }
+
   const contactRadios     = form.querySelectorAll('input[name="contact_allowed"]');
   const contactInput      = document.getElementById('contactInput');
   const contactTypeRadios = form.querySelectorAll('input[name="contact_type"]');
@@ -818,6 +831,13 @@
      ★ 核心：一句 checkValidity() 搞定所有必填校验
      ============================================================ */
   function updateSubmitState() {
+    const block = getFormsBlock();
+    if (block.blocked) {
+      submitBtn.disabled = true;
+      submitBtn.classList.remove('loading');
+      submitHint.textContent = block.text;
+      return;
+    }
     if (SUBMISSION_PAUSED) {
       submitBtn.disabled = true;
       submitBtn.classList.remove('loading');
@@ -949,8 +969,22 @@
   form.addEventListener('input', updateSubmitState);
   form.addEventListener('change', updateSubmitState);
 
-  /* 初始化 */
-  if (SUBMISSION_PAUSED) {
+  /* 初始化：先看 key 检测（没换 key + 站点不是原站点 → 整块禁止并提示），再看暂停开关 */
+  const initialBlock = getFormsBlock();
+  if (initialBlock.blocked) {
+    form.hidden = true;
+    if (pausedNotice) {
+      pausedNotice.hidden = false;
+      const title = pausedNotice.querySelector('strong');
+      if (title) title.textContent = initialBlock.text;
+      const desc = pausedNotice.querySelector('.disclaimer');
+      if (desc) desc.textContent = '这个站点不是这把 key 所属的站点，已禁止提交任何数据。换成你自己的 Web3Forms key（js/forms-config.js）后即可恢复。';
+    }
+    const submissionNotice = document.getElementById('submissionNotice');
+    if (submissionNotice) submissionNotice.hidden = true;
+    const subtitle = document.querySelector('.feedback-intro .subtitle');
+    if (subtitle) subtitle.textContent = '投稿表单暂不可用。';
+  } else if (SUBMISSION_PAUSED) {
     form.hidden = true;
     if (pausedNotice) pausedNotice.hidden = false;
     const submissionNotice = document.getElementById('submissionNotice');
@@ -979,6 +1013,11 @@
   const CAN_USE_FETCH = /^https?:$/.test(window.location.protocol);
 
   form.addEventListener('submit', function (e) {
+    if (getFormsBlock().blocked) {
+      e.preventDefault();
+      updateSubmitState();
+      return;
+    }
     if (SUBMISSION_PAUSED) {
       e.preventDefault();
       updateSubmitState();
