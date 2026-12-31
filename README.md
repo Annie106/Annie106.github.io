@@ -2,7 +2,7 @@
 
 > 由 AI 辅助构建
 
-原生 HTML + CSS + JavaScript 的静态博客。构建是五步：`build-site.js`（校验图标 + 按白名单复制到 `dist/`）→ `build-comment-counts.js`（抓每篇文章的真实评论数）→ `build-posts.js`（每篇文章的 `/posts/<id>/` 静态页 + `sitemap.xml` + `robots.txt`）→ `minify.js`（压缩产物里的 JS/CSS）→ `build-critical-css.js`（非首页静态页内联首屏关键 CSS，完整样式改异步加载）。一键：`npm run build`。
+原生 HTML + CSS + JavaScript 的静态博客。构建是六步：`build-site.js`（校验图标 + 按白名单复制到 `dist/`）→ `build-comment-counts.js`（抓每篇文章的真实评论数）→ `build-posts.js`（每篇文章的 `/posts/<id>/` 静态页 + `sitemap.xml` + `robots.txt`）→ `minify.js`（压缩产物里的 JS/CSS）→ `build-critical-css.js`（非首页静态页内联首屏关键 CSS，完整样式改异步加载）→ `strip-html-comments.js`（删掉产物 HTML 里的普通注释，保留构建标记）。一键：`npm run build`。
 
 完整配置教程在站内「使用指南」文章（`project_subpage/blog/guide.html`），本文件只做速查。
 
@@ -85,6 +85,7 @@ tools/build-comment-counts.js 抓 giscus 的真实评论数写进 dist/js/（第
 tools/build-posts.js        生成每篇文章的静态页 + sitemap.xml + robots.txt（第三步）
 tools/minify.js             压缩 dist/ 里的 JS 和 CSS（第四步，需要 npm install）
 tools/build-critical-css.js 非首页静态页内联首屏关键 CSS（第五步；完整 style.css 改异步加载）
+tools/strip-html-comments.js 剥离产物 HTML 里的普通注释，保留构建标记（第六步）
 package.json                唯一的 devDependency：esbuild（只给 minify 用）
 tools/README.md             上面这些怎么用、报错怎么修
 dist/                       发布产物，已 gitignore，由上面几个脚本生成
@@ -234,6 +235,7 @@ node tools/build-comment-counts.js # 第二步：抓真实评论数（会联网�
 node tools/build-posts.js          # 第三步：生成文章静态页 + sitemap + robots
 node tools/minify.js               # 第四步：压缩 dist/ 里的 JS 和 CSS
 node tools/build-critical-css.js   # 第五步：非首页静态页内联首屏关键 CSS
+node tools/strip-html-comments.js  # 第六步：删掉产物 HTML 里的普通注释
 ```
 
 - 该发布的文件由 `tools/build-site.js` 的白名单决定，开发文件（`AGENTS.md`、`README.md`、`tools/`、`check-icons.bat`、`open-md.bat`、`重新构建.bat`）不会进入产物 —— 线上访问它们是 404。

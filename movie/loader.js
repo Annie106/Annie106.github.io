@@ -396,15 +396,19 @@ html[data-dr-view="movie"] .desktop-aside--right { display: none !important; }
         });
     }
 
-    /* 片单数据必须先于播放器就绪；任何一步失败都交给 boot 的 catch 统一兜底 */
+    /* 片单数据必须先于播放器「执行」（player.js 顶层就读 ANNIE_MOVIE_VIDEOS），
+       但下载不必串行：两个脚本同时发起，async=false 保证按插入顺序执行
+       （videos.js 先落地、player.js 后执行），player.js 不用再等 videos.js
+       下载完才起步。任何一步失败都交给 boot 的 catch 统一兜底。 */
     function loadScripts() {
-        return loadScript('movie/videos.js', 'data-movie-videos-script', function () {
-            return Array.isArray(window.ANNIE_MOVIE_VIDEOS);
-        }).then(function () {
-            return loadScript('movie/player.js', 'data-movie-view-script', function () {
+        return Promise.all([
+            loadScript('movie/videos.js', 'data-movie-videos-script', function () {
+                return Array.isArray(window.ANNIE_MOVIE_VIDEOS);
+            }),
+            loadScript('movie/player.js', 'data-movie-view-script', function () {
                 return !!window.AnnieMovie;
-            });
-        });
+            })
+        ]);
     }
 
     function boot() {

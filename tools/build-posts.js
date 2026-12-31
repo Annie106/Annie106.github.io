@@ -353,7 +353,21 @@ function movieHead(video, index) {
         '    <meta name="twitter:description" content="' + escapeHtml(desc) + '">',
         '    <meta name="twitter:image" content="' + escapeHtml(cover) + '">',
 
-        '    <link rel="image_src" href="' + escapeHtml(cover) + '">'
+        '    <link rel="image_src" href="' + escapeHtml(cover) + '">',
+        '',
+
+        /* 分享链接打开提速：这三个资源原先要等 loader.js 随脚本队列跑起来、
+           视图激活后才开始下载（player.js 还要再等 videos.js 下载完），是两段
+           串行往返。静态页本来就只服务于「直接打开电影页」，把预热标签写进
+           head，HTML 一解析下载就并行起步，loader.js 到点只从缓存取。
+           频道首页 ?view=movie 的懒加载路径不受影响（loader.js 逻辑没变）。
+           注意 preload 的 as / crossorigin 要和 loader.js 实际发出的请求一致，
+           否则浏览器会当两个资源重复下载。 */
+        '    <!-- annie-movie-warmup -->',
+        '    <link rel="preload" href="movie/player.css" as="style">',
+        '    <link rel="preload" href="movie/videos.js" as="script">',
+        '    <link rel="preload" href="movie/player.js" as="script">',
+        '    <!-- /annie-movie-warmup -->'
     ].join('\n');
 }
 

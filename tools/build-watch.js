@@ -7,7 +7,7 @@
  *
  * 根目录「重新构建.bat」双击后就是让你在这两个之间选。
  *
- * 跑的是 build:fast 那五步，**不包含抓评论数**（那一步要联网、慢，
+ * 跑的是 build:fast 那六步，**不包含抓评论数**（那一步要联网、慢，
  * 本地预览也看不出区别）。部署仍走 npm run build。
  *
  * 为什么不在 bat 里写这些：cmd 处理中文和特殊字符太容易翻车，
@@ -27,6 +27,7 @@ const STEPS = [
     'tools/build-posts.js',
     'tools/minify.js',
     'tools/build-critical-css.js',
+    'tools/strip-html-comments.js',
 ];
 
 function runBuild() {

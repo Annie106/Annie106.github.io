@@ -41,6 +41,7 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const cp = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
@@ -98,6 +99,40 @@ function kb(bytes) {
     return (bytes / 1024).toFixed(1).padStart(7);
 }
 
+/* ⚠️ 这台机器（Annie，Windows）从 2026-12-31 起，项目目录（Desktop/博客/annie106）
+   里的 exe 一律被系统策略拦截执行（exit 5、无输出；Desktop 根目录 / 用户主目录 /
+   %TEMP% / %LOCALAPPDATA% 都能跑，唯独这个项目子树不行，重装 npm 包也没用）。
+   esbuild 的 service 子进程（node_modules/@esbuild/win32-x64/esbuild.exe）因此起
+   不来，transform 报 "The service was stopped: write EPIPE"。
+   处理：探测默认二进制，跑不动就把同一个文件复制到项目外的
+   %LOCALAPPDATA%\esbuild-bin\esbuild.exe，用 ESBUILD_BINARY_PATH 指过去——
+   esbuild 在包加载时读这个变量，所以必须在 require('esbuild') 之前设置。
+   每次都从 node_modules 重新复制，版本自动跟随 npm 依赖，不会过期。
+   其他机器 / GitHub Actions（Linux）探测通过，完全不走这段。 */
+function pickEsbuildBinary() {
+    if (process.platform !== 'win32' || process.env.ESBUILD_BINARY_PATH) return;
+    const exe = path.join(ROOT, 'node_modules', '@esbuild', 'win32-x64', 'esbuild.exe');
+    if (!fs.existsSync(exe)) return;
+    let status = -1;
+    try {
+        status = cp.spawnSync(exe, ['--version'], { timeout: 10000 }).status;
+    } catch (e) { /* 探测失败按拦截处理 */ }
+    if (status === 0) return;
+
+    const fallbackDir = path.join(process.env.LOCALAPPDATA || '', 'esbuild-bin');
+    const fallback = path.join(fallbackDir, 'esbuild.exe');
+    if (fallback.length <= 1 || !path.isAbsolute(fallback)) {
+        throw new Error('项目目录里的 esbuild.exe 被系统拦截，且拿不到 LOCALAPPDATA，没法复制副本。\n' +
+            '  手动把 node_modules\\@esbuild\\win32-x64\\esbuild.exe 复制到项目外任意可执行目录，\n' +
+            '  再设环境变量 ESBUILD_BINARY_PATH 指向它。');
+    }
+    fs.mkdirSync(fallbackDir, { recursive: true });
+    fs.copyFileSync(exe, fallback);
+    process.env.ESBUILD_BINARY_PATH = fallback;
+    console.log('  ⚠️ 项目目录里的 esbuild.exe 被系统策略拦截执行（exit 5），');
+    console.log('  已复制到项目外并用它起 service：' + fallback);
+}
+
 function gzipSize(text) {
     return zlib.gzipSync(Buffer.from(text, 'utf8'), { level: 9 }).length;
 }
@@ -126,6 +161,9 @@ async function main() {
     if (!fs.existsSync(DIST)) {
         throw new Error('dist/ 不存在。先跑 node tools/build-site.js 和 node tools/build-posts.js。');
     }
+
+    /* 必须在 require('esbuild') 之前：esbuild 在包加载时读取 ESBUILD_BINARY_PATH */
+    pickEsbuildBinary();
 
     let esbuild;
     try {

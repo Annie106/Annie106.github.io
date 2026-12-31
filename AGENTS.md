@@ -51,13 +51,14 @@
 
 ## 构建与部署
 
-`npm run build` 五步，顺序固定：
+`npm run build` 六步，顺序固定：
 
 1. `build-site.js` —— 图标校验 + 白名单复制（会先清空 `dist/`）
 2. `build-comment-counts.js` —— 抓 giscus 真实评论数（要覆盖第 1 步复制过去的空表占位）
 3. `build-posts.js` —— `/posts/<id>/` 静态页 + `sitemap.xml` + `robots.txt`
 4. `minify.js` —— 压缩（必须在复制 / 生成之后，否则压完又被覆盖）
 5. `build-critical-css.js` —— 非首页静态页（文章 / 歌曲 / 标签 / 电影）内联首屏关键 CSS，完整 `style.css` 改 preload 异步加载；必须在 4 之后（切的是压缩过的 CSS），首页 `index.html` 保持原样
+6. `strip-html-comments.js` —— 把产物 HTML 里的普通 `<!-- -->` 注释删掉（每页约省 20KB），源码注释不动；**必须最后跑**，保留 `annie-music-page` / `annie-critical-css` 等构建标记，`<script>`/`<style>` 内不处理
 
 - **关键 CSS 的归类表在 `tools/build-critical-css.js` 顶部**（`CLASS_MODULES` / `ID_MODULES` / `PAGE_SETS` / `KEYFRAMES_MODULES`）：改 `css/style.css` 时**别把首屏用到的选择器改到会被归进 `rest` 的名字**（`search-*`、`ctx-*`、`leave-confirm*`、`about-*`、`archive-*`、`tag-landing*`、`comments-view*`、`tweak-entry`、`music-sheet-*`、`footer-info-*`、`wechat-*` 等），新增页面类型（新目录）要加进 `pageTypeOf` / `PAGE_SETS`；拿不准的类名一律留 `base`（多带不碍事，漏了首屏会错版）。验证：临时移走 `dist/css/style.css` 再截图，应和完整样式一致。
 

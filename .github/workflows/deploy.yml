@@ -88,6 +88,11 @@ jobs:
       - name: 内联首屏关键 CSS
         run: node tools/build-critical-css.js
 
+      # 最后一步：删掉 dist/ 里产物 HTML 的普通注释，减小每个页面体积；
+      # 保留 annie-music-page / annie-critical-css 等构建标记注释（增量构建要认）。
+      - name: 剥离 HTML 注释
+        run: node tools/strip-html-comments.js
+
       - name: 配置 Pages
         uses: actions/configure-pages@v6
 
