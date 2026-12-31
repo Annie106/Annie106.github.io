@@ -60,6 +60,8 @@ const PUBLISH_FILES = [
     'feed.xml',
     // 主屏图标三件套：manifest 是根级新文件，PNG 放在 images/ 里（目录已整份复制）
     'manifest.webmanifest',
+    // 微信域名归属验证文件（文件名/内容都是微信指定的，验证完可以留着，删了要重新验证）
+    'f073955c1a8bc98a88ddaedced88787a.txt',
 ];
 
 /* 根级目录，按整份递归复制。列在这里的目录内部加文件、加子目录都不用再改脚本。
