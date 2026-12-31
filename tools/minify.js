@@ -57,6 +57,9 @@ const TARGETS = [
     /* 电影模块同样是按需加载的：loader.js 首屏引一行，player.js / player.css 进视图才拉 */
     { dir: 'movie', ext: '.js', loader: 'js' },
     { dir: 'movie', ext: '.css', loader: 'css' },
+    /* 文章编辑器（/editor/）：独立页面，只有访问时才加载，但产物里也压一遍 */
+    { dir: 'editor', ext: '.js', loader: 'js' },
+    { dir: 'editor', ext: '.css', loader: 'css' },
     { dir: 'css', ext: '.css', loader: 'css' },
     { dir: 'fonts', ext: '.css', loader: 'css' },
 ];
@@ -83,6 +86,10 @@ const ASSERTIONS = {
     'movie/videos.js': ['window.ANNIE_MOVIE_VIDEOS'],
     'movie/player.js': ['window.AnnieMovie', 'VIDEO_LIST'],
     'movie/player.css': ['#view-movie', '.movie-submission-panel'],
+    /* 文章编辑器：全局名 / 接口路径 / 草稿键名被改名或压没，页面会静默坏掉 */
+    'editor/html-to-markdown.js': ['AnnieHtmlToMarkdown'],
+    'editor/editor.js': ['AnnieHtmlToMarkdown', '/__editor/status', '/__editor/save', 'annie-editor-draft-v1', 'edToast'],
+    'editor/editor.css': ['.ed-paper', '.ed-toast', '.ed-content'],
     'js/script.js': ['function openArticle', 'function switchView'],
     /* 顶部加载条：全局名被改名 / 压没不会报错，只会在切页时静默不显示 */
     'js/page-loader.js': ['window.AnniePageLoader'],

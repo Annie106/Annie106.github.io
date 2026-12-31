@@ -53,6 +53,28 @@
         return out;
     }
 
+    /* Markdown 写法的外链（http / https）按站内约定补上 target="_blank"、rel 和
+       data-confirm-leave，和手写的 <a … data-confirm-leave="站点"> 一致：点击先弹
+       「即将前往…」确认框，确认后新标签页打开。站内链接（/posts/…、#锚点、相对
+       路径）不补，保持直接跳转。编辑器导出的正是 [文字](链接) 这种 Markdown
+       写法，不补的话用编辑器改过的链接发到线上就没有确认框了。 */
+    function externalHost(href) {
+        var matched = /^https?:\/\/([^\/?#]+)/i.exec(href);
+        if (!matched) return '';
+        return matched[1].replace(/^[^@]*@/, '').replace(/:\d+$/, '').replace(/^www\./i, '');
+    }
+
+    function linkHtml(label, href) {
+        if (/^https?:\/\//i.test(href)) {
+            var host = externalHost(href);
+            if (host) {
+                return '<a href="' + href + '" target="_blank" rel="noopener noreferrer" data-confirm-leave="' +
+                    escapeHtml(host) + '">' + label + '</a>';
+            }
+        }
+        return '<a href="' + href + '">' + label + '</a>';
+    }
+
     /* 行内语法。顺序有讲究：行内代码先抽成占位符，否则里面的 * 和 [] 会被
        后面的粗体、链接规则吃掉。 */
     function inline(text) {
@@ -69,7 +91,7 @@
         });
 
         out = out.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, function (whole, label, href) {
-            return '<a href="' + href + '">' + label + '</a>';
+            return linkHtml(label, href);
         });
 
         out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');

@@ -1,0 +1,2448 @@
+/* ==================== 文章编辑器样式（editor/，发布在 /editor/，入口隐藏） ====================
+   配色、字体、重置和 .leave-confirm 弹窗样式都来自 css/style.css；
+   这里只写编辑器页面独有的部分，颜色一律走变量，深色模式自动跟随。
+   类名统一 ed- 前缀，避免和站内样式撞车。 */
+
+:root {
+    --ed-topbar-h: 52px;
+    --ed-postsbar-w: 280px;
+    --ed-danger: #b3261e;
+    --ed-danger-hover: #961d16;
+    --ed-danger-contrast: #ffffff;
+    --ed-warn: #b45309;
+    --ed-ok: #2f855a;
+    --ed-ok-soft: rgba(47, 133, 90, 0.12);
+    --ed-danger-soft: rgba(178, 43, 43, 0.12);
+    --ed-border-strong: #d0d0d0;
+}
+
+[data-theme="dark"] {
+    --ed-danger: #f2a7a0;
+    --ed-danger-hover: #ffc5bf;
+    --ed-danger-contrast: #1c1c1c;
+    --ed-warn: #f5b544;
+    --ed-ok: #68c791;
+    --ed-ok-soft: rgba(104, 199, 145, 0.16);
+    --ed-danger-soft: rgba(240, 138, 132, 0.16);
+    --ed-border-strong: #3d434f;
+}
+
+html {
+    scroll-behavior: auto;
+}
+
+/* 鼠标 / 触摸点过的控件不显示焦点光圈（Chrome 会把 select 和复选框容器也标成
+   focus-visible / focus-within）；键盘按 Tab 时 JS 会移掉这个类，键盘聚焦仍有光圈 */
+html.is-pointer-input :focus-visible {
+    outline: none !important;
+}
+
+/* style.css 里 body 是居中 flex 布局，这里改回普通文档流 */
+body {
+    display: block;
+    padding: 0;
+    align-items: stretch;
+    min-height: 100vh;
+    background: var(--color-surface);
+    color: var(--color-text-primary);
+}
+
+/* ==================== 整体布局：顶栏 / 工具栏不动，目录浮在左侧 ====================
+   顶栏和工具栏（ribbon）保持全宽不动；文章目录是 fixed 左栏，
+   顶端贴着工具栏下缘（--ed-postsbar-top 由 JS 按工具栏实际高度算），
+   展开时主区让位、收起时宽度收到 0。
+   窄屏（≤760px）目录不再是左抽屉，改成参考 404.html「获取联系」浮窗的
+   底部上滑面板（标题栏 + 圆形关闭键 + 模糊遮罩），样式在文件后面的窄屏段。 */
+.ed-app {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+}
+
+.ed-body {
+    display: block;
+}
+
+.ed-main {
+    min-width: 0;
+}
+
+/* 目录遮罩：只在窄屏底部面板时出现（见窄屏段），桌面端始终不显示 */
+.ed-postsbackdrop {
+    display: none;
+}
+
+/* 窄屏底部面板打开时锁住背后页面滚动：类只由 JS 在 ≤760px 面板展开的那一刻挂到 html 上
+   （样式写在这里而不是塞进下面的窄屏媒体查询里）。html 用 overflow hidden，
+   body 用 clip，别让 body 变成滚动容器把吸顶栏推走 */
+html.is-posts-sheet-open {
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+
+html.is-posts-sheet-open body {
+    overflow: clip;
+    overscroll-behavior: none;
+}
+
+/* 桌面端文章目录：fixed 左栏，可收起（收起时宽度收到 0，不占位） */
+.ed-postsbar {
+    position: fixed;
+    left: 0;
+    top: var(--ed-postsbar-top, 118px);
+    bottom: 0;
+    width: var(--ed-postsbar-w);
+    overflow: hidden;
+    border-right: 1px solid var(--color-border);
+    background: var(--color-surface);
+    transition: width var(--transition-fast), border-color var(--transition-fast);
+}
+
+.ed-app.is-postsbar-collapsed .ed-postsbar {
+    width: 0;
+    border-right-color: transparent;
+}
+
+/* 窄屏面板展开时 JS 会把焦点移进来（tabindex="-1"），不要给整块面板画焦点框 */
+.ed-postsbar:focus {
+    outline: none;
+}
+
+/* 展开时正文给目录让位；收起后回到全宽 */
+.ed-app:not(.is-postsbar-collapsed) .ed-workspace {
+    padding-left: calc(var(--ed-postsbar-w) + 24px);
+}
+
+.ed-workspace {
+    transition: padding var(--transition-fast);
+}
+
+.ed-postsbar-inner {
+    width: var(--ed-postsbar-w);
+    min-width: var(--ed-postsbar-w);
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.ed-postsbar-top {
+    flex: none;
+    padding: 14px 0 2px;
+}
+
+.ed-postsbar-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px 8px 16px;
+}
+
+.ed-postsbar-title {
+    font-size: 0.88rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+
+/* 篇数：小胶囊，比纯文字更利落，空串时不占位 */
+.ed-postsbar-count {
+    flex: none;
+    padding: 0 7px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: var(--color-bg);
+    color: var(--color-text-tertiary);
+    font-size: 11px;
+    line-height: 18px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.ed-postsbar-count:empty {
+    display: none;
+}
+
+.ed-postsbar-tools {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.ed-postsbar-tools .ed-icon-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    color: var(--color-text-tertiary);
+}
+
+.ed-postsbar-tools .ed-icon-btn svg {
+    width: 16px;
+    height: 16px;
+}
+
+/* 收起键：桌面显示「‹」，窄屏底部面板显示「×」（和 404 联系浮窗的关闭键一致） */
+.ed-postsbar-ic-close {
+    display: none;
+}
+
+.ed-postsbar-hint {
+    padding: 0 16px 10px;
+    font-size: 0.72rem;
+    line-height: 1.6;
+}
+
+.ed-postsbar-hint code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--color-tag-bg);
+    color: var(--color-text-secondary);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 0.7rem;
+}
+
+.ed-postsbar .ed-postlist {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 4px 10px 56px; /* 底部给粘性状态栏留出净空 */
+}
+
+/* 当前文章有未导出的修改：状态栏琥珀色提示 */
+.ed-dirty {
+    flex: none;
+    font-size: 0.78rem;
+    color: var(--ed-warn);
+    white-space: nowrap;
+}
+
+.ed-dirty[hidden] {
+    display: none;
+}
+
+/* ==================== 顶栏 ==================== */
+.ed-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    height: var(--ed-topbar-h);
+    padding: 0 18px;
+    background: var(--color-bg);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.ed-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.ed-brand-mark {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9px;
+    background: var(--color-accent);
+    color: var(--color-bg);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.ed-brand-text {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+
+.ed-brand-name {
+    font-size: 0.95rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.ed-topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+/* ==================== 按钮通用 ==================== */
+.ed-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-bg);
+    color: var(--color-text-secondary);
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.ed-btn-ghost {
+    border-color: transparent;
+    background: transparent;
+}
+
+.ed-btn-primary {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-bg);
+}
+
+/* 危险操作按钮（删除 / 覆盖 / 清空）：红色实心，深色下换成浅红底深色字 */
+.ed-btn-danger {
+    border-color: var(--ed-danger);
+    background: var(--ed-danger);
+    color: var(--ed-danger-contrast);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ed-btn:hover {
+        background: var(--color-tag-bg);
+        color: var(--color-text-primary);
+    }
+
+    .ed-btn-ghost:hover {
+        background: var(--color-tag-bg);
+    }
+
+    .ed-btn-primary:hover {
+        border-color: var(--color-accent-hover);
+        background: var(--color-accent-hover);
+        color: var(--color-bg);
+    }
+
+    .ed-btn-danger:hover {
+        border-color: var(--ed-danger-hover);
+        background: var(--ed-danger-hover);
+        color: var(--ed-danger-contrast);
+    }
+}
+
+.ed-btn:active {
+    opacity: 0.86;
+}
+
+.ed-btn:focus-visible,
+.ed-tool:focus-visible,
+.ed-style:focus-visible,
+.ed-icon-btn:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+.ed-icon-btn {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-family: inherit;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ed-icon-btn:hover {
+        background: var(--color-tag-bg);
+        color: var(--color-text-primary);
+    }
+
+    .ed-icon-btn:disabled:hover {
+        background: transparent;
+        color: var(--color-text-secondary);
+    }
+}
+
+.ed-icon-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+/* 主题按钮：浅色显示月亮（点了切深色），深色显示太阳，和站内一致 */
+.ed-icon {
+    display: none;
+    width: 17px;
+    height: 17px;
+}
+
+.ed-icon-moon {
+    display: block;
+}
+
+[data-theme="dark"] .ed-icon-moon {
+    display: none;
+}
+
+[data-theme="dark"] .ed-icon-sun {
+    display: block;
+}
+
+/* ==================== 功能区（Word 风格 ribbon） ==================== */
+.ed-ribbon {
+    position: sticky;
+    top: var(--ed-topbar-h);
+    z-index: 25;
+    display: flex;
+    align-items: stretch;
+    background: var(--color-bg);
+    border-bottom: 1px solid var(--color-border);
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+
+.ed-group {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 7px 10px 5px;
+    border-right: 1px solid var(--color-divider);
+}
+
+.ed-group:last-child {
+    border-right: none;
+}
+
+.ed-group-row {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.ed-group-label {
+    margin-top: 4px;
+    text-align: center;
+    font-size: 11px;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    color: var(--color-text-tertiary);
+    user-select: none;
+}
+
+.ed-tool {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--color-text-primary);
+    font-family: inherit;
+    cursor: pointer;
+    transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ed-tool:hover {
+        background: var(--color-tag-bg);
+    }
+}
+
+.ed-tool:active {
+    opacity: 0.8;
+}
+
+.ed-tool.is-active {
+    background: var(--color-tag-bg);
+    border-color: var(--color-border);
+}
+
+/* 链接 / 取消链接按钮的文字说明：桌面只显示图标，窄屏显示在图标下方（见窄屏媒体查询） */
+.ed-tool-caption {
+    display: none;
+    font-size: 10px;
+    line-height: 1;
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+}
+
+.ed-sep {
+    flex: none;
+    width: 1px;
+    height: 18px;
+    margin: 0 3px;
+    background: var(--color-divider);
+}
+
+.ed-glyph {
+    line-height: 1;
+    pointer-events: none;
+}
+
+.ed-glyph-bold {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 15px;
+    font-weight: 800;
+}
+
+.ed-glyph-italic {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 15px;
+    font-style: italic;
+}
+
+.ed-glyph-underline {
+    font-size: 14px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.ed-glyph-strike {
+    font-size: 14px;
+    text-decoration: line-through;
+}
+
+.ed-glyph-code {
+    font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+    font-size: 11px;
+    letter-spacing: -0.06em;
+}
+
+.ed-glyph-clear {
+    font-size: 12px;
+    letter-spacing: -0.04em;
+}
+
+.ed-glyph-quote {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 24px;
+    line-height: 0.6;
+    padding-top: 9px;
+}
+
+/* 增大 / 减小字号按钮：A + 右上角蓝色小箭头（仿 Word） */
+.ed-glyph-size {
+    display: inline-flex;
+    align-items: flex-start;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1;
+}
+
+.ed-glyph-size svg {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin: 1px 0 0 -1px;
+    color: var(--color-accent);
+}
+
+/* 字体下拉（字号是数字输入框 + A^ / A_v 按钮，见下面）：仿 Word 的圆角框 */
+.ed-select {
+    height: 30px;
+    padding: 0 4px 0 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 7px;
+    background: var(--color-bg);
+    color: var(--color-text-primary);
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    outline: none;
+    transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.ed-select-family {
+    width: 104px;
+}
+
+/* 字号：数字输入框（px）+ 增大 / 减小字号按钮 */
+.ed-size-field {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    width: 64px;
+    height: 30px;
+}
+
+.ed-size-input {
+    width: 100%;
+    height: 30px;
+    padding: 0 17px 0 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 7px;
+    background: var(--color-bg);
+    color: var(--color-text-primary);
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1;
+    outline: none;
+    transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.ed-size-input::placeholder {
+    color: var(--color-text-tertiary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ed-size-field:hover .ed-size-input {
+        background: var(--color-tag-bg);
+    }
+}
+
+.ed-size-input:focus {
+    border-color: var(--color-accent);
+}
+
+.ed-size-unit {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--color-text-tertiary);
+    font-size: 10px;
+    line-height: 1;
+    pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ed-select:hover {
+        background: var(--color-tag-bg);
+    }
+}
+
+.ed-select:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+/* 字体颜色 / 高光：主按钮直接应用当前颜色，右侧小箭头才打开调色板（Word 风格） */
+.ed-split {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+}
+
+.ed-split .ed-tool-main {
+    width: 30px;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.ed-split .ed-tool-arrow {
+    width: 15px;
+    padding: 0;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+
+.ed-split .ed-tool-main + .ed-tool-arrow {
+    margin-left: -1px;
+}
+
+.ed-color-icon {
+    position: relative;
+    width: 16px;
+    height: 17px;
+    padding-bottom: 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1;
+    pointer-events: none;
+}
+
+.ed-color-icon svg {
+    display: block;
+    margin-top: -3px;
+}
+
+.ed-color-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    border-radius: 2px;
+    background: #b91c1c;
+}
+
+#highlightBar {
+    background: #fef08a;
+}
+
+.ed-caret {
+    flex: none;
+    opacity: 0.7;
+    pointer-events: none;
+}
+
+/* 颜色 / 高光调色板（定位由 JS 按按钮位置算，fixed 挂 body） */
+.ed-popover {
+    position: fixed;
+    z-index: 80;
+    width: 232px;
+    padding: 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-bg);
+    box-shadow: var(--shadow-lg);
+    animation: edPopoverIn 0.14s var(--ease-out) both;
+}
+
+.ed-popover[hidden] {
+    display: none;
+}
+
+@keyframes edPopoverIn {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.ed-swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 5px;
+}
+
+.ed-swatch {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: transform var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ed-swatch:hover {
+        transform: scale(1.12);
+        box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 3px var(--color-text-primary);
+    }
+}
+
+.ed-swatch:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+.ed-popover-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--color-divider);
+}
+
+.ed-color-custom {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+}
+
+.ed-color-custom input[type="color"] {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: transparent;
+    cursor: pointer;
+}
+
+.ed-text-btn {
+    padding: 3px 4px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ed-text-btn:hover {
+        background: var(--color-tag-bg);
+        color: var(--color-text-primary);
+    }
+}
+
+.ed-text-btn:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+/* 样式库：仿 Word 的样式画廊 */
+.ed-group-styles {
+    padding-left: 8px;
+    padding-right: 8px;
+}
+
+.ed-styles {
+    flex: 1;
+    display: flex;
+    align-items: stretch;
+    gap: 3px;
+}
+
+.ed-style {
+    min-width: 58px;
+    height: 46px;
+    padding: 4px 8px 3px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--color-text-primary);
+    font-family: inherit;
+    cursor: pointer;
+    transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ed-style:hover {
+        background: var(--color-tag-bg);
+    }
+}
+
+.ed-style.is-active {
+    background: var(--color-tag-bg);
+    border-color: var(--color-accent);
+}
+
+.ed-style-demo {
+    display: block;
+    line-height: 1.05;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.ed-style-demo.is-p {
+    font-size: 15px;
+    font-weight: 500;
+}
+
+/* 样式库预览：博客把 # 和 ## 都渲染成 h2，所以 h1 / h2 的预览大小也对齐 */
+.ed-style-demo.is-h1,
+.ed-style-demo.is-h2 {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+}
+
+.ed-style-demo.is-h3 {
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.ed-style-demo.is-quote {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--color-text-secondary);
+}
+
+.ed-style-name {
+    display: block;
+    font-size: 10px;
+    line-height: 1;
+    color: var(--color-text-tertiary);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+/* ==================== 编辑区 ==================== */
+.ed-workspace {
+    display: flex;
+    justify-content: center;
+    padding: 28px 24px 64px;
+}
+
+.ed-paper {
+    width: 100%;
+    /* 博客正文列是 max-width: 860px；这里是 860 + 左右 64 内边距 + 2px 边框，
+       保证编辑区行宽 / 换行位置和文章页一致 */
+    max-width: 990px;
+    min-height: calc(100vh - var(--ed-topbar-h) - 210px);
+    padding: 56px 64px 72px;
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+.ed-title-input {
+    display: block;
+    width: 100%;
+    margin: 0 0 14px;
+    padding: 0 0 10px;
+    border: none;
+    border-bottom: 1px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--color-text-primary);
+    font-family: inherit;
+    font-size: 2rem;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.03em;
+    outline: none;
+    transition: border-color var(--transition-fast);
+}
+
+.ed-title-input::placeholder {
+    color: var(--color-text-tertiary);
+    font-weight: 600;
+}
+
+.ed-title-input:focus {
+    border-bottom-color: var(--color-accent);
+}
+
+/* 文章信息：日期 / 标签 / ID / 置顶 / 简介（导出时写进 front matter） */
+.ed-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+    margin: 0 0 28px;
+    padding: 14px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+}
+
+.ed-meta-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.ed-meta-label {
+    font-size: 11px;
+    line-height: 1.2;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--color-text-tertiary);
+}
+
+.ed-meta-input {
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 7px;
+    background: var(--color-bg);
+    color: var(--color-text-primary);
+    font-family: inherit;
+    font-size: 0.82rem;
+    line-height: 1.4;
+    outline: none;
+    transition: border-color var(--transition-fast);
+}
+
+.ed-meta-input::placeholder {
+    color: var(--color-text-tertiary);
+}
+
+.ed-meta-input:focus {
+    border-color: var(--color-accent);
+}
+
+.ed-meta-date {
+    width: 142px;
+}
+
+.ed-meta-date .ed-meta-input,
+.ed-meta-id .ed-meta-input {
+    width: 100%;
+}
+
+.ed-meta-tags {
+    flex: 1 1 180px;
+}
+
+.ed-meta-id {
+    width: 76px;
+}
+
+/* 文章 ID 只读展示（自动按当前文章顺序填写，不能改） */
+.ed-meta-id .ed-meta-input,
+.ed-meta-id .ed-meta-input:focus {
+    border-color: transparent;
+    background: var(--color-tag-bg);
+    color: var(--color-text-secondary);
+    cursor: default;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    padding: 0 4px;
+}
+
+.ed-meta-excerpt {
+    flex: 1 1 100%;
+}
+
+.ed-meta-excerpt .ed-meta-input {
+    height: auto;
+    min-height: 54px;
+    padding: 7px 8px;
+    line-height: 1.55;
+    resize: vertical;
+}
+
+.ed-meta-check {
+    align-self: flex-end;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 7px;
+    background: var(--color-bg);
+    color: var(--color-text-secondary);
+    font-size: 0.8rem;
+    cursor: pointer;
+    user-select: none;
+    transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ed-meta-check:hover {
+        background: var(--color-tag-bg);
+    }
+}
+
+.ed-meta-check input {
+    width: 14px;
+    height: 14px;
+    accent-color: var(--color-accent);
+    cursor: pointer;
+}
+
+.ed-meta-check:has(input:focus-visible) {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+/* ==================== 正文编辑区（所见即所得） ====================
+   编辑区 DOM 带 .article-content 类，直接复用站内文章正文的排版样式（css/style.css）：
+   1.05rem / 行高 1.78 / 标题、引用、列表、代码、图片、链接全部和博客文章页同一套规则。
+   这里只补 contenteditable 特有的部分：空占位、光标颜色、Chrome 自动生成的 div 行、
+   以及图片选中框和尺寸调节浮层。 */
+.ed-content {
+    min-height: 52vh;
+    outline: none;
+    caret-color: var(--color-accent);
+}
+
+.ed-content.is-empty::before {
+    content: attr(data-placeholder);
+    display: block;
+    color: var(--color-text-tertiary);
+    pointer-events: none;
+}
+
+/* contenteditable 按回车产生的裸 <div> 行容器，排版对齐 .article-content p */
+.ed-content > div {
+    margin: 0 0 0.8em;
+    font-weight: 400;
+}
+
+/* 博客渲染器把 Markdown 的 # / ## 都输出成 h2（页面已有 h1），
+   编辑区里的 h1 也按同一套 h2 样式显示，保证「标题 1」所见即所得 */
+.ed-content h1 {
+    font-family: var(--font-sans);
+    font-size: calc(1.4rem * var(--article-scale, 1));
+    font-weight: 600;
+    margin: 0.8em 0;
+    letter-spacing: -0.01em;
+}
+
+.ed-content a {
+    cursor: pointer;
+}
+
+.ed-content img {
+    cursor: pointer;
+}
+
+/* 兜底：正常插入 / 导入的图片都会被提到编辑区顶层（块级，和博客一致）；
+   如果有图片仍被编辑操作塞在段落 / 列表里，改成行内块，避开 Chrome
+   contenteditable「块级图片后打字光标跳到编辑区外」的 bug */
+.ed-content p img,
+.ed-content div img,
+.ed-content li img,
+.ed-content blockquote img {
+    display: inline-block;
+    margin: 0.8em auto;
+}
+
+/* 图片选中框 / 右下角拖拽手柄 / 上方尺寸条（fixed 浮层，不改正文 DOM） */
+.ed-img-outline {
+    position: fixed;
+    z-index: 65;
+    border: 2px solid var(--color-accent);
+    border-radius: 6px;
+    pointer-events: none;
+    box-sizing: border-box;
+}
+
+.ed-img-outline[hidden] {
+    display: none;
+}
+
+.ed-img-handle {
+    position: fixed;
+    z-index: 70;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid var(--color-bg);
+    border-radius: 50%;
+    background: var(--color-accent);
+    color: var(--color-bg);
+    box-shadow: var(--shadow-sm);
+    cursor: nwse-resize;
+    touch-action: none;
+    user-select: none;
+}
+
+.ed-img-handle[hidden] {
+    display: none;
+}
+
+.ed-img-handle svg {
+    display: block;
+    pointer-events: none;
+}
+
+.ed-img-toolbar {
+    position: fixed;
+    z-index: 70;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 8px 0 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 9px;
+    background: var(--color-bg);
+    color: var(--color-text-secondary);
+    box-shadow: var(--shadow-md);
+    font-size: 12px;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.ed-img-toolbar[hidden] {
+    display: none;
+}
+
+.ed-img-width-input {
+    width: 62px;
+    height: 24px;
+    padding: 0 5px;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-surface);
+    color: var(--color-text-primary);
+    font-family: inherit;
+    font-size: 12px;
+    outline: none;
+}
+
+.ed-img-width-input:focus {
+    border-color: var(--color-accent);
+}
+
+.ed-img-toolbar .ed-text-btn {
+    padding: 3px 6px;
+}
+
+body.is-img-resizing {
+    cursor: nwse-resize;
+    user-select: none;
+}
+
+/* ==================== 底部状态栏 ==================== */
+.ed-statusbar {
+    position: sticky;
+    bottom: 0;
+    z-index: 28;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    min-height: 48px;
+    padding: 8px 18px;
+    background: var(--color-bg);
+    border-top: 1px solid var(--color-border);
+}
+
+.ed-status {
+    flex: 1 1 160px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.78rem;
+    color: var(--color-text-tertiary);
+}
+
+.ed-status.is-error {
+    color: var(--ed-danger);
+}
+
+.ed-count {
+    font-size: 0.78rem;
+    color: var(--color-text-secondary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.ed-status-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+
+/* ==================== 编辑器专属右键菜单 ====================
+   外观复用 css/style.css 的 .ctx-menu / .post-menu-item（和站内右键菜单一致），
+   这里只补禁用项与分组分隔线。 */
+.ed-ctx .post-menu-item:disabled {
+    opacity: 0.36;
+    cursor: default;
+}
+
+.ed-ctx .post-menu-item:disabled:hover,
+.ed-ctx .post-menu-item:disabled:focus-visible,
+.ed-ctx .post-menu-item:disabled:active {
+    background: transparent;
+}
+
+.ed-ctx .post-menu-item:disabled i {
+    color: var(--color-text-tertiary);
+}
+
+.ed-ctx-sep {
+    height: 1px;
+    margin: 5px 6px;
+    background: var(--color-divider);
+}
+
+/* ==================== 导出 / 复制结果提示 ====================
+   固定在右下角、底部状态栏上方：导出成功 / 失败 / 复制的反馈都走这里，
+   比状态栏里那行小字显眼。底色 / 描边随深浅色切换，图标是内联 SVG 圆片。 */
+.ed-toast {
+    position: fixed;
+    right: 20px;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    z-index: 80;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    width: max-content;
+    max-width: min(420px, calc(100vw - 28px));
+    padding: 11px 10px 11px 13px;
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    box-shadow: var(--shadow-md), 0 2px 6px rgba(15, 23, 42, 0.06);
+    color: var(--color-text-primary);
+    pointer-events: auto;
+}
+
+[data-theme="dark"] .ed-toast {
+    background: var(--color-surface);
+    border-color: rgba(255, 255, 255, 0.1);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.ed-toast[hidden] {
+    display: none;
+}
+
+.ed-toast.is-show {
+    animation: edToastIn 0.3s var(--ease-out) both;
+}
+
+.ed-toast.is-leaving {
+    animation: edToastOut 0.2s ease both;
+}
+
+.ed-toast-icon {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-top: 1px;
+    border-radius: 50%;
+    background: var(--ed-ok-soft);
+    color: var(--ed-ok);
+}
+
+.ed-toast-icon svg {
+    display: block;
+    width: 15px;
+    height: 15px;
+    fill: currentColor;
+}
+
+.ed-toast-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.ed-toast-title {
+    font-size: 0.86rem;
+    font-weight: 600;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.ed-toast-detail {
+    font-size: 0.76rem;
+    line-height: 1.5;
+    color: var(--color-text-tertiary);
+    overflow-wrap: anywhere;
+}
+
+.ed-toast-detail:empty {
+    display: none;
+}
+
+.ed-toast-close {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin: -1px -2px 0 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--color-text-tertiary);
+    font-size: 1.05rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ed-toast-close:hover {
+        background: var(--color-tag-bg);
+        color: var(--color-text-primary);
+    }
+}
+
+.ed-toast.is-error {
+    border-color: rgba(178, 43, 43, 0.32);
+}
+
+.ed-toast.is-error .ed-toast-icon {
+    background: var(--ed-danger-soft);
+    color: var(--ed-danger);
+}
+
+[data-theme="dark"] .ed-toast.is-error {
+    border-color: rgba(248, 81, 73, 0.42);
+}
+
+@keyframes edToastIn {
+    from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes edToastOut {
+    from {
+        opacity: 1;
+        transform: translateY(0);
+    }
+    to {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+}
+
+/* ==================== Markdown 源码面板 ==================== */
+.ed-mdpanel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 45;
+    max-height: 46vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--color-bg);
+    border-top: 1px solid var(--color-border);
+    box-shadow: var(--shadow-lg);
+    animation: edPanelIn var(--dur-2) var(--ease-out) both;
+}
+
+.ed-mdpanel[hidden] {
+    display: none;
+}
+
+.ed-mdpanel-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 18px;
+    border-bottom: 1px solid var(--color-divider);
+}
+
+.ed-mdpanel-title {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--color-text-secondary);
+}
+
+.ed-mdpanel-pre {
+    flex: 1;
+    margin: 0;
+    padding: 14px 18px 20px;
+    overflow: auto;
+    background: var(--color-surface);
+    color: var(--color-text-primary);
+    font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+    font-size: 0.8rem;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+@keyframes edPanelIn {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* ==================== 链接 / 图片弹窗 ====================
+   外观对齐 404.html 的「获取联系」浮窗：18px 大圆角、细描边、大投影、
+   头部分隔线 + 圆形 SVG 关闭键；窄屏（≤640px）变成底部上滑的 bottom sheet。 */
+.ed-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    box-sizing: border-box;
+    width: min(440px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+    max-height: min(760px, calc(100dvh - 48px));
+    padding: 0;
+    border: 1px solid var(--color-border);
+    border-radius: 18px;
+    background: var(--color-bg);
+    color: var(--color-text-primary);
+    box-shadow: 0 32px 80px rgba(0, 0, 0, 0.26);
+    overflow: hidden;
+}
+
+.ed-dialog::backdrop {
+    background: rgba(24, 24, 22, 0.44);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+    animation: edDialogFade 0.24s ease both;
+}
+
+.ed-dialog[open] {
+    display: flex;
+    flex-direction: column;
+    animation: edDialogRise 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ed-dialog.is-closing {
+    pointer-events: none;
+    animation: edDialogFall 0.2s ease both;
+}
+
+.ed-dialog.is-closing::backdrop {
+    animation: edDialogFadeOut 0.2s ease both;
+}
+
+@keyframes edDialogRise {
+    from {
+        opacity: 0;
+        transform: translateY(16px) scale(0.982);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes edDialogFall {
+    from {
+        opacity: 1;
+        transform: none;
+    }
+    to {
+        opacity: 0;
+        transform: translateY(10px) scale(0.99);
+    }
+}
+
+@keyframes edDialogFade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes edDialogFadeOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+
+.ed-form {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.ed-dialog-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 14px 13px 22px;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.ed-dialog-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+}
+
+/* 关闭键：和 404 联系浮窗一致的圆形按钮 + 内联 SVG 叉 */
+.ed-dialog-close {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: var(--color-text-tertiary);
+}
+
+.ed-dialog-close svg {
+    display: block;
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ed-dialog-close:hover {
+        background: rgba(0, 0, 0, 0.06);
+        color: var(--color-text-primary);
+    }
+    [data-theme="dark"] .ed-dialog-close:hover {
+        background: rgba(255, 255, 255, 0.1);
+    }
+}
+
+.ed-dialog-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    flex: 1;
+    min-height: 0;
+    padding: 16px 22px 6px;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.ed-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.ed-field-label {
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--color-text-secondary);
+}
+
+.ed-input {
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--color-border);
+    border-radius: 9px;
+    background: var(--color-surface);
+    color: var(--color-text-primary);
+    font-family: inherit;
+    font-size: 0.88rem;
+    outline: none;
+    transition: border-color var(--transition-fast);
+}
+
+.ed-input::placeholder {
+    color: var(--color-text-tertiary);
+}
+
+.ed-input:focus {
+    border-color: var(--color-accent);
+}
+
+.ed-field-error {
+    margin: 0;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    color: var(--ed-danger);
+}
+
+.ed-field-error:empty {
+    display: none;
+}
+
+.ed-field-hint {
+    margin: 0;
+    font-size: 0.75rem;
+    line-height: 1.65;
+    color: var(--color-text-tertiary);
+}
+
+/* 链接弹窗里的「跳转确认框文案」折叠区：默认收起，自定义过文案的链接打开时自动展开 */
+.ed-link-confirm {
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-surface);
+}
+
+.ed-link-confirm-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    list-style: none;
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    user-select: none;
+}
+.ed-link-confirm-summary::-webkit-details-marker {
+    display: none;
+}
+
+.ed-link-confirm-summary:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 10px;
+}
+
+.ed-link-confirm-arrow {
+    display: inline-flex;
+    color: var(--color-text-tertiary);
+    transition: transform var(--transition-fast);
+}
+
+.ed-link-confirm[open] .ed-link-confirm-arrow {
+    transform: rotate(180deg);
+}
+
+.ed-link-confirm-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 2px 12px 12px;
+}
+
+.ed-link-confirm-body .ed-input {
+    background: var(--color-bg);
+}
+
+.ed-dialog-actions {
+    flex: none;
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 16px 22px 20px;
+}
+
+.ed-dialog-actions .ed-btn {
+    height: 34px;
+    padding: 0 16px;
+}
+
+/* ==================== 站内确认弹窗（替代浏览器 confirm） ==================== */
+.ed-confirm {
+    width: min(420px, calc(100vw - 32px));
+}
+
+.ed-confirm-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 26px 24px 6px;
+    text-align: center;
+}
+
+.ed-confirm-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin-bottom: 4px;
+    border-radius: 50%;
+    background: var(--color-tag-bg);
+    color: var(--color-text-secondary);
+}
+
+.ed-confirm.is-danger .ed-confirm-icon {
+    background: var(--ed-danger-soft);
+    color: var(--ed-danger);
+}
+
+.ed-confirm-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.45;
+}
+
+.ed-confirm-desc {
+    margin: 0;
+    font-size: 0.84rem;
+    line-height: 1.65;
+    color: var(--color-text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.ed-confirm-actions {
+    padding-top: 18px;
+}
+
+/* ==================== 文章目录列表（桌面左栏 / 窄屏底部面板共用） ====================
+   每篇是一张「小纸片」：和编辑区纸张同为 --color-bg 底色、细描边、14px 圆角；
+   当前文章左侧一条 3px 主题色指示条 + 反色「当前」角标，悬停只加深描边。 */
+.ed-postlist {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+/* 空列表 / 读取中 / 无本地接口的提示：虚线框，和「插入图片」上传区同一套语言 */
+.ed-postlist-empty {
+    margin: 2px 0 0;
+    padding: 22px 14px;
+    border: 1px dashed var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-bg);
+    text-align: center;
+    font-size: 0.78rem;
+    line-height: 1.7;
+    color: var(--color-text-tertiary);
+}
+
+.ed-postrow {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    flex: none;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-bg);
+    transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.ed-postrow.is-current {
+    border-color: var(--ed-border-strong);
+    background: var(--color-tag-bg);
+}
+
+/* 当前文章的左侧色条：不贴圆角、上下各留 11px，像夹在纸片边上的书签 */
+.ed-postrow.is-current::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 11px;
+    bottom: 11px;
+    width: 3px;
+    border-radius: 999px;
+    background: var(--color-accent);
+}
+
+.ed-postrow-open {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    padding: 10px 10px 10px 14px;
+    border: none;
+    border-radius: var(--radius-card) 0 0 var(--radius-card);
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.ed-postrow-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+}
+
+.ed-postrow-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.86rem;
+    font-weight: 500;
+    line-height: 1.45;
+    color: var(--color-text-primary);
+}
+
+.ed-postrow.is-current .ed-postrow-title {
+    font-weight: 600;
+}
+
+/* 当前文章角标：主题色底 + 反色字，和「导出 .md」主按钮同一组配色 */
+.ed-postrow-badge {
+    flex: none;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--color-bg);
+    color: var(--color-text-tertiary);
+    font-size: 0.68rem;
+    line-height: 1.7;
+    white-space: nowrap;
+}
+
+.ed-postrow.is-current .ed-postrow-badge {
+    background: var(--color-accent);
+    color: var(--color-bg);
+}
+
+.ed-postrow-meta {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.72rem;
+    line-height: 1.4;
+    color: var(--color-text-tertiary);
+    font-variant-numeric: tabular-nums;
+}
+
+.ed-postrow-del {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    border: none;
+    border-left: 1px solid var(--color-divider);
+    border-radius: 0 var(--radius-card) var(--radius-card) 0;
+    background: transparent;
+    color: var(--color-text-tertiary);
+    cursor: pointer;
+    transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.ed-postrow-del svg {
+    display: block;
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.ed-postrow-del:focus-visible,
+.ed-postrow-open:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ed-postrow:hover {
+        border-color: var(--ed-border-strong);
+    }
+
+    .ed-postrow-del:hover {
+        background: var(--ed-danger-soft);
+        color: var(--ed-danger);
+    }
+
+    .ed-postrow.is-current .ed-postrow-open:hover {
+        background: transparent;
+    }
+}
+
+/* 图片弹窗：本地图片 / 图片链接两个页签 + 上传区 */
+.ed-dialog-wide {
+    width: min(480px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+}
+
+.ed-tabs {
+    align-self: flex-start;
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 9px;
+    background: var(--color-tag-bg);
+}
+
+.ed-tab {
+    height: 28px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.ed-tab.is-active {
+    background: var(--color-bg);
+    color: var(--color-text-primary);
+    box-shadow: var(--shadow-xs);
+}
+
+.ed-tab:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+.ed-tabpanel[hidden] {
+    display: none;
+}
+
+.ed-upload {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 14px;
+    border: 1px dashed var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.ed-upload.is-dragover {
+    border-color: var(--color-accent);
+    background: var(--color-tag-bg);
+}
+
+.ed-upload-hint {
+    margin: 0;
+    font-size: 0.75rem;
+    line-height: 1.65;
+    color: var(--color-text-tertiary);
+}
+
+.ed-upload-hint code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--color-tag-bg);
+    color: var(--color-text-secondary);
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 0.72rem;
+}
+
+.ed-image-preview {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg);
+}
+
+.ed-image-preview[hidden] {
+    display: none;
+}
+
+.ed-image-preview img {
+    flex: none;
+    width: 52px;
+    height: 52px;
+    object-fit: cover;
+    border-radius: 7px;
+    background: var(--color-tag-bg);
+}
+
+.ed-image-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.75rem;
+    color: var(--color-text-secondary);
+}
+
+.ed-image-meta span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ed-image-meta .ed-text-btn {
+    align-self: flex-start;
+    padding-left: 0;
+}
+
+/* 窄屏弹窗对齐 404 联系浮窗：贴底上滑的 bottom sheet（≤640px） */
+@media (max-width: 640px) {
+    .ed-dialog {
+        inset: auto 0 0 0;
+        margin: 0;
+        width: 100%;
+        max-width: 100%;
+        max-height: 88dvh;
+        border-radius: 20px 20px 0 0;
+        border-bottom: 0;
+        box-shadow: 0 -12px 44px rgba(0, 0, 0, 0.22);
+    }
+
+    .ed-dialog[open] {
+        animation-name: edDialogSheetIn;
+        animation-duration: 0.46s;
+        animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+    }
+
+    .ed-dialog.is-closing {
+        animation-name: edDialogSheetOut;
+        animation-duration: 0.22s;
+        animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+    }
+
+    .ed-dialog-wide {
+        width: 100%;
+        max-width: 100%;
+    }
+
+    .ed-dialog-head {
+        padding: 13px 12px 13px 16px;
+    }
+
+    .ed-dialog-body {
+        padding-left: 16px;
+        padding-right: 16px;
+    }
+
+    .ed-dialog-actions {
+        gap: 10px;
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    }
+
+    /* 底部弹窗的操作按钮：左右平分整行、高度 ≥44px，方便手指点按 */
+    .ed-dialog-actions .ed-btn {
+        flex: 1 1 0;
+        height: 44px;
+        min-width: 0;
+        padding: 0 12px;
+        font-size: 0.9rem;
+        border-radius: 10px;
+    }
+
+    .ed-confirm-body {
+        padding: 24px 18px 4px;
+    }
+}
+
+@keyframes edDialogSheetIn {
+    from { transform: translateY(100%); }
+    to { transform: none; }
+}
+
+@keyframes edDialogSheetOut {
+    from { transform: none; }
+    to { transform: translateY(100%); }
+}
+
+/* 目录底部面板（≤760px）：上滑 / 下滑 + 遮罩淡入淡出，对应 404.html 联系浮窗的 contactSheetIn / Out / Fade */
+@keyframes edPostsSheetIn {
+    from { transform: translateY(100%); }
+    to { transform: none; }
+}
+
+@keyframes edPostsSheetOut {
+    from { transform: none; }
+    to { transform: translateY(100%); }
+}
+
+@keyframes edPostsFade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes edPostsFadeOut {
+    from { opacity: 1; }
+    to { opacity: 0; }
+}
+
+/* ==================== 窄屏 ==================== */
+@media (max-width: 760px) {
+    .ed-topbar {
+        padding: 0 12px;
+    }
+
+    /* ---------- 文章目录：底部上滑面板 ----------
+       对齐 404.html「获取联系」浮窗的移动端做法：贴底、上圆角 20px、背后半透明模糊遮罩、
+       标题栏（15px 标题 + 32px 圆形关闭键），上滑 0.46s cubic-bezier(.32,.72,0,1)（--ease-drawer），
+       收起 0.22s cubic-bezier(.4,0,1,1)（--ease-exit）；都走 @keyframes，
+       收起由 JS 加 is-postsbar-closing 播完退场动画再挂 is-postsbar-collapsed 隐藏 */
+    .ed-postsbackdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 55;
+        background: rgba(24, 24, 22, 0.44);
+        -webkit-backdrop-filter: blur(3px);
+        backdrop-filter: blur(3px);
+        animation: edPostsFade 0.24s ease both;
+    }
+
+    .ed-app.is-postsbar-collapsed .ed-postsbackdrop {
+        display: none;
+    }
+
+    .ed-app.is-postsbar-closing .ed-postsbackdrop {
+        animation: edPostsFadeOut 0.2s ease both;
+    }
+
+    .ed-postsbar {
+        left: 0;
+        right: 0;
+        top: auto;
+        bottom: 0;
+        width: auto;
+        max-height: 88vh;
+        max-height: 88dvh;
+        z-index: 56;
+        display: flex;
+        flex-direction: column;
+        border: 1px solid var(--color-border);
+        border-bottom: 0;
+        border-radius: 20px 20px 0 0;
+        background: var(--color-bg);
+        box-shadow: 0 -12px 44px rgba(0, 0, 0, 0.22);
+        transition: none;
+        animation: edPostsSheetIn 0.46s var(--ease-drawer) both;
+    }
+
+    .ed-app.is-postsbar-collapsed .ed-postsbar {
+        display: none;
+    }
+
+    .ed-app.is-postsbar-closing .ed-postsbar {
+        animation: edPostsSheetOut 0.22s var(--ease-exit) both;
+    }
+
+    .ed-postsbar-inner {
+        width: 100%;
+        min-width: 0;
+        height: auto;
+        flex: 1;
+        min-height: 0;
+        max-height: 100%;
+    }
+
+    .ed-postsbar-top {
+        padding: 0;
+    }
+
+    /* 标题栏：和 404 联系浮窗的 .contact-panel-head 同尺寸（13px 12px 13px 16px + 底部分隔线） */
+    .ed-postsbar-head {
+        gap: 10px;
+        padding: 13px 12px 13px 16px;
+        border-bottom: 1px solid var(--color-border);
+    }
+
+    .ed-postsbar-title {
+        font-size: 15px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+    }
+
+    .ed-postsbar-tools {
+        gap: 4px;
+    }
+
+    /* 刷新 / 关闭：32px 圆形按钮（图标尺寸沿用桌面规则） */
+    .ed-postsbar-tools .ed-icon-btn {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+    }
+
+    .ed-postsbar-ic-collapse {
+        display: none;
+    }
+
+    .ed-postsbar-ic-close {
+        display: block;
+    }
+
+    .ed-postsbar-hint {
+        padding: 10px 16px 0;
+    }
+
+    .ed-postsbar .ed-postlist {
+        padding: 12px 12px calc(18px + env(safe-area-inset-bottom, 0px));
+        gap: 8px;
+    }
+
+    /* 列表卡片对齐联系页的卡片（--color-surface 底 + 细描边），行高和删除键放大到方便手指点按 */
+    .ed-postrow,
+    .ed-postlist-empty {
+        background: var(--color-surface);
+    }
+
+    .ed-postrow.is-current {
+        background: var(--color-tag-bg);
+    }
+
+    .ed-postrow-open {
+        gap: 4px;
+        padding: 12px 12px 12px 15px;
+    }
+
+    .ed-postrow-title {
+        font-size: 0.92rem;
+    }
+
+    .ed-postrow-meta {
+        font-size: 0.75rem;
+    }
+
+    .ed-postrow-del {
+        width: 50px;
+    }
+
+    .ed-postrow-del svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    /* 面板盖在正文上，主区不让位 */
+    .ed-app:not(.is-postsbar-collapsed) .ed-workspace {
+        padding-left: 10px;
+    }
+
+    .ed-ribbon .ed-group {
+        padding: 6px 8px 4px;
+    }
+
+    .ed-group-label {
+        font-size: 10px;
+    }
+
+    .ed-style {
+        min-width: 50px;
+        height: 42px;
+        padding: 3px 5px;
+    }
+
+    .ed-style-name {
+        font-size: 9px;
+    }
+
+    /* 链接 / 取消链接：窄屏没有悬停提示和右键菜单，按钮改成「图标 + 文字」并加大触控面积，
+       避免两个相近的链条图标点错；分组标题「链接」被按钮文字取代，隐藏掉省高度 */
+    .ed-group-link .ed-tool {
+        flex-direction: column;
+        gap: 2px;
+        width: 54px;
+        height: 46px;
+    }
+
+    .ed-group-link .ed-tool svg {
+        width: 17px;
+        height: 17px;
+    }
+
+    .ed-group-link .ed-tool-caption {
+        display: block;
+    }
+
+    .ed-group-link .ed-group-label {
+        display: none;
+    }
+
+    .ed-workspace {
+        padding: 14px 10px 40px;
+    }
+
+    .ed-paper {
+        padding: 28px 20px 44px;
+        border-radius: var(--radius-md);
+    }
+
+    .ed-title-input {
+        margin-bottom: 16px;
+        font-size: 1.5rem;
+    }
+
+    .ed-statusbar {
+        gap: 6px 10px;
+        padding: 8px 12px;
+    }
+
+    .ed-toast {
+        right: 12px;
+        left: 12px;
+        bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+        max-width: none;
+    }
+
+    .ed-status {
+        flex-basis: 100%;
+        order: 1;
+    }
+
+    .ed-count {
+        order: 2;
+    }
+
+    .ed-status-actions {
+        order: 2;
+        margin-left: auto;
+    }
+
+    .ed-mdpanel {
+        max-height: 55vh;
+    }
+}
+
+/* 窄屏面板的圆形按钮：悬停和 404 联系浮窗关闭键一致（浅灰圆底；深色一层淡白），
+   覆盖上面通用的方形 tag-bg 悬停 */
+@media (max-width: 760px) and (hover: hover) and (pointer: fine) {
+    .ed-postsbar-tools .ed-icon-btn:hover {
+        background: rgba(0, 0, 0, 0.06);
+        color: var(--color-text-primary);
+    }
+
+    html[data-theme="dark"] .ed-postsbar-tools .ed-icon-btn:hover {
+        background: rgba(255, 255, 255, 0.1);
+    }
+}
+
+@media (max-width: 420px) {
+    .ed-topbar-actions .ed-btn {
+        padding: 0 8px;
+        font-size: 0.78rem;
+    }
+
+    .ed-statusbar {
+        padding-bottom: 12px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ed-app *,
+    .ed-dialog,
+    .ed-dialog::backdrop,
+    .ed-mdpanel,
+    .ed-popover,
+    .ed-toast {
+        animation: none !important;
+        transition: none !important;
+    }
+}

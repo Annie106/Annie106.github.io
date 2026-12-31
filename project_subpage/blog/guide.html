@@ -970,6 +970,7 @@
 ├── README.md                ← 说明书，不影响网页
 ├── AGENTS.md                ← 给 AI 助手看的项目约定，不影响网页
 ├── open-md.bat              ← 双击写新文章（问标题和标签）
+├── editor/                  ← 文章编辑器（发布在 /editor，隐藏入口、不访问不加载，见 6.22）
 ├── 重新构建.bat             ← 双击重新构建（也可开「持续监听」）
 ├── check-icons.bat          ← 双击检查图标名
 ├── .gitignore               ← 让 Git 忽略 dist/ 等产物
@@ -982,7 +983,7 @@
 │   ├── minify.js            ← 压缩 dist/ 里的 JS 和 CSS（需要 npm install）
 │   ├── build-critical-css.js ← 非首页静态页内联首屏关键 CSS，完整样式改异步加载
 │   ├── build-watch.js       ← 「重新构建.bat」背后的构建与监听
-│   ├── serve.js             ← 本地预览 dist/（带 CORS 头）
+│   ├── serve.js             ← 本地预览 dist/（带 CORS 头 + /editor 本地保存接口）
 │   ├── new-post.js          ← 新建 / 导入文章（open-md.bat 调它）
 │   ├── build-feed.js        ← 从文章数据生成 feed.xml
 │   ├── check-icons.js       ← 检查图标名写错、CDN 残留
@@ -1276,6 +1277,8 @@ pinned: false
 - 列表项一
 - 列表项二</code></pre>
 
+                <p>不想手写 Markdown 也可以用可视化编辑器，地址是 <code>http://localhost:8000/editor</code>（隐藏页面，用法见 6.22）。</p>
+
                 <p>改完跑一次 <code>node tools/build-posts-data.js</code>（或直接 <code>npm run build</code>），它会把所有 md 合成 <code>js/posts-data.js</code>。<strong>那个 JS 是生成物，不要手改</strong>，手改会在下次生成时被覆盖。各字段的意思：</p>
                 <ul>
                     <li><code>id</code>：文章编号，<strong>不能跟别的文章重复</strong></li>
@@ -1284,7 +1287,7 @@ pinned: false
                     <li><code>pinned</code>：写 <code>true</code> 就是置顶</li>
                     <li><code>updated</code>：可选。填最近一次改这篇的日期（格式同 <code>date</code>）。写了之后，文章卡片和详情页的日期都优先显示它，详情页还会在下面补一行「发布于 原发布日」；不写、或跟 <code>date</code> 一样就只显示 <code>date</code>。首页排序、时间线和归档分组也用这个日期算</li>
                     <li><code>isPublic</code>：可选。设为 <code>false</code> 后，文章详情区域会嵌入 <code>project_subpage/blog/article_unavailable.html</code>（“当前文章不对外开放”），并隐藏文章标题、元信息和正文；页面上的「查看可能原因」会打开同目录的原因清单。改为 <code>true</code> 或删掉此字段即可重新开放。没有设置时默认开放</li>
-                    <li>正文：<code>---</code> 之后的部分就是 Markdown 正文，支持标题、列表、引用、代码块、表格和行内 HTML；需要给链接加 <code>data-confirm-leave</code> 这类属性时，直接写 <code>&lt;a&gt;</code></li>
+                    <li>正文：<code>---</code> 之后的部分就是 Markdown 正文，支持标题、列表、引用、代码块、表格和行内 HTML；站外链接写成 <code>[文字](https://…)</code> 就会自动带跳转确认框和新标签页，想自定义确认文案或站点名时直接写 <code>&lt;a data-confirm-leave="…"&gt;</code></li>
                     <li><code>embeddedPage</code>：填相对路径如 <code>project_subpage/projects/xxx/index.html</code>（front matter 里是纯文本，不写引号），这篇文章会把那个网页嵌进来显示；内嵌页的坑见 6.8</li>
                     <li><code>externalPage</code>：填路径，点文章直接跳过去。跟上面那个二选一</li>
                 </ul>
@@ -1749,7 +1752,7 @@ html:not(.is-touch-input) .options:hover {
    data-confirm-leave="RSS 订阅源"
    data-confirm-title="打开 RSS 订阅源"
    data-confirm-desc="地址可以直接粘进阅读器订阅；继续会打开原始 XML。"&gt;RSS&lt;/a&gt;</code></pre>
-                <p>文章正文（<code>posts/*.md</code>）里也能用，<strong>不用另外引脚本</strong> —— 文章页由 <code>index.html</code> 生成，那页已经引了。只是 Markdown 的 <code>[文字](链接)</code> 语法加不了自定义属性，得直接写 HTML：</p>
+                <p>文章正文（<code>posts/*.md</code>）里也能用，<strong>不用另外引脚本</strong> —— 文章页由 <code>index.html</code> 生成，那页已经引了。正文里按 Markdown 写法的站外链接（<code>[文字](https://…)</code>）渲染时会自动补上 <code>target="_blank"</code>、<code>rel="noopener noreferrer"</code> 和 <code>data-confirm-leave="域名"</code>，不用手写 <code>&lt;a&gt;</code>，点下去同样先问「即将前往 域名」；站内链接（<code>/posts/…</code>、<code>#锚点</code>、相对路径）不补，直接跳转。只有想自定义文案（<code>data-confirm-title</code> / <code>data-confirm-desc</code>）或把站点名写成中文（如「百度网盘」）时，才需要直接写 HTML（用文章编辑器时不用手写：链接弹窗里「跳转确认框文案（可选）」填站点名称 / 标题 / 说明，导出会自动写成内联 <code>&lt;a&gt;</code>）：</p>
                 <pre><code>详情见 &lt;a href="https://github.com/Annie106" target="_blank" rel="noopener noreferrer" data-confirm-leave="GitHub"&gt;GitHub&lt;/a&gt; 页面。</code></pre>
                 <p>列表里同样可以（<code>- 下载：&lt;a … data-confirm-leave="百度网盘"&gt;百度网盘&lt;/a&gt;</code>）。</p>
                 <p>别让这一行以 <code>&lt;</code> 开头：渲染器把「以 <code>&lt;</code> 开头的一行」原样输出、不包 <code>&lt;p&gt;</code>，和上下文的间距会跟别的段落不一样。属性最好也一行写完。</p>
@@ -1764,6 +1767,33 @@ html:not(.is-touch-input) .options:hover {
                     <p>本页会被嵌在文章里显示，弹窗会自动挂到外层页面上，不会跑到半篇文章以外。</p>
                     <p>样式在 <code>css/style.css</code> 的「离开本站前的确认弹窗」一节，页面正常引了 <code>style.css</code> 就有，不用另加。</p>
                 </div>
+
+                <!-- 6.22 文章编辑器 -->
+                <h3 class="guide-subtitle">
+                    <i class="ri-article-line"></i>
+                    6.22 用文章编辑器写文章（隐藏入口）
+                </h3>
+                <p>不想手写 Markdown 时，可以用站点自带的文章编辑器。本地预览地址是 <strong><code>http://localhost:8000/editor</code></strong>；线上部署后是 <code>https://annie106.github.io/editor</code>。它是隐藏页面：导航、页脚、卡片里都没有入口，其他页面也不引用它的样式和脚本，<strong>不访问就不会加载</strong>，不会拖慢首页；页面带 <code>noindex</code>，不进 sitemap。</p>
+                <p>本地打开的方式：先构建出 <code>dist/</code>（<code>npm run build</code>），再起指向 <code>dist/</code> 的本地服务器（<code>node tools/serve.js</code>，默认就是 <code>http://localhost:8000</code>），然后访问 <code>http://localhost:8000/editor</code>。</p>
+                <ul>
+                    <li><strong>导出直接写进 posts/</strong>：本地预览服务器提供 <code>/__editor/status</code>、<code>/__editor/save</code>、<code>/__editor/posts</code>、<code>/__editor/post</code>、<code>/__editor/delete</code> 接口时，点「导出 .md」或按 <span class="guide-kbd">Ctrl</span> + <span class="guide-kbd">S</span> 会把文件直接存进仓库 <code>posts/</code>（文件名按 <code>NN-标题.md</code>，同名会先弹站内确认再覆盖），右下角弹出「已导出到 posts/…」提示。线上是纯静态站点、没有这些接口，导出会改为浏览器下载 <code>.md</code>，目录与删除也不可用。</li>
+                    <li><strong>所见即所得</strong>：编辑区直接用博客文章正文的排版和 860px 正文宽度，<code>images/a.png</code> 这类相对路径的预览效果和博客一致。</li>
+                    <li><strong>编辑功能</strong>：加粗 / 斜体 / 下划线 / 删除线 / 行内代码、标题 1~3、引用、列表、分割线、撤销重做；字体下拉，字号数字输入框（输入 8–200 px，回车或失焦生效，留空恢复默认）+ 旁边的 A^ / A_v 按钮按档增大 / 减小（快捷键 <span class="guide-kbd">Ctrl</span>+<span class="guide-kbd">]</span> / <span class="guide-kbd">Ctrl</span>+<span class="guide-kbd">[</span>）；彩色字迹与文字高光（点主按钮直接用当前颜色，点旁边小箭头才换色）；插入链接（点正文里的链接会弹站内的「即将前往」确认框），弹窗里「跳转确认框文案（可选）」还能改站点名称 / 标题 / 说明（对应 <code>data-confirm-leave</code> / <code>data-confirm-title</code> / <code>data-confirm-desc</code>，留空用默认文案），改过文案的链接导出为内联 HTML <code>&lt;a&gt;</code>，没改的仍是 <code>[文字](链接)</code>；插入本地图片（非链接形式限 50KB，base64 内嵌）或图片链接（不限大小），图片可拖动手柄 / 填宽度调尺寸、可还原。</li>
+                    <li><strong>文章信息</strong>：标题框下方的日期、标签、文章 ID、置顶、简介会写成 front matter（<code>id / title / date / excerpt / tags / pinned</code>）。文章 ID 按当前博客文章顺序自动填写（现有文章最大 id + 1，打开已有 <code>.md</code> 时显示文章自己的 id），只读展示、不能手动改。「打开 .md」可载入已有文章继续改，草稿会自动存在本机浏览器。</li>
+                    <li><strong>文章目录（左侧栏 / 窄屏底部面板，仅本地预览）</strong>：顶栏与工具栏保持全宽不动，编辑器左侧在工具栏下方默认展开文章目录（宽 280px；鼠标悬停目录上时滚轮只滚目录、不带动正文），自动读取服务器 <code>posts/</code> 里的全部 <code>.md</code>，按文章 id 倒序显示标题、<code>#id</code>、日期、标签（文件名见行的悬停提示），标题栏显示「共 N 篇」胶囊和「刷新 / 收起」图标键，可点刷新重读；当前文章左侧一条主题色竖条、反色「当前」角标。顶栏「目录」按钮或栏内「‹」按钮收起 / 展开：桌面端默认展开，手动收起 / 展开的选择记在本机浏览器；窄屏（≤760px）目录改成参考 404 页「获取联系」浮窗的底部上滑面板（上圆角 20px、标题栏是 15px 标题 + 32px 圆形刷新 / 关闭键、背后半透明模糊遮罩；上滑 0.46s / 收起 0.22s，点遮罩、×、Esc 可收起，打开时锁住背后滚动，点一行或当前文章即收起面板），每次进入都默认收起、不记选择（手机上点开文章收起面板不会影响桌面端；窗口宽度跨过 760px 时按各自布局切换状态）。点一行直接读进编辑区；每行右侧垃圾桶按钮删除文章：确认后把 <code>posts/xx.md</code> 移到仓库根目录的 <strong><code>回收站/</code></strong>（不是彻底删除，重名加时间戳；已加进 <code>.gitignore</code>，不会提交也不会发布）。线上 / 没有本地接口的服务器打开时，目录里提示不可用。</li>
+                    <li><strong>未导出修改提示与切换确认</strong>：当前文章改过（正文 / 标题 / 文章信息）后，底部状态栏出现琥珀色「● 有未导出的修改」，目录里当前文章角标变「当前 · 已修改」，导出成功后消失；此时从目录或「打开 .md」切换到别的文章会弹站内确认弹窗（按钮「放弃修改并切换」标红、默认焦点在取消），<strong>没改过就直接切换不弹窗</strong>。删除文章、覆盖已有 <code>.md</code>、新建清空也都会弹站内确认（危险操作标红）。</li>
+                    <li><strong>继续编辑已有文章</strong>：「打开 .md」可载入已有文章继续改，草稿会自动存在本机浏览器。</li>
+                    <li><strong>右键菜单</strong>：正文区右键有编辑器专属菜单（剪切 / 复制 / 粘贴纯文本 / 全选编辑区 / 插入链接 / 插入图片 / 复制 Markdown / 导出 .md）；右键点在链接上时，菜单顶部多出「编辑链接…」「复制链接地址」「取消链接」三项，直接改这条链接的文字、地址和确认框文案；页面空白处右键有导出 .md、复制 Markdown、Markdown 源码、切换深浅色、回到顶部。输入框和弹窗内保留浏览器原生菜单。</li>
+                    <li><strong>弹窗与移动端</strong>：插入链接 / 图片弹窗对齐 <code>404.html</code> 的「获取联系」浮窗——圆角面板、头部分隔线 + 圆形关闭键、模糊背板与进出场动画；窄屏（≤640px）变成底部上滑的面板，底部留安全区，操作按钮整行平分、高 44px。窄屏（≤760px）工具栏的「链接 / 取消」按钮改为图标 + 文字并加大触控面积，避免两个相近的链条图标点错。</li>
+                </ul>
+                <div class="guide-tip">
+                    <div class="guide-tip-title">
+                        <i class="ri-information-line"></i>
+                        保存之后记得重新构建
+                    </div>
+                    <p>导出只负责把 <code>.md</code> 写进 <code>posts/</code>，站点数据 <code>js/posts-data.js</code> 和静态页不会自己更新：重新跑一次 <code>npm run build</code> 并刷新，首页和文章页才会出现新文章。用普通静态服务器（不含上面那些本地接口）或线上访问时，导出只会下载 <code>.md</code>、目录与删除不可用；直接双击 <code>editor/index.html</code> 同理。</p>
+                </div>
+                <p>编辑器自己的文件在根目录 <code>editor/</code>：<code>index.html</code>（页面，用 <code>&lt;base href="../"&gt;</code> 把相对路径对到站点根）、<code>editor.css</code>、<code>editor.js</code>、<code>html-to-markdown.js</code>（把编辑区 DOM 转成 Markdown）。构建时 <code>build-site.js</code> 把它复制进 <code>dist/editor/</code>，<code>minify.js</code> 压缩它的 JS/CSS。</p>
             </div>
         </section>
 
@@ -1919,6 +1949,7 @@ node tools/build-critical-css.js</code></pre>
                 <p><code>build-posts-data.js</code> 先把 <code>posts/*.md</code> 合成 <code>js/posts-data.js</code>；接着 <code>build-site.js</code> 按白名单把文件复制进 <code>dist/</code>（会先清空它）；然后上网抓每篇文章的真实评论数（giscus，失败按 0 处理）；再给每篇文章生成 <code>dist/posts/&lt;id&gt;/</code> 静态页并写出 <code>sitemap.xml</code> 和 <code>robots.txt</code>；再把产物里的 JS/CSS 压掉注释和空白（gzip 大约省一半）；最后给非首页静态页（文章 / 歌曲 / 标签 / 电影）内联首屏关键 CSS，完整样式表改成异步加载，首屏不用再等整份 <code>style.css</code>。</p>
                 <p><strong>顺序不能变</strong>：<code>build-site.js</code> 那步会清空 <code>dist/</code>，所以它后面的步骤必须排在它之后；抓评论数要在压缩之前，否则数据文件不会被压；压缩要在复制 / 生成之后跑（否则压完又被复制覆盖），关键 CSS 内联又要排在压缩之后（切的是压过的样式）。嫌麻烦就 <code>npm run build</code>，它会先跑数据生成，再按顺序跑完这五条。</p>
                 <p>然后把静态服务器<strong>指向 <code>dist/</code> 这个文件夹</strong>（不是仓库根目录）再预览。这一点比以前重要：文章页只存在于 <code>dist/</code> 里，对着仓库根起服务器点进文章会 404。</p>
+                <p>构建完成后，除了看首页，还可以打开 <strong><code>http://localhost:8000/editor</code></strong> 使用文章编辑器（<code>node tools/serve.js</code> 默认就是 8000 端口）。它是隐藏页面、站内没有入口，不访问不会加载；本地预览时导出 <code>.md</code> 会直接写进仓库的 <code>posts/</code>。用法见 6.22。</p>
                 <p>这一步要装的东西列在这儿。<strong>访客的浏览器什么都不用装</strong>（站点是纯静态文件，运行时零依赖），只有「要在本地构建或部署」的人才需要下面这些：</p>
 
                 <div class="guide-table-wrap">

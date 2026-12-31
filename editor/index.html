@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<!-- 基准指向站内根 / 上一级：/editor/ 与 file:// 打开时，图片相对路径（images/a.png）都能像博客一样解析，
+     资源写成 css/style.css、editor/editor.js 这种「基准之后的路径」 -->
+<base href="../">
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>文章编辑器</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+
+<!-- 首帧前定主题，避免深色模式闪白。键名和站内 js/theme.js 一致，深浅跟着博客走 -->
+<script>
+    (function () {
+        var theme = 'light';
+        try {
+            var stored = localStorage.getItem('annie-theme');
+            if (stored === 'light' || stored === 'dark') theme = stored;
+            else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) theme = 'dark';
+        } catch (error) {}
+        document.documentElement.setAttribute('data-theme', theme);
+    })();
+</script>
+
+<!-- 基础变量、重置样式、跳转确认弹窗样式都来自站内主样式 -->
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="editor/editor.css">
+</head>
+<body>
+
+<div class="ed-app">
+    <header class="ed-topbar">
+        <div class="ed-brand">
+            <span class="ed-brand-mark" aria-hidden="true">Aa</span>
+            <div class="ed-brand-text">
+                <strong class="ed-brand-name">文章编辑器</strong>
+            </div>
+        </div>
+        <div class="ed-topbar-actions">
+            <button type="button" class="ed-btn ed-btn-ghost" id="btnPosts" aria-expanded="true" title="展开 / 收起文章目录">目录</button>
+            <button type="button" class="ed-btn ed-btn-ghost" id="btnOpen" title="打开本地已有的 .md 文件继续编辑">打开 .md</button>
+            <input type="file" id="fileInput" accept=".md,.markdown,text/markdown,text/plain" hidden>
+            <button type="button" class="ed-btn ed-btn-ghost" id="btnNew" title="清空当前内容，新建一篇">新建</button>
+            <button type="button" class="ed-icon-btn" id="btnTheme" aria-label="切换深浅色" title="切换深浅色">
+                <svg class="ed-icon ed-icon-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M13.4 9.7A5.8 5.8 0 0 1 6.3 2.6a5.8 5.8 0 1 0 7.1 7.1Z"/>
+                </svg>
+                <svg class="ed-icon ed-icon-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+                    <circle cx="8" cy="8" r="2.9"/>
+                    <path d="M8 1.6v1.5M8 12.9v1.5M1.6 8h1.5M12.9 8h1.5M3.5 3.5l1 1M11.5 11.5l1 1M12.5 3.5l-1 1M4.5 11.5l-1 1"/>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <div class="ed-body">
+        <!-- 文章目录：桌面端是工具栏下方的固定左栏（可收起）；≤760px 参考 404.html「获取联系」浮窗，
+             变成贴底上滑的面板（标题栏 + 圆形关闭键 + 模糊遮罩），遮罩 / × / Esc 收起 -->
+        <aside class="ed-postsbar" id="postsBar" aria-label="文章目录" tabindex="-1">
+            <div class="ed-postsbar-inner">
+                <div class="ed-postsbar-top">
+                    <div class="ed-postsbar-head">
+                        <strong class="ed-postsbar-title">文章目录</strong>
+                        <span class="ed-postsbar-count" id="postsCount"></span>
+                        <div class="ed-postsbar-tools">
+                            <button type="button" class="ed-icon-btn" id="btnPostsRefresh" aria-label="刷新文章目录" title="重新读取 posts/ 目录">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+                            </button>
+                            <button type="button" class="ed-icon-btn" id="btnPostsCollapse" aria-label="收起文章目录" title="收起文章目录">
+                                <svg class="ed-postsbar-ic-collapse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6 8.5 12l6 6"/></svg>
+                                <svg class="ed-postsbar-ic-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <p class="ed-field-hint ed-postsbar-hint" id="postsHint">读取仓库 <code>posts/</code>（仅本地预览服务）。点一行打开编辑，行尾可移至回收站。</p>
+                </div>
+                <ul class="ed-postlist" id="postsList" aria-label="posts 目录"></ul>
+            </div>
+        </aside>
+        <div class="ed-postsbackdrop" id="postsBackdrop" aria-hidden="true"></div>
+
+        <div class="ed-main">
+    <div class="ed-ribbon" id="ribbon" role="toolbar" aria-label="格式工具栏">
+        <div class="ed-group ed-group-font">
+            <div class="ed-group-row">
+                <select class="ed-select ed-select-family" id="fontFamilySelect" aria-label="字体" title="字体">
+                    <option value="">默认字体</option>
+                    <option value="'DengXian', 'Microsoft YaHei', sans-serif">等线</option>
+                    <option value="'Microsoft YaHei', 'PingFang SC', sans-serif">微软雅黑</option>
+                    <option value="'SimSun', 'Songti SC', serif">宋体</option>
+                    <option value="'KaiTi', 'Kaiti SC', serif">楷体</option>
+                    <option value="'FangSong', 'STFangsong', serif">仿宋</option>
+                    <option value="'SimHei', 'Heiti SC', sans-serif">黑体</option>
+                </select>
+                <span class="ed-size-field">
+                    <input type="text" class="ed-size-input" id="fontSizeInput" inputmode="numeric" maxlength="3"
+                           value="" placeholder="默认" autocomplete="off" spellcheck="false"
+                           aria-label="字号（像素）" title="字号：输入 8–200 的数字（px），回车或失焦生效；留空恢复默认字号">
+                    <span class="ed-size-unit" aria-hidden="true">px</span>
+                </span>
+                <button type="button" class="ed-tool ed-size-btn" id="btnFontSizeUp" aria-label="增大字号" title="增大字号（Ctrl + ]）">
+                    <span class="ed-glyph ed-glyph-size" aria-hidden="true">A<svg viewBox="0 0 8 8" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.6 5.1 4 2.7l2.4 2.4"/></svg></span>
+                </button>
+                <button type="button" class="ed-tool ed-size-btn" id="btnFontSizeDown" aria-label="减小字号" title="减小字号（Ctrl + [）">
+                    <span class="ed-glyph ed-glyph-size" aria-hidden="true">A<svg viewBox="0 0 8 8" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1.6 2.9 4 5.3l2.4-2.4"/></svg></span>
+                </button>
+                <span class="ed-sep" aria-hidden="true"></span>
+                <button type="button" class="ed-tool" data-cmd="bold" aria-label="加粗" title="加粗 (Ctrl+B)" aria-pressed="false">
+                    <span class="ed-glyph ed-glyph-bold" aria-hidden="true">B</span>
+                </button>
+                <button type="button" class="ed-tool" data-cmd="italic" aria-label="斜体" title="斜体 (Ctrl+I)" aria-pressed="false">
+                    <span class="ed-glyph ed-glyph-italic" aria-hidden="true">I</span>
+                </button>
+                <button type="button" class="ed-tool" data-cmd="underline" aria-label="下划线" title="下划线 (Ctrl+U)" aria-pressed="false">
+                    <span class="ed-glyph ed-glyph-underline" aria-hidden="true">U</span>
+                </button>
+                <button type="button" class="ed-tool" data-cmd="strikeThrough" aria-label="删除线" title="删除线" aria-pressed="false">
+                    <span class="ed-glyph ed-glyph-strike" aria-hidden="true">S</span>
+                </button>
+                <span class="ed-sep" aria-hidden="true"></span>
+                <button type="button" class="ed-tool" data-cmd="inlineCode" aria-label="行内代码" title="行内代码" aria-pressed="false">
+                    <span class="ed-glyph ed-glyph-code" aria-hidden="true">&lt;/&gt;</span>
+                </button>
+                <button type="button" class="ed-tool" data-cmd="clearFormat" aria-label="清除格式" title="清除格式（加粗 / 颜色 / 字号等，不删链接文字）">
+                    <span class="ed-glyph ed-glyph-clear" aria-hidden="true">Tx</span>
+                </button>
+            </div>
+            <div class="ed-group-label" aria-hidden="true">字体</div>
+        </div>
+
+        <div class="ed-group">
+            <div class="ed-group-row">
+                <div class="ed-split">
+                    <button type="button" class="ed-tool ed-tool-main" id="btnTextColor" data-apply-color="color" aria-label="字体颜色：应用当前颜色" title="字体颜色（点击直接用当前颜色）">
+                        <span class="ed-color-icon" aria-hidden="true">A<span class="ed-color-bar" id="textColorBar"></span></span>
+                    </button>
+                    <button type="button" class="ed-tool ed-tool-arrow" data-popover="textColor" aria-haspopup="dialog" aria-expanded="false" aria-label="选择其它字体颜色" title="选择其它字体颜色">
+                        <svg class="ed-caret" viewBox="0 0 8 8" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3l2 2 2-2"/></svg>
+                    </button>
+                </div>
+                <div class="ed-split">
+                    <button type="button" class="ed-tool ed-tool-main" id="btnHighlight" data-apply-color="highlight" aria-label="文字高光：应用当前颜色" title="文字高光（点击直接用当前颜色）">
+                        <span class="ed-color-icon" aria-hidden="true">
+                            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 2.2l3.2 3.2-6.6 6.6-3.6.4.4-3.6 6.6-6.6Z"/><path d="M9.2 3.6l3.2 3.2"/></svg>
+                            <span class="ed-color-bar" id="highlightBar"></span>
+                        </span>
+                    </button>
+                    <button type="button" class="ed-tool ed-tool-arrow" data-popover="highlight" aria-haspopup="dialog" aria-expanded="false" aria-label="选择其它高光颜色" title="选择其它高光颜色">
+                        <svg class="ed-caret" viewBox="0 0 8 8" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3l2 2 2-2"/></svg>
+                    </button>
+                </div>
+            </div>
+            <div class="ed-group-label" aria-hidden="true">颜色</div>
+        </div>
+
+        <div class="ed-group">
+            <div class="ed-group-row">
+                <button type="button" class="ed-tool" data-cmd="blockquote" aria-label="引用" title="引用" aria-pressed="false">
+                    <span class="ed-glyph ed-glyph-quote" aria-hidden="true">&rdquo;</span>
+                </button>
+                <button type="button" class="ed-tool" data-cmd="insertUnorderedList" aria-label="无序列表" title="无序列表" aria-pressed="false">
+                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                        <circle cx="3" cy="4" r="1" fill="currentColor" stroke="none"/>
+                        <circle cx="3" cy="8" r="1" fill="currentColor" stroke="none"/>
+                        <circle cx="3" cy="12" r="1" fill="currentColor" stroke="none"/>
+                        <path d="M6.5 4h7M6.5 8h7M6.5 12h7"/>
+                    </svg>
+                </button>
+                <button type="button" class="ed-tool" data-cmd="insertOrderedList" aria-label="有序列表" title="有序列表" aria-pressed="false">
+                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                        <path d="M6.5 4h7M6.5 8h7M6.5 12h7"/>
+                        <text x="1" y="5.3" font-size="4.4" font-weight="600" fill="currentColor" stroke="none">1</text>
+                        <text x="1" y="9.3" font-size="4.4" font-weight="600" fill="currentColor" stroke="none">2</text>
+                        <text x="1" y="13.3" font-size="4.4" font-weight="600" fill="currentColor" stroke="none">3</text>
+                    </svg>
+                </button>
+                <button type="button" class="ed-tool" data-cmd="insertHorizontalRule" aria-label="分割线" title="分割线">
+                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                        <path d="M2 8h12"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="ed-group-label" aria-hidden="true">段落</div>
+        </div>
+
+        <div class="ed-group ed-group-styles">
+            <div class="ed-styles">
+                <button type="button" class="ed-style" data-block="p" title="正文" aria-pressed="false">
+                    <span class="ed-style-demo is-p" aria-hidden="true">Aa</span>
+                    <span class="ed-style-name">正文</span>
+                </button>
+                <button type="button" class="ed-style" data-block="h1" title="标题 1" aria-pressed="false">
+                    <span class="ed-style-demo is-h1" aria-hidden="true">Aa</span>
+                    <span class="ed-style-name">标题 1</span>
+                </button>
+                <button type="button" class="ed-style" data-block="h2" title="标题 2" aria-pressed="false">
+                    <span class="ed-style-demo is-h2" aria-hidden="true">Aa</span>
+                    <span class="ed-style-name">标题 2</span>
+                </button>
+                <button type="button" class="ed-style" data-block="h3" title="标题 3" aria-pressed="false">
+                    <span class="ed-style-demo is-h3" aria-hidden="true">Aa</span>
+                    <span class="ed-style-name">标题 3</span>
+                </button>
+                <button type="button" class="ed-style" data-block="blockquote" title="引用" aria-pressed="false">
+                    <span class="ed-style-demo is-quote" aria-hidden="true">&ldquo;Aa&rdquo;</span>
+                    <span class="ed-style-name">引用</span>
+                </button>
+            </div>
+            <div class="ed-group-label" aria-hidden="true">样式</div>
+        </div>
+
+        <div class="ed-group ed-group-link">
+            <div class="ed-group-row">
+                <button type="button" class="ed-tool" data-cmd="link" aria-label="插入链接" title="插入链接 (Ctrl+K)" aria-haspopup="dialog">
+                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M6.6 9.4a3 3 0 0 0 4.2 0l1.7-1.7a3 3 0 0 0-4.2-4.2l-.9.9"/>
+                        <path d="M9.4 6.6a3 3 0 0 0-4.2 0L3.5 8.3a3 3 0 0 0 4.2 4.2l.9-.9"/>
+                    </svg>
+                    <span class="ed-tool-caption" aria-hidden="true">链接</span>
+                </button>
+                <button type="button" class="ed-tool" data-cmd="unlink" aria-label="取消链接" title="取消链接">
+                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M9.8 6.2a3 3 0 0 1 1.6.8l.5-.5a3 3 0 0 0-4.2-4.2l-.9.9"/>
+                        <path d="M6.2 9.8a3 3 0 0 1-.8-1.6l-1.9 1.9a3 3 0 0 0 4.2 4.2"/>
+                        <path d="M2.5 2.5l11 11"/>
+                    </svg>
+                    <span class="ed-tool-caption" aria-hidden="true">取消</span>
+                </button>
+            </div>
+            <div class="ed-group-label" aria-hidden="true">链接</div>
+        </div>
+
+        <div class="ed-group">
+            <div class="ed-group-row">
+                <button type="button" class="ed-tool" data-cmd="image" aria-label="插入图片" title="插入图片（本地文件）" aria-haspopup="dialog">
+                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="2" y="3" width="12" height="10" rx="1.6"/>
+                        <circle cx="6" cy="6.5" r="1.1"/>
+                        <path d="M2.6 11.4 6 8.2l2.2 2.1 1.5-1.3 3.7 3.1"/>
+                    </svg>
+                </button>
+                <button type="button" class="ed-tool" data-cmd="imageLink" aria-label="插入图片链接" title="插入图片链接（图片地址）" aria-haspopup="dialog">
+                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="1.5" y="2" width="9.5" height="7.5" rx="1.4"/>
+                        <path d="M2.6 8.1 5 6l1.8 1.7 1.2-1 1.9 1.8"/>
+                        <circle cx="4.2" cy="4.4" r=".8" fill="currentColor" stroke="none"/>
+                        <path d="M9.9 12.7h1.3a1.5 1.5 0 0 0 0-3h-.4"/>
+                        <path d="M13.9 12.7h-1.3a1.5 1.5 0 0 1 0-3h.4"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="ed-group-label" aria-hidden="true">图片</div>
+        </div>
+
+        <div class="ed-group">
+            <div class="ed-group-row">
+                <button type="button" class="ed-tool" data-cmd="undo" aria-label="撤销" title="撤销 (Ctrl+Z)">
+                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5.8 3.2 2.8 6.2l3 3"/>
+                        <path d="M2.8 6.2h6.4a3.4 3.4 0 0 1 0 6.8H6.8"/>
+                    </svg>
+                </button>
+                <button type="button" class="ed-tool" data-cmd="redo" aria-label="重做" title="重做 (Ctrl+Y)">
+                    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M10.2 3.2l3 3-3 3"/>
+                        <path d="M13.2 6.2H6.8a3.4 3.4 0 0 0 0 6.8h2.4"/>
+                    </svg>
+                </button>
+                <span class="ed-sep" aria-hidden="true"></span>
+                <button type="button" class="ed-tool" data-cmd="mdPanel" aria-label="查看 Markdown 源码" title="查看 Markdown 源码" aria-expanded="false" aria-controls="mdPanel">
+                    <span class="ed-glyph ed-glyph-code" aria-hidden="true">&lt;/&gt;</span>
+                </button>
+            </div>
+            <div class="ed-group-label" aria-hidden="true">编辑</div>
+        </div>
+    </div>
+
+    <main class="ed-workspace">
+        <div class="ed-paper">
+            <input type="text" id="docTitle" class="ed-title-input" placeholder="无标题文章" aria-label="文章标题" maxlength="120" autocomplete="off">
+
+            <div class="ed-meta" aria-label="文章信息">
+                <label class="ed-meta-field ed-meta-date">
+                    <span class="ed-meta-label">日期</span>
+                    <input type="date" id="postDate" class="ed-meta-input" aria-label="发布日期">
+                </label>
+                <label class="ed-meta-field ed-meta-tags">
+                    <span class="ed-meta-label">标签</span>
+                    <input type="text" id="postTags" class="ed-meta-input" placeholder="用逗号分隔，如：随笔, 教程" autocomplete="off" aria-label="标签">
+                </label>
+                <label class="ed-meta-field ed-meta-id">
+                    <span class="ed-meta-label">文章 ID</span>
+                    <input type="text" id="postId" class="ed-meta-input" readonly aria-readonly="true" tabindex="-1"
+                           inputmode="numeric" aria-label="文章 ID（按博客文章顺序自动填写，不可修改）"
+                           title="按当前博客文章顺序自动填写，不可修改">
+                </label>
+                <label class="ed-meta-check" title="设为置顶文章">
+                    <input type="checkbox" id="postPinned">
+                    <span>置顶</span>
+                </label>
+                <label class="ed-meta-field ed-meta-excerpt">
+                    <span class="ed-meta-label">简介</span>
+                    <textarea id="postExcerpt" class="ed-meta-input" rows="2" placeholder="首页卡片和 RSS 里显示的摘要" maxlength="300" aria-label="文章简介"></textarea>
+                </label>
+            </div>
+
+            <!-- article-content：直接复用站内文章正文的排版样式（字号 / 行高 / 标题 / 引用 / 图片等），
+                 编辑时看到的就是博客里显示的样子 -->
+            <div id="editor" class="ed-content article-content is-empty" contenteditable="true" role="textbox" aria-multiline="true"
+                 aria-label="正文编辑区" data-placeholder="从这里开始写…" spellcheck="false"></div>
+        </div>
+    </main>
+
+    <footer class="ed-statusbar">
+        <span class="ed-status" id="edStatus" role="status" aria-live="polite">草稿自动保存在本机浏览器</span>
+        <span class="ed-dirty" id="edDirty" hidden title="当前文章有未导出的修改">● 有未导出的修改</span>
+        <span class="ed-count" id="wordCount">0 字</span>
+        <div class="ed-status-actions">
+            <button type="button" class="ed-btn ed-btn-ghost" id="btnCopy" title="复制完整 Markdown（含文章信息）">复制 Markdown</button>
+            <button type="button" class="ed-btn ed-btn-primary" id="btnExport" title="保存 .md 文件 (Ctrl+S)">导出 .md</button>
+        </div>
+    </footer>
+        </div><!-- /ed-main -->
+    </div><!-- /ed-body -->
+</div>
+
+<!-- 颜色 / 高光调色板（fixed 定位，挂 body 避免被 ribbon 的横向滚动裁掉） -->
+<div class="ed-popover" id="textColorPopover" hidden role="dialog" aria-label="字体颜色">
+    <div class="ed-swatch-grid" id="textColorGrid"></div>
+    <div class="ed-popover-foot">
+        <label class="ed-color-custom"><input type="color" id="textColorCustom" value="#b91c1c" aria-label="自定义字体颜色"><span>自定义</span></label>
+        <button type="button" class="ed-text-btn" id="btnTextColorReset">默认颜色</button>
+    </div>
+</div>
+<div class="ed-popover" id="highlightPopover" hidden role="dialog" aria-label="文字高光">
+    <div class="ed-swatch-grid" id="highlightGrid"></div>
+    <div class="ed-popover-foot">
+        <label class="ed-color-custom"><input type="color" id="highlightCustom" value="#fef08a" aria-label="自定义高光颜色"><span>自定义</span></label>
+        <button type="button" class="ed-text-btn" id="btnHighlightReset">无高光</button>
+    </div>
+</div>
+
+<aside class="ed-mdpanel" id="mdPanel" hidden aria-label="Markdown 源码">
+    <div class="ed-mdpanel-head">
+        <span class="ed-mdpanel-title">Markdown 源码（含文章信息，导出 / 复制时使用的内容）</span>
+        <button type="button" class="ed-icon-btn" id="btnMdClose" aria-label="关闭 Markdown 源码" title="关闭">
+            <span aria-hidden="true">&times;</span>
+        </button>
+    </div>
+    <pre class="ed-mdpanel-pre" id="mdPreview" tabindex="0"></pre>
+</aside>
+
+<dialog class="ed-dialog" id="linkDialog" aria-labelledby="linkDialogTitle">
+    <form id="linkForm" class="ed-form" novalidate>
+        <div class="ed-dialog-head">
+            <h2 class="ed-dialog-title" id="linkDialogTitle">插入链接</h2>
+            <button type="button" class="ed-icon-btn ed-dialog-close" id="btnLinkClose" aria-label="关闭" title="关闭">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 L18 18 M18 6 L6 18"></path></svg>
+            </button>
+        </div>
+        <div class="ed-dialog-body">
+            <label class="ed-field">
+                <span class="ed-field-label">链接文字</span>
+                <input type="text" class="ed-input" id="linkText" placeholder="留空时显示链接地址" autocomplete="off">
+            </label>
+            <label class="ed-field">
+                <span class="ed-field-label">链接地址</span>
+                <input type="text" class="ed-input" id="linkUrl" placeholder="https://example.com 或 /posts/1/" autocomplete="off" spellcheck="false">
+            </label>
+            <details class="ed-link-confirm" id="linkConfirmBox">
+                <summary class="ed-link-confirm-summary">
+                    <span>跳转确认框文案（可选）</span>
+                    <span class="ed-link-confirm-arrow" aria-hidden="true">
+                        <svg viewBox="0 0 8 8" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3l2 2 2-2"/></svg>
+                    </span>
+                </summary>
+                <div class="ed-link-confirm-body">
+                    <label class="ed-field">
+                        <span class="ed-field-label">站点名称</span>
+                        <input type="text" class="ed-input" id="linkConfirmLeave" placeholder="留空时用域名，如 百度网盘" autocomplete="off">
+                    </label>
+                    <label class="ed-field">
+                        <span class="ed-field-label">标题</span>
+                        <input type="text" class="ed-input" id="linkConfirmTitle" placeholder="留空时显示「即将前往 站点名称」" autocomplete="off">
+                    </label>
+                    <label class="ed-field">
+                        <span class="ed-field-label">说明</span>
+                        <input type="text" class="ed-input" id="linkConfirmDesc" placeholder="留空时显示「即将离开当前页面，前往 站点名称，是否继续？」" autocomplete="off">
+                    </label>
+                    <p class="ed-field-hint">改过文案的链接导出为内联 HTML <code>&lt;a data-confirm-leave=…&gt;</code>，这样博客里也能保留；没改的仍导出 <code>[文字](链接)</code>。</p>
+                </div>
+            </details>
+            <p class="ed-field-error" id="linkError" role="alert"></p>
+            <p class="ed-field-hint">点击正文里的链接会先弹出站内同款跳转确认框，确认后在新标签页打开；按住 Alt 点击可以定位到链接文字继续修改。</p>
+        </div>
+        <div class="ed-dialog-actions">
+            <button type="button" class="ed-btn ed-btn-ghost" id="btnLinkCancel">取消</button>
+            <button type="submit" class="ed-btn ed-btn-primary" id="btnLinkSubmit">插入链接</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="ed-dialog ed-dialog-wide" id="imageDialog" aria-labelledby="imageDialogTitle">
+    <form id="imageForm" class="ed-form" novalidate>
+        <div class="ed-dialog-head">
+            <h2 class="ed-dialog-title" id="imageDialogTitle">插入图片</h2>
+            <button type="button" class="ed-icon-btn ed-dialog-close" id="btnImageClose" aria-label="关闭" title="关闭">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 L18 18 M18 6 L6 18"></path></svg>
+            </button>
+        </div>
+        <div class="ed-dialog-body">
+            <div class="ed-tabs" role="tablist" aria-label="图片来源">
+                <button type="button" class="ed-tab is-active" id="imageTabLocal" role="tab" aria-selected="true" aria-controls="imagePanelLocal" data-image-mode="local">本地图片</button>
+                <button type="button" class="ed-tab" id="imageTabLink" role="tab" aria-selected="false" aria-controls="imagePanelLink" data-image-mode="link">图片链接</button>
+            </div>
+
+            <div class="ed-tabpanel" id="imagePanelLocal" role="tabpanel" aria-labelledby="imageTabLocal">
+                <div class="ed-upload" id="imageDrop">
+                    <input type="file" id="imageFile" accept="image/*" hidden>
+                    <button type="button" class="ed-btn" id="btnChooseImage">选择图片文件</button>
+                    <p class="ed-upload-hint">也可以把图片拖到这里（不超过 50KB）。本地图片会以 base64 内嵌进 Markdown；博客配图建议先放进 <code>images/</code>，再用「图片链接」填相对路径。</p>
+                </div>
+                <div class="ed-image-preview" id="imageLocalPreview" hidden>
+                    <img id="imageLocalThumb" alt="">
+                    <div class="ed-image-meta">
+                        <span id="imageLocalName"></span>
+                        <button type="button" class="ed-text-btn" id="btnClearImage">移除</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="ed-tabpanel" id="imagePanelLink" role="tabpanel" aria-labelledby="imageTabLink" hidden>
+                <label class="ed-field">
+                    <span class="ed-field-label">图片地址</span>
+                    <input type="text" class="ed-input" id="imageUrl" placeholder="https://example.com/a.png 或 images/a.png" autocomplete="off" spellcheck="false">
+                </label>
+            </div>
+
+            <label class="ed-field">
+                <span class="ed-field-label">图片说明（可选，Markdown 的 alt 文字）</span>
+                <input type="text" class="ed-input" id="imageAlt" placeholder="描述图片内容" autocomplete="off">
+            </label>
+            <p class="ed-field-error" id="imageError" role="alert"></p>
+        </div>
+        <div class="ed-dialog-actions">
+            <button type="button" class="ed-btn ed-btn-ghost" id="btnImageCancel">取消</button>
+            <button type="submit" class="ed-btn ed-btn-primary" id="btnImageSubmit">插入图片</button>
+        </div>
+    </form>
+</dialog>
+
+<!-- 站内确认弹窗：替代浏览器的 confirm / alert，危险操作（删除 / 覆盖 / 清空）按钮标红 -->
+<dialog class="ed-dialog ed-confirm" id="confirmDialog" aria-labelledby="confirmTitle" aria-describedby="confirmDesc">
+    <div class="ed-form">
+        <div class="ed-confirm-body">
+            <span class="ed-confirm-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8.5v5.2"/><circle cx="12" cy="16.6" r=".9" fill="currentColor" stroke="none"/><path d="M10.3 3.9 2.6 17.2a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+            </span>
+            <h2 class="ed-confirm-title" id="confirmTitle"></h2>
+            <p class="ed-confirm-desc" id="confirmDesc"></p>
+        </div>
+        <div class="ed-dialog-actions ed-confirm-actions">
+            <button type="button" class="ed-btn ed-btn-ghost" id="btnConfirmCancel">取消</button>
+            <button type="button" class="ed-btn ed-btn-primary" id="btnConfirmOk">确定</button>
+        </div>
+    </div>
+</dialog>
+
+<!-- 导出 / 复制结果提示：固定在右下角，操作完成立刻能看到，几秒后自动消失 -->
+<div class="ed-toast" id="edToast" role="status" aria-live="polite" hidden>
+    <span class="ed-toast-icon" id="edToastIcon" aria-hidden="true"></span>
+    <span class="ed-toast-body">
+        <strong class="ed-toast-title" id="edToastTitle"></strong>
+        <span class="ed-toast-detail" id="edToastDetail"></span>
+    </span>
+    <button type="button" class="ed-toast-close" id="edToastClose" aria-label="关闭提示" title="关闭">&times;</button>
+</div>
+
+<!-- 顺序有依赖：文章数据（算下一个 id）、跳转确认、Markdown 渲染、HTML→Markdown 都要先于 editor.js。
+     路径按 <base href="../"> 之后的基准解析，和站内其他页面一样 -->
+<script src="js/posts-data.js"></script>
+<script src="js/leave-confirm.js"></script>
+<script src="js/markdown.js"></script>
+<script src="editor/html-to-markdown.js"></script>
+<script src="editor/editor.js"></script>
+</body>
+</html>

@@ -73,6 +73,7 @@ const PUBLISH_DIRS = [
     'images',
     'music',        /* 音乐模块资源：tracks/ui/core/dock/player（音乐视图内嵌在首页 ?view=music） */
     'movie',        /* 电影模块资源：loader.js（启动器，index.html 引一行）/ videos.js（片单数据）/ player.js / player.css（首次进入 ?view=movie 才加载） */
+    'editor',       /* 文章编辑器：独立页面 /editor/（隐藏入口、noindex；只有访问 /editor/ 才会加载这里的 css/js，不影响首页） */
     'project_subpage',
 ];
 
@@ -105,6 +106,12 @@ const MUST_HAVE = [
     'movie/videos.js',
     'movie/player.js',
     'movie/player.css',
+    /* 文章编辑器（/editor/，隐藏入口）：少了任何一个页面都会打不开或裸样式。
+       它独立于首页，别的页面不会引用这里，所以漏发不会在首页报错，必须点名拦住。 */
+    'editor/index.html',
+    'editor/editor.css',
+    'editor/editor.js',
+    'editor/html-to-markdown.js',
     'fonts/remixicon.woff2',
     'feed.xml',
 ];
@@ -276,6 +283,8 @@ function injectContextMenu() {
     for (const file of files) {
         if (!/\.html?$/i.test(file.rel)) continue;
         if (file.rel.startsWith('posts/')) continue;
+        /* 文章编辑器有 contenteditable，需要浏览器原生右键菜单（剪切 / 粘贴）；不注入站内右键菜单 */
+        if (file.rel.startsWith('editor/')) continue;
         const abs = path.join(OUT, file.rel);
         let html = fs.readFileSync(abs, 'utf8');
         if (!/<link[^>]+href="[^"]*style\.css"/i.test(html)) continue;
@@ -320,6 +329,8 @@ function injectPageLoader() {
     for (const file of files) {
         if (!/\.html?$/i.test(file.rel)) continue;
         if (file.rel.startsWith('posts/')) continue;
+        /* 编辑器页面自己有顶栏，不需要站点的顶部页面加载条 */
+        if (file.rel.startsWith('editor/')) continue;
         const abs = path.join(OUT, file.rel);
         const html = fs.readFileSync(abs, 'utf8');
         if (!/<link[^>]+href="[^"]*style\.css"/i.test(html)) continue;
