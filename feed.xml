@@ -69,26 +69,6 @@
       <media:thumbnail url="https://annie106.github.io/share_cover.jpg"/>
     </item>
     <item>
-      <title>使用、修改和部署这个博客的操作指南</title>
-      <link>https://annie106.github.io/posts/10/</link>
-      <guid isPermaLink="true">https://annie106.github.io/?article=10</guid>
-      <pubDate>Fri, 13 Nov 2026 00:00:00 +0800</pubDate>
-      <description>从零开始构建个人博客的完整教程，包含配置、部署和进阶技巧</description>
-      <category>教程</category>
-      <category>指南</category>
-      <category>置顶</category>
-      <media:thumbnail url="https://annie106.github.io/share_cover.jpg"/>
-    </item>
-    <item>
-      <title>我的其它网站</title>
-      <link>https://annie106.github.io/posts/7/</link>
-      <guid isPermaLink="true">https://annie106.github.io/?article=7</guid>
-      <pubDate>Thu, 05 Nov 2026 00:00:00 +0800</pubDate>
-      <description>有视频网站、直链下载站等</description>
-      <category>网站</category>
-      <media:thumbnail url="https://annie106.github.io/share_cover.jpg"/>
-    </item>
-    <item>
       <title>最新｜百度网盘不限速下载方法</title>
       <link>https://annie106.github.io/posts/14/</link>
       <guid isPermaLink="true">https://annie106.github.io/?article=14</guid>
@@ -129,6 +109,17 @@
       <media:thumbnail url="https://annie106.github.io/share_cover.jpg"/>
     </item>
     <item>
+      <title>使用、修改和部署这个博客的操作指南</title>
+      <link>https://annie106.github.io/posts/10/</link>
+      <guid isPermaLink="true">https://annie106.github.io/?article=10</guid>
+      <pubDate>Fri, 16 Oct 2026 00:00:00 +0800</pubDate>
+      <description>从零开始构建个人博客的完整教程，包含配置、部署和进阶技巧</description>
+      <category>教程</category>
+      <category>指南</category>
+      <category>置顶</category>
+      <media:thumbnail url="https://annie106.github.io/share_cover.jpg"/>
+    </item>
+    <item>
       <title>对朋友圈、抖音、QQ空间等互动的说明</title>
       <link>https://annie106.github.io/posts/8/</link>
       <guid isPermaLink="true">https://annie106.github.io/?article=8</guid>
@@ -136,6 +127,15 @@
       <description>如果你有对朋友圈、抖音、QQ空间等互动要求，请仔细阅读以下内容</description>
       <category>置顶</category>
       <category>社交</category>
+      <media:thumbnail url="https://annie106.github.io/share_cover.jpg"/>
+    </item>
+    <item>
+      <title>我的其它网站</title>
+      <link>https://annie106.github.io/posts/7/</link>
+      <guid isPermaLink="true">https://annie106.github.io/?article=7</guid>
+      <pubDate>Wed, 23 Sep 2026 00:00:00 +0800</pubDate>
+      <description>有视频网站、直链下载站等</description>
+      <category>网站</category>
       <media:thumbnail url="https://annie106.github.io/share_cover.jpg"/>
     </item>
     <item>
