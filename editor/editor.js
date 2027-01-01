@@ -177,10 +177,12 @@
     /* 写作时长：累计「打开这篇文章后页面可见」的秒数；切到后台暂停，随草稿一起保存/恢复 */
     var writingSecondsBase = 0;
     var writingSegmentStart = Date.now();
-    /* 编辑器版本号：顶栏版本标签和本地服务状态栏都读它。
-       改版本时同步 editor/index.html 里 #edVersion 的首帧文本 */
-    var EDITOR_VERSION = '0.0.2';
-    // 顶栏版本标签统一由 EDITOR_VERSION 写入（HTML 里的文本只是 JS 执行前的占位）
+    /* 编辑器版本号：只写在 editor/index.html 的 #edVersion 里（当前 v0.0.3），这里读出来给
+       顶栏标签和本地服务状态栏共用——以后升级版本只改 HTML 那一处文本即可 */
+    var EDITOR_VERSION = (function () {
+        var raw = edVersion ? String(edVersion.textContent || '').trim() : '';
+        return raw.replace(/^v/i, '') || '0.0.3';
+    })();
     if (edVersion) {
         edVersion.textContent = 'v' + EDITOR_VERSION;
         edVersion.title = '编辑器版本 ' + EDITOR_VERSION;

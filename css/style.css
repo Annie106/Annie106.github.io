@@ -3548,15 +3548,16 @@
             white-space: nowrap;
             font-variant-numeric: tabular-nums;
         }
-        /* 主标签当作「分类」用：只上色、不做胶囊，
-           和后面的 #标签 拉开层次 */
-        .tag-cat {
-            color: var(--card-accent);
-            font-size: 0.76rem;
-            font-weight: 600;
+        /* 「更新于 …」：只有改过更新日期的文章才出现，排在发布时间右侧，
+           字号更小、颜色更淡，不跟发布日期抢注意力 */
+        .post-card-updated {
+            color: var(--color-text-tertiary);
+            font-size: 0.7rem;
+            font-weight: 500;
             line-height: 1.6;
-            letter-spacing: 0.02em;
+            letter-spacing: 0.01em;
             white-space: nowrap;
+            font-variant-numeric: tabular-nums;
         }
         .tag {
             display: inline-flex;
@@ -4381,8 +4382,8 @@
             gap: 8px 14px;
             align-items: center;
         }
-        /* 「发布于 原发布日」：只有文章发布后改过（有 updated）才出现。
-           主日期已经是最近更新日，这一行把原发布日补在下面，
+        /* 「更新于 更新日」：只有文章发布后改过（有 updated）才出现。
+           主日期固定是发布时间，这一行把最近更新日补在下面，
            独占一行、弱化到和辅助信息同级，不跟主日期抢注意力。 */
         .article-updated {
             flex: 0 0 100%;
@@ -4808,6 +4809,295 @@
             .leave-confirm-card {
                 max-width: none;
                 padding: 22px 18px 16px;
+            }
+        }
+
+        /* ==================== 2027 元旦祝福弹窗 ====================
+           全站弹窗（js/newyear-popup.js 按访客系统时间在
+           2027-01-01 00:00 ~ 2027-01-02 23:39 之间自动出现）。
+           结构同 .leave-confirm：叠加层 + 卡片，配色全走变量，深色自动跟随。
+           类名统一 ny- 前缀（关键 CSS 归类里不命中任何模块 → 自动落 base）。 */
+        .ny-popup {
+            position: fixed;
+            inset: 0;
+            /* 和离开确认同级：压过播放器（1500）、右键菜单（1520）和看图（1700） */
+            z-index: 2000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            /* 退场淡出时长。js/newyear-popup.js 里的 FADE_MS 要跟这个值一样 */
+            --ny-popup-fade: 0.18s;
+        }
+
+        .ny-popup[hidden] {
+            display: none;
+        }
+
+        .ny-popup-backdrop {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.42);
+            animation: nyPopupFade 0.18s ease both;
+        }
+
+        .ny-popup-card {
+            position: relative;
+            width: 100%;
+            max-width: 372px;
+            padding: 32px 28px 24px;
+            border: 1px solid var(--color-border);
+            border-radius: var(--radius-lg);
+            background: var(--color-bg);
+            box-shadow: var(--shadow-lg);
+            text-align: center;
+            overflow: hidden;
+            animation: nyPopupPop 0.26s var(--ease-standard) both;
+        }
+
+        /* 顶部一抹很淡的光晕：给单色卡片一点节日气，又不抢文字 */
+        .ny-popup-card::before {
+            content: '';
+            position: absolute;
+            left: 50%;
+            top: -96px;
+            width: 280px;
+            height: 190px;
+            transform: translateX(-50%);
+            background: radial-gradient(circle, var(--color-tag-bg), transparent 70%);
+            pointer-events: none;
+        }
+
+        .ny-popup-close {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 32px;
+            height: 32px;
+            padding: 0;
+            border: 0;
+            border-radius: 50%;
+            background: transparent;
+            color: var(--color-text-tertiary);
+            cursor: pointer;
+            transition: background-color var(--transition-fast), color var(--transition-fast);
+        }
+
+        .ny-popup-close i {
+            font-size: 1.05rem;
+            line-height: 1;
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+            .ny-popup-close:hover {
+                background: var(--color-tag-bg);
+                color: var(--color-text-primary);
+            }
+        }
+
+        .ny-popup-close:focus-visible {
+            outline: 2px solid var(--color-accent);
+            outline-offset: 2px;
+        }
+
+        .ny-popup-eyebrow {
+            position: relative;
+            margin: 0;
+            color: var(--color-text-tertiary);
+            font-size: 0.66rem;
+            font-weight: 600;
+            line-height: 1.6;
+            letter-spacing: 0.18em;
+        }
+
+        .ny-popup-year {
+            position: relative;
+            margin: 6px 0 0;
+            color: var(--color-text-primary);
+            font-size: 2.65rem;
+            font-weight: 700;
+            line-height: 1;
+            letter-spacing: 0.03em;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .ny-popup-title {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            margin: 12px 0 0;
+            color: var(--color-text-primary);
+            font-size: 1.24rem;
+            font-weight: 600;
+            line-height: 1.5;
+            letter-spacing: 0.04em;
+        }
+
+        .ny-popup-title::before,
+        .ny-popup-title::after {
+            content: '✦';
+            color: var(--color-text-tertiary);
+            font-size: 0.6rem;
+            font-weight: 400;
+            line-height: 1;
+        }
+
+        .ny-popup-desc {
+            position: relative;
+            margin: 10px 0 0;
+            color: var(--color-text-secondary);
+            font-size: 0.84rem;
+            line-height: 1.75;
+        }
+
+        .ny-popup-wishes {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            margin: 14px 0 0;
+            padding: 14px 0 0;
+            border-top: 1px dashed var(--color-border);
+            list-style: none;
+        }
+
+        .ny-popup-wishes li {
+            color: var(--color-text-primary);
+            font-size: 0.82rem;
+            line-height: 1.75;
+            letter-spacing: 0.02em;
+        }
+
+        .ny-popup-btn {
+            position: relative;
+            width: 100%;
+            margin-top: 20px;
+            padding: 11px 0;
+            border: 1px solid var(--color-accent);
+            border-radius: var(--radius-md);
+            background: var(--color-accent);
+            color: var(--color-bg);
+            font-family: inherit;
+            font-size: 0.88rem;
+            font-weight: 500;
+            line-height: 1.4;
+            cursor: pointer;
+            transition: background-color var(--transition-fast), border-color var(--transition-fast), opacity var(--transition-fast);
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+            .ny-popup-btn:hover {
+                background: var(--color-accent-hover);
+                border-color: var(--color-accent-hover);
+            }
+        }
+
+        .ny-popup-btn:active {
+            opacity: 0.86;
+        }
+
+        /* 深色实心按钮上套同色外环看着像多了一条黑边，改成按钮内圈用文字色画 */
+        .ny-popup-btn:focus-visible {
+            outline: 2px solid var(--color-bg);
+            outline-offset: -4px;
+        }
+
+        /* 鼠标打开时焦点落在卡片上兜住 Tab，卡片自身不画聚焦环 */
+        .ny-popup-card:focus {
+            outline: none;
+        }
+
+        @keyframes nyPopupFade {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes nyPopupPop {
+            from {
+                opacity: 0;
+                transform: translateY(10px) scale(0.97);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        /* 关闭前先播淡出（.is-closing 由 JS 加上），动画走完才真正 hidden */
+        .ny-popup.is-closing {
+            pointer-events: none;
+        }
+
+        .ny-popup.is-closing .ny-popup-backdrop {
+            animation: nyPopupFadeOut var(--ny-popup-fade) ease both;
+        }
+
+        .ny-popup.is-closing .ny-popup-card {
+            animation: nyPopupOut var(--ny-popup-fade) var(--ease-standard) both;
+        }
+
+        @keyframes nyPopupFadeOut {
+            from { opacity: 1; }
+            to { opacity: 0; }
+        }
+
+        @keyframes nyPopupOut {
+            from {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+            to {
+                opacity: 0;
+                transform: translateY(4px) scale(0.99);
+            }
+        }
+
+        /* 打开期间锁滚动：桌面交给 page-scroll-guard.js 拦 wheel / 触摸 / 翻页键
+           （不动滚动条，页面不抖）；触屏没有占位滚动条，照旧用 overflow 锁 */
+        html.ny-popup-open {
+            overscroll-behavior: none;
+        }
+
+        @media (hover: none), (pointer: coarse) {
+            html.ny-popup-open,
+            html.ny-popup-open body {
+                overflow: hidden;
+                overscroll-behavior: none;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            /* 入场不做位移缩放，直接出现 */
+            .ny-popup-backdrop,
+            .ny-popup-card {
+                animation: none;
+            }
+
+            /* 出场保留淡出：JS 要等的 180ms 不能变成「点了没反应」 */
+            .ny-popup.is-closing .ny-popup-backdrop,
+            .ny-popup.is-closing .ny-popup-card {
+                animation-name: nyPopupFadeOut;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .ny-popup {
+                padding: 16px;
+            }
+
+            .ny-popup-card {
+                max-width: none;
+                padding: 28px 20px 20px;
+            }
+
+            .ny-popup-year {
+                font-size: 2.3rem;
             }
         }
 

@@ -1230,8 +1230,8 @@
                 return ['all', ...Array.from(tagSet)];
             }
 
-            /* 标签 + 统计，给文章页的标签栏用：篇数、该标签下最近一次更新的日期。
-               排序依次是「篇数多的在前 → 更新晚的在前 → 拼音首字母」，
+            /* 标签 + 统计，给文章页的标签栏用：篇数、该标签下最近一次发布的日期。
+               排序依次是「篇数多的在前 → 发布晚的在前 → 拼音首字母」，
                最常用、最近还在写的标签会浮到左边，不用在一长排里找。
                中文按拼音比较靠 Intl.Collator('zh-Hans-CN')，不用手写映射表。 */
             function getTagStats() {
@@ -1923,14 +1923,12 @@
                 return Boolean(post.pinned) || (post.tags || []).includes('置顶');
             }
 
-            /* 卡片、文章页里「给人看的那个日期」一律走这里：
-               写过 updated（且跟发布日期不同）就用 updated，否则用 date。
-               注意只影响显示，不影响排序和归档分组——那两处仍然按 date，
-               否则老文章改一下就会跳到最新月份里去。 */
+            /* 卡片、文章页、列表里「给人看的那个日期」一律走这里：
+               默认只显示发布时间（date），排序、时间线、归档分组也按它算。
+               文章改过（updated 存在且跟 date 不同）时，更新时间另外用
+               postHasUpdate() / post.updated 在日期旁补一行「更新于 …」。 */
             function postDisplayDate(post) {
-                const published = String(post.date || '');
-                const updated = typeof post.updated === 'string' ? post.updated.trim() : '';
-                return updated && updated !== published ? updated : published;
+                return String(post.date || '');
             }
 
             // 是否「发布后又改过」——决定要不要露发布日/更新时间这类附加信息
@@ -1956,13 +1954,12 @@
             // 首页「全部」每页展示的篇数（两列网格，8 篇正好四行）
             const HOME_PAGE_SIZE = 8;
 
-            // 首页当前筛选下的完整文章池：置顶在最前，其余按展示日期倒序
+            // 首页当前筛选下的完整文章池：置顶在最前，其余按发布时间倒序
             function getHomePool() {
                 const tag = homeTag === HOME_TAG_LATEST ? 'all' : homeTag;
                 return getFilteredPosts(tag).sort((a, b) => {
                     const pinnedDiff = Number(isPinnedPost(b)) - Number(isPinnedPost(a));
                     if (pinnedDiff) return pinnedDiff;
-                    // 改过的文章用 updated 参与排序，跟卡片上显示的日期保持一致
                     return postDisplayDate(b).localeCompare(postDisplayDate(a));
                 });
             }
@@ -2237,8 +2234,8 @@
                 const fromSkeleton = !!container.querySelector('.home-skeleton');
                 releaseSkeleton(container);
                 container.innerHTML = posts.map(p => {
-                    // 卡片顶部的元信息行：日期 + 主标签（当作分类）+ 其余标签做成 #胶囊。
-                    // 日期从原来的统计行挪到最上面，和标签排成一行，层次更干净。
+                    // 卡片顶部的元信息行只留置顶徽标 + 日期；
+                    // 所有标签统一做成 #胶囊排到卡片底部统计行后面。
                     // 「置顶」是作者用来标记文章的一个标签，不适合当分类读，
                     // 所以单独做成前面那枚「置顶」徽标（pinned 字段同样会触发）。
                     const allTags = p.tags || [];
@@ -2294,8 +2291,8 @@
                             <div class="tags">
                                 <div class="tags-left">
                                     ${isPinned ? '<span class="tag-pinned" title="置顶文章"><i class="ri-pushpin-2-line" aria-hidden="true"></i></span><span class="tag-pinned-label">置顶</span>' : ''}
-                                    <span class="tag-cat">${firstTag}</span>
                                     <time class="post-card-date" datetime="${postDisplayDate(p)}">${postDisplayDate(p)}</time>
+                                    ${postHasUpdate(p) ? `<span class="post-card-updated">更新于 ${escapeHtml(String(p.updated).trim())}</span>` : ''}
                                 </div>
                                 <button class="options" type="button" aria-label="更多选项" aria-haspopup="menu" aria-expanded="false">
                                     <svg xml:space="preserve" viewBox="0 0 41.915 41.916" xmlns="http://www.w3.org/2000/svg" id="Capa_1" version="1.1" fill="#000000" aria-hidden="true"><g stroke-width="0" id="SVGRepo_bgCarrier"></g><g stroke-linejoin="round" stroke-linecap="round" id="SVGRepo_tracerCarrier"></g><g id="SVGRepo_iconCarrier"><g><g><path d="M11.214,20.956c0,3.091-2.509,5.589-5.607,5.589C2.51,26.544,0,24.046,0,20.956c0-3.082,2.511-5.585,5.607-5.585 C8.705,15.371,11.214,17.874,11.214,20.956z"></path><path d="M26.564,20.956c0,3.091-2.509,5.589-5.606,5.589c-3.097,0-5.607-2.498-5.607-5.589c0-3.082,2.511-5.585,5.607-5.585 C24.056,15.371,26.564,17.874,26.564,20.956z"></path><path d="M41.915,20.956c0,3.091-2.509,5.589-5.607,5.589c-3.097,0-5.606-2.498-5.606-5.589c0-3.082,2.511-5.585,5.606-5.585 C39.406,15.371,41.915,17.874,41.915,20.956z"></path></g></g></g></svg>
@@ -2310,7 +2307,7 @@
                                 <div class="stats-main">
                                     <div><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><g stroke-width="0" id="SVGRepo_bgCarrier"></g><g stroke-linejoin="round" stroke-linecap="round" id="SVGRepo_tracerCarrier"></g><g id="SVGRepo_iconCarrier"><path stroke-linejoin="round" stroke-linecap="round" stroke-width="1.5" d="M16 10H16.01M12 10H12.01M8 10H8.01M3 10C3 4.64706 5.11765 3 12 3C18.8824 3 21 4.64706 21 10C21 15.3529 18.8824 17 12 17C11.6592 17 11.3301 16.996 11.0124 16.9876L7 21V16.4939C4.0328 15.6692 3 13.7383 3 10Z"></path></g></svg>${commentCount}</div>
                                 </div>
-                                ${restTags.length ? `<div class="post-card-tags">${restTags.map(t => `<span class="tag">#${escapeHtml(t)}</span>`).join('')}</div>` : ''}
+                                <div class="post-card-tags"><span class="tag">#${escapeHtml(firstTag)}</span>${restTags.map(t => `<span class="tag">#${escapeHtml(t)}</span>`).join('')}</div>
                             </div>
                         </article>
                     `;
@@ -2471,7 +2468,7 @@
             function buildTimeline() {
                 const byYear = new Map();
                 // 日期倒序：新的年份、月份和文章都排在最前面。
-                // 一律用 postDisplayDate：改过的文章按最近更新日排/归月，跟卡片一致
+                // 一律用发布时间（postDisplayDate），跟卡片 / 归档保持一致
                 const posts = [...blogPosts].sort((a, b) => postDisplayDate(b).localeCompare(postDisplayDate(a)));
                 posts.forEach(post => {
                     const raw = postDisplayDate(post);
@@ -2583,7 +2580,7 @@
             }
 
             /* 标签详情（#view-tag）：与构建出来的 /tags/<标签>/ 静态页同一套内容口径
-               （公开文章、按 updated/date 倒序、同日期 id 倒序）。 */
+               （公开文章、按发布时间倒序、同日期 id 倒序）。 */
             function renderTagView(tag) {
                 if (!viewTag) return;
                 const titleEl = document.getElementById('tagViewTitle');
@@ -2597,10 +2594,10 @@
                     })
                     .slice()
                     .sort(function (a, b) {
-                        const diff = String(b.updated || b.date || '').localeCompare(String(a.updated || a.date || ''));
+                        const diff = String(b.date || '').localeCompare(String(a.date || ''));
                         return diff !== 0 ? diff : (Number(b.id) || 0) - (Number(a.id) || 0);
                     });
-                const latest = posts.length ? String(posts[0].updated || posts[0].date || '').slice(0, 10) : '';
+                const latest = posts.length ? String(posts[0].date || '').slice(0, 10) : '';
                 if (titleEl) titleEl.textContent = name;
                 if (leadEl) {
                     leadEl.textContent = posts.length
@@ -2609,7 +2606,7 @@
                 }
                 if (listEl) {
                     listEl.innerHTML = posts.map(function (post) {
-                        const date = String(post.updated || post.date || '').slice(0, 10);
+                        const date = String(post.date || '').slice(0, 10);
                         return '<li><a class="tag-post-item" href="' + escapeHtml(buildArticleUrl(post.id)) + '" data-tag-article="' + post.id + '">' +
                             '<span class="tag-post-date">' + escapeHtml(date) + '</span>' +
                             '<span class="tag-post-title">' + escapeHtml(post.title || '') + '</span>' +
@@ -2865,7 +2862,7 @@
 
                 const valid = blogPosts
                     .map(post => {
-                        // 归月、排序、显示的日期统一取「最近更新优先」的那个值
+                        // 归月、排序、显示的日期统一取发布时间
                         const display = postDisplayDate(post);
                         const matched = display.match(/^(\d{4})-(\d{2})-(\d{2})$/);
                         if (!matched) return null;
@@ -4024,11 +4021,10 @@
                     articleFeedback.href = buildFeedbackUrl(post.id, post.title || '');
                 }
                 articleTitle.textContent = post.title;
-                /* 日期优先读「最近更新」：发布后改过的文章，主日期直接是 updated，
-                   下面再补一行「发布于 原发布日」，两边的值不会重复。
-                   posts-data.js 里没写 updated（或写的跟 date 一样）就只显示发布日期。 */
+                /* 主日期是发布时间（date）；文章改过（updated 跟 date 不同）时，
+                   下面再补一行「更新于 原更新日」，没改过的就只显示发布日期。 */
                 const updatedMarkup = (!isUnavailableArticle && postHasUpdate(post))
-                    ? `<span class="article-updated"><i class="ri-history-line" aria-hidden="true"></i> 发布于 ${post.date}</span>`
+                    ? `<span class="article-updated"><i class="ri-history-line" aria-hidden="true"></i> 更新于 ${escapeHtml(String(post.updated).trim())}</span>`
                     : '';
                 articleMeta.innerHTML = isUnavailableArticle ? '' : `
                     <span><i class="ri-calendar-line"></i> ${postDisplayDate(post)}</span>
@@ -4290,7 +4286,7 @@
             // 最近更新：按日期倒序取最新的几篇，直接摊在搜索框下面。
             // 搜索面板空着的时候有个「可以点进去看看」的落点，
             // 手机上也不会只剩一大片空白。
-            // 「最新」按 postDisplayDate 算：改过的文章用 updated，跟显示的日期对得上。
+            // 「最新」按发布时间（postDisplayDate）算，跟显示的日期对得上。
             function renderSearchRecent() {
                 const list = document.getElementById('searchRecentList');
                 if (!list) return;

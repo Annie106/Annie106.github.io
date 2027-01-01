@@ -14,7 +14,7 @@
    它做三件事：
      1. 在沙箱里读 js/posts-data.js，取出 window.BLOG_POSTS
         （只求值，不碰 script.js 里任何渲染逻辑）
-     2. 按 updated || date 倒序，取最新 MAX_ITEMS 篇
+     2. 按发布时间 date 倒序，取最新 MAX_ITEMS 篇
      3. 每篇只输出**一句话摘要**（description）+ 封面，不塞全文
 
    为什么只给摘要：全文版 feed 有 24KB 左右，而读者在阅读器里读到的排版
@@ -129,10 +129,10 @@ function loadPosts() {
     return posts.filter(function (post) { return post.isPublic !== false; });
 }
 
-/* 排序键：有 updated 就用 updated（和页面上显示、时间线分组保持一致），
+/* 排序键：用发布时间 date（和页面上显示、时间线分组保持一致），
    同一天的两篇按 id 倒序，保证每次生成顺序都一样 */
 function sortKey(post) {
-    return String(post.updated || post.date || '');
+    return String(post.date || '');
 }
 
 /* 文章地址：2026-11-15 起是 /posts/<id>/ 目录形式（tools/build-posts.js 生成的

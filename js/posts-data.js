@@ -4,8 +4,8 @@
 
    字段：id / title / date / excerpt / tags / content 等。
    可选字段：
-     updated       最近一次改动日期（YYYY-MM-DD）。写了之后卡片和详情页优先显示它，
-                   排序、时间线、归档分组也按它算。
+     updated       最近一次改动日期（YYYY-MM-DD）。写了且跟 date 不同时，卡片和详情页
+                   会在发布日期旁补一行「更新于 …」；排序、时间线、归档分组仍按 date。
      cover         文章封面，只给 RSS 的缩略图用，页面上不显示。
      pinned        置顶（只影响展示，不改变「哪篇更早写」）
      isPublic: false  不公开：正文不下发（这个文件里没有 content）、不进 feed、
@@ -481,47 +481,12 @@ var GEOCN_URLS = [
 `,
 },
 {
-    id: 10,
-    pinned: true,
-    title: '使用、修改和部署这个博客的操作指南',
-    date: '2026-10-16',
-    updated: '2026-11-13',
-    excerpt: '从零开始构建个人博客的完整教程，包含配置、部署和进阶技巧',
-    tags: ['教程', '指南', '置顶'],
-    embeddedPage: 'project_subpage/blog/guide.html',
-},
-{
     id: 15,
     isPublic: false,
     title: '电影板块停了，这次是真的',
     date: '2026-11-09',
     excerpt: '上游存储服务停止运营，电影视频拿不回来。之前那句「维护中」还能等，这次等不到了。',
     tags: ['电影', '随笔'],
-},
-{
-    id: 7,
-    title: '我的其它网站',
-    date: '2026-09-23',
-    updated: '2026-11-05',
-    excerpt: '有视频网站、直链下载站等',
-    tags: ['网站'],
-    content: `
-夕照 · 独栋别墅
-
-<p><a href="https://annie106.github.io/hotel"data-confirm-leave="">annie106.github.io/hotel</a></p>
-
-视频站
-
-<p><a href="https://annie106.github.io/movie.html"data-confirm-leave="">暂停服务</a></p>
-
-直链下载站
-
-<p><a href="https://annie106.github.io/download.html"data-confirm-leave="">暂停服务</a></p>
-
-<p>视频无法播放时 添加联系方式 备注来意</p>
-
-联系方式在首页位置，点击图标即复制
-`,
 },
 {
     id: 14,
@@ -638,6 +603,16 @@ var GEOCN_URLS = [
     embeddedPage: 'project_subpage/blog/manor_photo.html',
 },
 {
+    id: 10,
+    pinned: true,
+    title: '使用、修改和部署这个博客的操作指南',
+    date: '2026-10-16',
+    updated: '2027-01-01',
+    excerpt: '从零开始构建个人博客的完整教程，包含配置、部署和进阶技巧',
+    tags: ['教程', '指南', '置顶'],
+    embeddedPage: 'project_subpage/blog/guide.html',
+},
+{
     id: 8,
     pinned: true,
     title: '对朋友圈、抖音、QQ空间等互动的说明',
@@ -660,6 +635,31 @@ var GEOCN_URLS = [
 ## 免责声明
 
 本文仅针对极个别群体，通常情况下，不会是你的。如果有任何不满，可以向我提出相关意见。
+`,
+},
+{
+    id: 7,
+    title: '我的其它网站',
+    date: '2026-09-23',
+    updated: '2026-11-05',
+    excerpt: '有视频网站、直链下载站等',
+    tags: ['网站'],
+    content: `
+夕照 · 独栋别墅
+
+<p><a href="https://annie106.github.io/hotel"data-confirm-leave="">annie106.github.io/hotel</a></p>
+
+视频站
+
+<p><a href="https://annie106.github.io/movie.html"data-confirm-leave="">暂停服务</a></p>
+
+直链下载站
+
+<p><a href="https://annie106.github.io/download.html"data-confirm-leave="">暂停服务</a></p>
+
+<p>视频无法播放时 添加联系方式 备注来意</p>
+
+联系方式在首页位置，点击图标即复制
 `,
 },
 {

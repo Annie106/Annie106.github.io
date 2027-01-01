@@ -3007,8 +3007,8 @@
         return posts.filter(function (post) {
             return post.isPublic !== false && !post.externalPage;
         }).sort(function (a, b) {
-            var da = String(a.updated || a.date || '');
-            var db = String(b.updated || b.date || '');
+            var da = String(a.date || '');
+            var db = String(b.date || '');
             if (da !== db) return db.localeCompare(da);
             return Number(b.id) - Number(a.id);
         })[0] || null;
@@ -3030,7 +3030,7 @@
                 return '<span' + (i === 0 ? ' class="is-cat"' : '') + '>' + (i === 0 ? '' : '#') + esc(tag) + '</span>';
             }).join('') + '</span>'
             : '<span></span>';
-        var date = shortDate(post.updated || post.date);
+        var date = shortDate(post.date);
         return ''
             + '<section class="dr-card dr-latest' + routeClass(routeOpt) + '"' + routeData(routeOpt) + ' style="--dr-i:' + index + '" ' + (isRoute ? 'aria-label="最近更新"' : 'aria-labelledby="drLatestTitle"') + '>'
             +   '<div class="dr-card-head">'
@@ -3113,7 +3113,7 @@
             + '<section class="dr-card dr-random' + routeClass(routeOpt) + '"' + routeData(routeOpt) + ' style="--dr-i:' + index + '" aria-label="随机一篇">'
             +   '<div class="dr-card-head">'
             +       '<span class="dr-card-label"><i class="ri-lightbulb-line" aria-hidden="true"></i>随机一篇</span>'
-            +       '<span class="dr-card-side" data-dr-random-date>' + esc(shortDate(post.updated || post.date)) + '</span>'
+            +       '<span class="dr-card-side" data-dr-random-date>' + esc(shortDate(post.date)) + '</span>'
             +   '</div>'
             +   '<a class="dr-random-link" href="' + esc(postHref(post)) + '" data-dr-open-article data-article-id="' + esc(post.id) + '">'
             +       '<h2 class="dr-random-title" data-dr-random-title>' + esc(post.title) + '</h2>'
@@ -3133,7 +3133,7 @@
         cachedRandom = post;
         var href = postHref(post);
         var tag = firstPostTag(post);
-        var date = shortDate(post.updated || post.date);
+        var date = shortDate(post.date);
         var cards = document.querySelectorAll('.dr-random');
         for (var i = 0; i < cards.length; i += 1) {
             var card = cards[i];
@@ -3159,7 +3159,7 @@
         if (!pinned.length) return '';
         var rows = pinned.map(function (post) {
             var tag = firstPostTag(post);
-            var meta = (tag ? '#' + esc(tag) + ' · ' : '') + esc(shortDate(post.updated || post.date));
+            var meta = (tag ? '#' + esc(tag) + ' · ' : '') + esc(shortDate(post.date));
             return '<a class="dr-pin-link" href="' + esc(postHref(post)) + '" data-dr-open-article data-article-id="' + esc(post.id) + '">'
                 + '<span class="dr-pin-title">' + esc(post.title) + '</span>'
                 + '<span class="dr-pin-meta">' + meta + '</span>'
@@ -3200,7 +3200,7 @@
         var words = 0;
         var latestKey = '';
         visible.forEach(function (post) {
-            var date = String(post.updated || post.date || '');
+            var date = String(post.date || '');
             var matched = /^(\d{4})-(\d{2})/.exec(date);
             if (matched) {
                 var key = matched[1] + '-' + matched[2];
@@ -3484,7 +3484,7 @@
         var counts = {};
         var total = 0;
         posts.forEach(function (post) {
-            var matched = /^(\d{4})/.exec(String(post.updated || post.date || ''));
+            var matched = /^(\d{4})/.exec(String(post.date || ''));
             if (!matched) return;
             counts[matched[1]] = (counts[matched[1]] || 0) + 1;
             total += 1;
@@ -3576,7 +3576,7 @@
         var visible = publicPostList();
         var data = cachedYearbook || buildYearbook(posts);
         var latest = latestPost(posts);
-        var latestText = latest ? shortDate(latest.updated || latest.date) : '';
+        var latestText = latest ? shortDate(latest.date) : '';
         return ''
             + '<section class="dr-card dr-route-about-card' + routeClass(routeTier(views, tier)) + '"' + routeData(routeTier(views, tier)) + ' style="--dr-i:' + index + '" aria-label="小站名片">'
             +   '<div class="dr-card-head">'
@@ -3810,7 +3810,7 @@
         if (!cards.length) return;
         var post = currentArticlePost();
         var title = post ? String(post.title || '') : '';
-        var dateText = post ? shortDate(post.updated || post.date) : '';
+        var dateText = post ? shortDate(post.date) : '';
         var words = 0;
         if (post && post.content) words = countPostWords(post.content);
         if (!words) {
@@ -3851,7 +3851,7 @@
     }
 
     function postSortDate(post) {
-        return String(post.updated || post.date || '');
+        return String(post.date || '');
     }
 
     function syncRelatedCards() {

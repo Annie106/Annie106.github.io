@@ -114,11 +114,23 @@ function isPublic(post) {
 }
 
 function dateOf(post) {
+    return String(post.date || '').slice(0, 10);
+}
+
+/* 排序一律按发布时间；updated 只用于「更新于 …」展示、sitemap lastmod 和 JSON-LD dateModified */
+function sortKey(post) {
+    return String(post.date || '');
+}
+
+function modifiedOf(post) {
     return String(post.updated || post.date || '').slice(0, 10);
 }
 
-function sortKey(post) {
-    return String(post.updated || post.date || '');
+function latestModified(posts) {
+    return (posts || []).reduce(function (max, post) {
+        const d = modifiedOf(post);
+        return d > max ? d : max;
+    }, '');
 }
 
 function publicNewestFirst(posts) {
@@ -653,12 +665,12 @@ function metaMarkup(post) {
     (post.tags || []).forEach(function (tag) {
         parts.push('<span class="post-tag">' + escapeHtml(tag) + '</span>');
     });
-    /* 和站内一致：只有发布后改过（有 updated）才显示原发布日，
-       免得同一篇里出现两个一模一样的日期 */
+    /* 和站内一致：主日期固定是发布时间；只有改过（有 updated 且跟 date 不同）
+       才在下面补一行「更新于 …」，没改过的不显示 */
     if (post.updated && post.date && String(post.updated).slice(0, 10) !== String(post.date).slice(0, 10)) {
         parts.push(
-            '<span class="article-updated"><i class="ri-calendar-line"></i> 发布于 ' +
-                escapeHtml(String(post.date).slice(0, 10)) +
+            '<span class="article-updated"><i class="ri-history-line"></i> 更新于 ' +
+                escapeHtml(String(post.updated).slice(0, 10)) +
                 '</span>'
         );
     }
@@ -696,7 +708,7 @@ function articleHead(post) {
         headline: title,
         description: desc,
         datePublished: published,
-        dateModified: String(post.updated || post.date || '').slice(0, 10) || published,
+        dateModified: modifiedOf(post) || published,
         author: { '@type': 'Person', name: AUTHOR, url: SITE },
         publisher: { '@type': 'Person', name: AUTHOR, url: SITE },
         mainEntityOfPage: { '@type': 'WebPage', '@id': url },
@@ -939,7 +951,7 @@ ${items}
 }
 
 function buildSitemap(posts, tagGroups, videos, tracks) {
-    const latest = posts.length ? sortKey(posts[0]).slice(0, 10) : '';
+    const latest = latestModified(posts);
 
     const lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -979,7 +991,7 @@ function buildSitemap(posts, tagGroups, videos, tracks) {
     posts.forEach(function (post) {
         lines.push('  <url>');
         lines.push('    <loc>' + escapeXml(pageUrl(post)) + '</loc>');
-        const lastmod = dateOf(post);
+        const lastmod = modifiedOf(post);
         if (lastmod) lines.push('    <lastmod>' + escapeXml(lastmod) + '</lastmod>');
         lines.push('    <changefreq>monthly</changefreq>');
         lines.push('    <priority>0.8</priority>');
@@ -992,7 +1004,7 @@ function buildSitemap(posts, tagGroups, videos, tracks) {
     (tagGroups || []).forEach(function (entry) {
         lines.push('  <url>');
         lines.push('    <loc>' + escapeXml(tagPageUrl(entry[0])) + '</loc>');
-        const lastmod = dateOf(entry[1][0]);
+        const lastmod = latestModified(entry[1]);
         if (lastmod) lines.push('    <lastmod>' + escapeXml(lastmod) + '</lastmod>');
         lines.push('    <changefreq>weekly</changefreq>');
         lines.push('    <priority>0.5</priority>');

@@ -101,7 +101,7 @@ function loadPosts() {
 
     /* 新的在前。同一天按 id 倒序 —— 跟站内列表、时间线、feed 用的是同一套规则 */
     posts.sort(function (a, b) {
-        const byDate = String(b.updated || b.date || '').localeCompare(String(a.updated || a.date || ''));
+        const byDate = String(b.date || '').localeCompare(String(a.date || ''));
         return byDate !== 0 ? byDate : (b.id || 0) - (a.id || 0);
     });
     return posts;
@@ -157,8 +157,8 @@ function render(posts) {
 
    字段：id / title / date / excerpt / tags / content 等。
    可选字段：
-     updated       最近一次改动日期（YYYY-MM-DD）。写了之后卡片和详情页优先显示它，
-                   排序、时间线、归档分组也按它算。
+     updated       最近一次改动日期（YYYY-MM-DD）。写了且跟 date 不同时，卡片和详情页
+                   会在发布日期旁补一行「更新于 …」；排序、时间线、归档分组仍按 date。
      cover         文章封面，只给 RSS 的缩略图用，页面上不显示。
      pinned        置顶（只影响展示，不改变「哪篇更早写」）
      isPublic: false  不公开：正文不下发（这个文件里没有 content）、不进 feed、

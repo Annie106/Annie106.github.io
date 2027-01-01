@@ -225,7 +225,7 @@ html[data-dr-view="article"] .desktop-aside .dr-route[data-dr-views~="article"] 
 }
 .desktop-aside .dr-card-label i {
     flex: none;
-    color: var(--card-accent);
+    color: var(--color-accent);
     font-size: 1rem;
     line-height: 1;
 }
@@ -409,7 +409,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-loc-close:hover 
 }
 .desktop-aside .dr-loc-action > i {
     flex: none;
-    color: var(--card-accent);
+    color: var(--color-accent);
     font-size: 1rem;
     line-height: 1;
 }
@@ -619,10 +619,10 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-refresh:hover {
     stroke: var(--color-text-secondary);
 }
 .desktop-aside .dr-wi-sun {
-    stroke: var(--card-accent);
+    stroke: var(--color-accent);
 }
 .desktop-aside .dr-wi-fill-sun {
-    fill: var(--card-accent);
+    fill: var(--color-accent);
 }
 .desktop-aside .dr-weather-reading {
     min-width: 0;
@@ -823,7 +823,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
    卡片底色、描边、阴影保持原样，不跟着变色。 */
 .desktop-aside .dr-weather[data-weather],
 .mobile-weather[data-weather] {
-    --dr-w-accent: var(--card-accent);
+    --dr-w-accent: var(--color-accent);
     --dr-w-ink: var(--color-text-secondary);
 }
 .desktop-aside .dr-weather[data-weather] .dr-wi-ink,
@@ -987,8 +987,8 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
         overflow: visible;
     }
     .mobile-weather .dr-wi-ink { stroke: var(--color-text-secondary); }
-    .mobile-weather .dr-wi-sun { stroke: var(--card-accent); }
-    .mobile-weather .dr-wi-fill-sun { fill: var(--card-accent); }
+    .mobile-weather .dr-wi-sun { stroke: var(--color-accent); }
+    .mobile-weather .dr-wi-fill-sun { fill: var(--color-accent); }
     .mobile-weather .dr-weather-reading {
         display: flex;
         align-items: baseline;
@@ -1361,7 +1361,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
     }
     .mobile-weather .dr-loc-action > i {
         flex: none;
-        color: var(--card-accent);
+        color: var(--color-accent);
         font-size: 1rem;
     }
     .mobile-weather .dr-loc-action > span {
@@ -1704,7 +1704,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
     }
     .mobile-welcome .dr-card-label i {
         flex: none;
-        color: var(--card-accent);
+        color: var(--color-accent);
         font-size: 1rem;
         line-height: 1;
     }
@@ -1818,7 +1818,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
     }
     .m-card .dr-card-label i {
         flex: none;
-        color: var(--card-accent);
+        color: var(--color-accent);
         font-size: 1rem;
         line-height: 1;
     }
@@ -1983,7 +1983,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
         line-height: 1.4;
     }
     .m-card.dr-footprint .dr-foot-label i {
-        color: var(--card-accent);
+        color: var(--color-accent);
         font-size: 0.86rem;
         line-height: 1;
     }
@@ -2120,7 +2120,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
         text-decoration: none;
     }
     html:not(.is-touch-input) .m-card.dr-links .dr-quick-link:hover i {
-        color: var(--card-accent);
+        color: var(--color-accent);
     }
     html:not(.is-touch-input)[data-theme="dark"] .m-card.dr-random .dr-random-shuffle:hover,
     html:not(.is-touch-input)[data-theme="dark"] .m-card.dr-links .dr-quick-link:hover {
@@ -2239,7 +2239,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
     }
     .m-route-cards .dr-route-btn i {
         flex: none;
-        color: var(--card-accent);
+        color: var(--color-accent);
         font-size: 0.9rem;
         line-height: 1;
     }
@@ -2277,7 +2277,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
         transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
     }
     .m-route-cards .dr-route-search-btn i {
-        color: var(--card-accent);
+        color: var(--color-accent);
         font-size: 0.95rem;
         line-height: 1;
     }
@@ -2558,7 +2558,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-weather-retry:ho
         white-space: nowrap;
     }
     .m-route-cards .dr-route-music-status i {
-        color: var(--card-accent);
+        color: var(--color-accent);
         font-size: 0.8rem;
         line-height: 1;
     }
@@ -3870,7 +3870,7 @@ html:not(.is-touch-input) .desktop-aside .dr-quick-link:hover {
     color: var(--color-text-primary);
 }
 html:not(.is-touch-input) .desktop-aside .dr-quick-link:hover i {
-    color: var(--card-accent);
+    color: var(--color-accent);
 }
 html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-quick-link:hover {
     background: var(--card-control-bg-hover);
@@ -3910,7 +3910,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-quick-link:hover
     letter-spacing: 0.02em;
 }
 .desktop-aside .dr-foot-label i {
-    color: var(--card-accent);
+    color: var(--color-accent);
     font-size: 0.86rem;
     line-height: 1;
 }
@@ -4357,7 +4357,7 @@ html:not(.is-touch-input) .desktop-aside .dr-foot-item:hover .dr-foot-item-title
 }
 .desktop-aside .dr-route-btn i {
     flex: none;
-    color: var(--card-accent);
+    color: var(--color-accent);
     font-size: 0.9rem;
     line-height: 1;
 }
@@ -4403,7 +4403,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-route-btn:hover 
     transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
 }
 .desktop-aside .dr-route-search-btn i {
-    color: var(--card-accent);
+    color: var(--color-accent);
     font-size: 0.95rem;
     line-height: 1;
 }
@@ -4696,7 +4696,7 @@ html:not(.is-touch-input) .desktop-aside .dr-route-related-link:hover .dr-route-
     white-space: nowrap;
 }
 .desktop-aside .dr-route-music-status i {
-    color: var(--card-accent);
+    color: var(--color-accent);
     font-size: 0.8rem;
     line-height: 1;
 }
@@ -4949,7 +4949,7 @@ html:not(.is-touch-input)[data-theme="dark"] .desktop-aside .dr-route-movie-hist
     color: var(--color-bg);
 }
 .desktop-aside .dr-route-movie-pl-item.active > i {
-    color: var(--card-accent);
+    color: var(--color-accent);
 }
 html:not(.is-touch-input) .desktop-aside .dr-route-movie-pl-item:is(:hover, .is-ctx-target) {
     background: var(--color-tag-bg);

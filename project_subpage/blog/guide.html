@@ -1285,7 +1285,7 @@ pinned: false
                     <li><code>title</code> / <code>date</code> / <code>excerpt</code>：标题、发布日期（<code>YYYY-MM-DD</code>）和摘要。首页按日期倒序取最近 6 篇；「文章」视图按数据数组顺序显示（置顶文章排前面），「归档」按日期倒序</li>
                     <li><code>tags</code>：标签，用来看筛选按钮，可以有多个，用逗号隔开，写成 <code>随笔, 阅读</code>（中英文逗号都行）</li>
                     <li><code>pinned</code>：写 <code>true</code> 就是置顶</li>
-                    <li><code>updated</code>：可选。填最近一次改这篇的日期（格式同 <code>date</code>）。写了之后，文章卡片和详情页的日期都优先显示它，详情页还会在下面补一行「发布于 原发布日」；不写、或跟 <code>date</code> 一样就只显示 <code>date</code>。首页排序、时间线和归档分组也用这个日期算</li>
+                    <li><code>updated</code>：可选。填最近一次改这篇的日期（格式同 <code>date</code>）。写了且跟 <code>date</code> 不同时，文章卡片会在发布日期右边补一行「更新于 …」，详情页在下面补一行「更新于 …」；不写、或跟 <code>date</code> 一样就只显示发布时间。首页排序、时间线和归档分组一律按发布时间 <code>date</code> 算</li>
                     <li><code>isPublic</code>：可选。设为 <code>false</code> 后，文章详情区域会嵌入 <code>project_subpage/blog/article_unavailable.html</code>（“当前文章不对外开放”），并隐藏文章标题、元信息和正文；页面上的「查看可能原因」会打开同目录的原因清单。改为 <code>true</code> 或删掉此字段即可重新开放。没有设置时默认开放</li>
                     <li>正文：<code>---</code> 之后的部分就是 Markdown 正文，支持标题、列表、引用、代码块、表格和行内 HTML；站外链接写成 <code>[文字](https://…)</code> 就会自动带跳转确认框和新标签页，想自定义确认文案或站点名时直接写 <code>&lt;a data-confirm-leave="…"&gt;</code></li>
                     <li><code>embeddedPage</code>：填相对路径如 <code>project_subpage/projects/xxx/index.html</code>（front matter 里是纯文本，不写引号），这篇文章会把那个网页嵌进来显示；内嵌页的坑见 6.8</li>
@@ -1776,7 +1776,7 @@ html:not(.is-touch-input) .options:hover {
                 <p>不想手写 Markdown 时，可以用站点自带的文章编辑器。本地预览地址是 <strong><code>http://localhost:8000/editor</code></strong>；线上部署后是 <code>https://annie106.github.io/editor</code>。它是隐藏页面：导航、页脚、卡片里都没有入口，其他页面也不引用它的样式和脚本，<strong>不访问就不会加载</strong>，不会拖慢首页；页面带 <code>noindex</code>，不进 sitemap。</p>
                 <p>本地打开的方式：先构建出 <code>dist/</code>（<code>npm run build</code>），再起指向 <code>dist/</code> 的本地服务器（<code>node tools/serve.js</code>，默认就是 <code>http://localhost:8000</code>），然后访问 <code>http://localhost:8000/editor</code>。</p>
                 <ul>
-                    <li><strong>版本号</strong>：顶栏「文章编辑器」右侧常驻一个淡色版本标签（当前 <code>v0.0.2</code>，悬停显示完整版本）；版本号写在 <code>editor/editor.js</code> 顶部的 <code>EDITOR_VERSION</code>，升级时同步 <code>editor/index.html</code> 里 <code>#edVersion</code> 的占位文本。</li>
+                    <li><strong>版本号</strong>：顶栏「文章编辑器」右侧常驻一个淡色版本标签（当前 <code>v0.0.3</code>，悬停显示完整版本）；版本号只在 <code>editor/index.html</code> 的 <code>#edVersion</code> 改一处（<code>v0.0.x</code> 文本），<code>editor.js</code> 启动时会读它并同步顶栏标题和本地服务状态栏。</li>
                     <li><strong>导出直接写进 posts/</strong>：本地预览服务器提供 <code>/__editor/status</code>、<code>/__editor/save</code>、<code>/__editor/posts</code>、<code>/__editor/post</code>、<code>/__editor/delete</code> 接口时，点「导出 .md」或按 <span class="guide-kbd">Ctrl</span> + <span class="guide-kbd">S</span> 会把文件直接存进仓库 <code>posts/</code>（文件名按 <code>NN-标题.md</code>，同名会先弹站内确认再覆盖），右下角弹出「已导出到 posts/…」提示。线上是纯静态站点、没有这些接口，导出会改为浏览器下载 <code>.md</code>，目录与删除也不可用。</li>
                     <li><strong>提交文章</strong>：底部状态栏「提交文章」按钮会先弹一个弹窗，填了<strong>署名</strong>和<strong>邮箱</strong>（都必填，邮箱要合法；上次填过的会记住回填）才能点「确认提交」。提交内容是「导出 .md」那一整篇（front matter + 完整 Markdown），另带标题 / ID / 日期 / 简介 / 标签 / 置顶 / 建议文件名，以及<strong>当前设备信息</strong>（UA、平台、语言、时区、屏幕 / 视口、像素比、桌面或移动端、触屏、CPU 线程数）和<strong>写作时长</strong>（这篇从打开 / 新建起、页面可见时才计时，切后台暂停，写多久都如实上报）；AJAX 发到 Web3Forms，每天只能成功提交一次（<code>annie-editor-submit-date</code>，失败不记、可重试）。key 读 <code>js/forms-config.js</code>：配置缺失，或还挂着原作者的 key 却不在 <code>https://annie106.github.io</code> 上时禁止提交并提示「你当前使用的key不是你自己的」。</li>
                     <li><strong>所见即所得</strong>：编辑区直接用博客文章正文的排版和 860px 正文宽度，<code>images/a.png</code> 这类相对路径的预览效果和博客一致。</li>
@@ -2461,7 +2461,7 @@ rm -rf "$TMP"</code></pre>
                             </tr>
                             <tr>
                                 <td>最近更新</td>
-                                <td>按更新日期取最新的一篇公开文章，自动更新。</td>
+                                <td>按发布日期取最新的一篇公开文章，自动更新。</td>
                             </tr>
                             <tr>
                                 <td>精选置顶</td>
@@ -2477,7 +2477,7 @@ rm -rf "$TMP"</code></pre>
                             </tr>
                             <tr>
                                 <td>站点年轮</td>
-                                <td>由公开文章日期自动算：最近 7 个月的柱状图 + 总篇数、约多少字、最近更新月份，不用手动维护。</td>
+                                <td>由公开文章发布日期自动算：最近 7 个月的柱状图 + 总篇数、约多少字、最近更新月份，不用手动维护。</td>
                             </tr>
                             <tr>
                                 <td>小站一览 / 小站名片</td>
