@@ -2312,7 +2312,7 @@ rm -rf "$TMP"</code></pre>
                             </tr>
                             <tr>
                                 <td>电影</td>
-                                <td><code>/movie/</code>，每部影片 <code>/movie/01/</code>、<code>/movie/02/</code>…（按片单顺序两位补零；导航栏「电影」；静态页与各自分享信息由 <code>build-posts.js</code> 生成，旧的 <code>?view=movie</code> 已不再识别）</td>
+                                <td><code>/movie/</code>，每部影片 <code>/movie/01/</code>、<code>/movie/02/</code>…（按片单顺序两位补零，条目写了 <code>slug</code> 就用 <code>/movie/&lt;slug&gt;/</code>、原序号地址留跳转页；导航栏「电影」；静态页与各自分享信息由 <code>build-posts.js</code> 生成，旧的 <code>?view=movie</code> 已不再识别）</td>
                                 <td>站内视图，版式同标签页；模块全在 <code>movie/</code>，首次进入才加载 <code>player.js</code> / <code>player.css</code>；宽屏桌面只在左栏显示电影相关卡片，右侧留给影片信息 / 选集栏，移动端不加</td>
                             </tr>
                         </tbody>

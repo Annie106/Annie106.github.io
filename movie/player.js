@@ -569,7 +569,7 @@
     let lastWasPlaying = false;
 
     let playlist = VIDEO_LIST.map(function (item) {
-        return { name: item.name || item.url, url: item.url, desc: item.desc || '', crop: item.crop || null };
+        return { name: item.name || item.url, slug: item.slug || '', url: item.url, desc: item.desc || '', crop: item.crop || null };
     });
 
     /* =========================================================
@@ -1806,8 +1806,15 @@
        ⑪ 列表 / 抽屉 / 加载视频
        ========================================================= */
     /* 每条影片的独立地址：/movie/01/、/movie/02/……（序号从 1 开始、两位补零，
-       和 tools/build-posts.js 生成的静态页目录一一对应）。 */
+       和 tools/build-posts.js 生成的静态页目录一一对应）。
+       条目上写了 slug（小写字母 / 数字 / -，不能纯数字）就用 /movie/<slug>/ 当正式地址
+       （某条序号地址被平台拉黑时换地址用），旧序号地址由静态跳转页兜底。
+       ⚠️ 规则要和 tools/build-posts.js 的 movieSlug() 逐字一致。 */
+    const MOVIE_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
     function movieSlugForIndex(i) {
+        const item = playlist[i];
+        const custom = (item && typeof item.slug === 'string') ? item.slug.trim().toLowerCase() : '';
+        if (custom && MOVIE_SLUG_RE.test(custom) && !/^\d+$/.test(custom)) return custom;
         return String(i + 1).padStart(2, '0');
     }
     function movieUrlForIndex(i) {
@@ -1817,12 +1824,19 @@
             return 'movie/' + movieSlugForIndex(i) + '/';
         }
     }
-    /* 地址栏是 /movie/<序号>/ 就返回对应的片单下标（从 0 开始），否则 -1 */
+    /* 地址栏是 /movie/<序号或 slug>/ 就返回对应的片单下标（从 0 开始），否则 -1 */
     function readIndexFromMoviePath() {
-        const matched = /\/movie\/(\d+)\/?$/.exec(window.location.pathname);
+        const matched = /\/movie\/([^/]+)\/?$/.exec(window.location.pathname);
         if (!matched) return -1;
-        const i = parseInt(matched[1], 10) - 1;
-        return (Number.isFinite(i) && i >= 0 && i < playlist.length) ? i : -1;
+        const seg = matched[1].toLowerCase();
+        if (/^\d+$/.test(seg)) {
+            const i = parseInt(seg, 10) - 1;
+            return (Number.isFinite(i) && i >= 0 && i < playlist.length) ? i : -1;
+        }
+        for (let k = 0; k < playlist.length; k++) {
+            if (movieSlugForIndex(k) === seg) return k;
+        }
+        return -1;
     }
     function siteDisplayTitle() {
         const meta = document.querySelector('meta[property="og:site_name"]');

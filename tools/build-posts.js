@@ -294,10 +294,11 @@ const MARK_ADJACENT = '<nav class="article-adjacent" id="articleAdjacent" aria-l
 
        https://annie106.github.io/movie/
        https://annie106.github.io/movie/01/  （每部影片一个目录，序号按片单顺序两位补零）
+       https://annie106.github.io/movie/shenhai/  （条目写了 slug 就用 slug 当正式地址）
 
    head 换成各自的 title / description / og，body 预先把电影视图激活
    （首页藏起来），打开时不会先闪首页。页面本身仍然跑同一份 script.js，
-   路由认 /movie/ 与 /movie/<序号>/ 路径；旧的 ?view=movie 已不再兼容。
+   路由认 /movie/ 与 /movie/<序号或slug>/ 路径；旧的 ?view=movie 已不再兼容。
 
    注意：movie/ 目录里同时放着播放器资源（loader.js 等），index.html 只是
    最后补进去的目录索引，GitHub Pages 访问 /movie/、/movie/01/ 时自动落到它。 */
@@ -308,13 +309,24 @@ const MOVIE_DESC = 'Annie 的电影放映室：在线播放精选影片与完整
 const VIDEOS_FILE = path.join(ROOT, 'movie', 'videos.js');
 
 /* 每部影片一个目录地址 /movie/01/、/movie/02/……（序号从 1 开始、两位补零）。
-   片单顺序就是序号顺序：在 movie/videos.js 里加一部，它就自动多一个链接。 */
-function movieSlug(index) {
+   片单顺序就是序号顺序：在 movie/videos.js 里加一部，它就自动多一个链接。
+   条目上写了 slug（小写字母 / 数字 / -，不能纯数字）就用 /movie/<slug>/ 当正式地址
+   （某条序号地址被平台拉黑时换地址用），原来的两位序号地址仍然生成一份跳转页，
+   老链接不失效。⚠️ 规则要和 movie/player.js 的 movieSlugForIndex() 逐字一致。 */
+const MOVIE_SLUG_RE = /^[a-z0-9][a-z0-9-]*$/;
+
+function movieNumberSlug(index) {
     return String(index + 1).padStart(2, '0');
 }
 
-function movieVideoUrl(index) {
-    return MOVIE_URL + movieSlug(index) + '/';
+function movieSlug(index, video) {
+    const custom = (video && typeof video.slug === 'string') ? video.slug.trim().toLowerCase() : '';
+    if (custom && MOVIE_SLUG_RE.test(custom) && !/^\d+$/.test(custom)) return custom;
+    return movieNumberSlug(index);
+}
+
+function movieVideoUrl(index, video) {
+    return MOVIE_URL + movieSlug(index, video) + '/';
 }
 
 function loadMovieVideos() {
@@ -343,7 +355,7 @@ function movieHead(video, index) {
     const desc = isVideo
         ? clamp(String(video.desc || '').replace(/\s+/g, ' ').trim() || MOVIE_DESC, DESC_MAX)
         : MOVIE_DESC;
-    const url = isVideo ? movieVideoUrl(index) : MOVIE_URL;
+    const url = isVideo ? movieVideoUrl(index, video) : MOVIE_URL;
     const cover = FALLBACK_COVER;
     return [
         /* 电影页在 /movie/ 或 /movie/01/ 下面，相对资源按站点根解析；和文章页一致用静态 base */
@@ -380,6 +392,32 @@ function movieHead(video, index) {
         '    <link rel="preload" href="movie/videos.js" as="script">',
         '    <link rel="preload" href="movie/player.js" as="script">',
         '    <!-- /annie-movie-warmup -->'
+    ].join('\n');
+}
+
+/* 影片用了自定义 slug 时，原来那份 /movie/<两位序号>/ 留一个极简跳转页：
+   正常浏览器 0 秒跳到新地址（保留查询串与锚点），老链接 / 书签不失效。
+   QQ 之类把旧序号地址记进黑名单的平台里这个页面照样被拦，不受影响。 */
+function buildMovieRedirectPage(video, index, slug) {
+    const target = MOVIE_URL + slug + '/';
+    const localTarget = '/movie/' + slug + '/';
+    const title = String(video.name) + ' · 电影 · ' + SITE_NAME;
+    return [
+        '<!DOCTYPE html>',
+        '<html lang="zh-CN">',
+        '<head>',
+        '    <meta charset="UTF-8">',
+        '    <title>' + escapeHtml(title) + '</title>',
+        '    <link rel="canonical" href="' + escapeHtml(target) + '">',
+        '    <meta name="robots" content="noindex,follow">',
+        '    <meta http-equiv="refresh" content="0; url=' + escapeHtml(localTarget) + '">',
+        '    <script>location.replace(' + JSON.stringify(localTarget) + ' + location.search + location.hash);</script>',
+        '</head>',
+        '<body>',
+        '    <p>正在前往 <a href="' + escapeHtml(localTarget) + '">' + escapeHtml(String(video.name)) + '</a>…</p>',
+        '</body>',
+        '</html>',
+        ''
     ].join('\n');
 }
 
@@ -973,7 +1011,7 @@ function buildSitemap(posts, tagGroups, videos, tracks) {
     lines.push('  </url>');
     (videos || []).forEach(function (video, index) {
         lines.push('  <url>');
-        lines.push('    <loc>' + escapeXml(movieVideoUrl(index)) + '</loc>');
+        lines.push('    <loc>' + escapeXml(movieVideoUrl(index, video)) + '</loc>');
         lines.push('    <changefreq>monthly</changefreq>');
         lines.push('    <priority>0.6</priority>');
         lines.push('  </url>');
@@ -1073,14 +1111,20 @@ function main() {
     const movieRoot = path.join(OUT_DIR, 'movie');
     if (fs.existsSync(movieRoot)) {
         fs.readdirSync(movieRoot, { withFileTypes: true }).forEach(function (entry) {
-            if (entry.isDirectory() && /^\d+$/.test(entry.name)) {
+            /* 影片页目录全是生成物（loader.js 等顶层脚本 / 样式都在 movie/ 根下） */
+            if (entry.isDirectory()) {
                 removeDir(path.join(movieRoot, entry.name));
             }
         });
     }
     writeFile(path.join(movieRoot, 'index.html'), buildMoviePage(template, null, -1));
     videos.forEach(function (video, index) {
-        writeFile(path.join(movieRoot, movieSlug(index), 'index.html'), buildMoviePage(template, video, index));
+        const slug = movieSlug(index, video);
+        writeFile(path.join(movieRoot, slug, 'index.html'), buildMoviePage(template, video, index));
+        const numSlug = movieNumberSlug(index);
+        if (slug !== numSlug) {
+            writeFile(path.join(movieRoot, numSlug, 'index.html'), buildMovieRedirectPage(video, index, slug));
+        }
     });
 
     /* 音乐页：/music/ 是目录索引，和曲目 / 界面 / 引擎资源同在 dist/music/ 下；
@@ -1140,7 +1184,7 @@ function main() {
     console.log('   dist/sitemap.xml（' + (posts.length + 2 + videos.length + tracks.length + tagGroups.length) + ' 个地址）');
     console.log('   dist/robots.txt');
     videos.forEach(function (video, index) {
-        console.log('   · /movie/' + movieSlug(index) + '/  ' + (video.name || ''));
+        console.log('   · /movie/' + movieSlug(index, video) + '/  ' + (video.name || ''));
     });
     tracks.forEach(function (track, index) {
         console.log('   · /music/' + musicSlug(index, track) + '/  ' + String(track.title || '').trim());

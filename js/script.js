@@ -443,10 +443,10 @@
                （实测整站资源全 404）。
                为什么不能写死 '/'：file:// 下根是 file:///C:/…/，写死会让本地预览失效。 */
             const SITE_BASE_URL = (function () {
-                /* 目录形式的站内页面：文章页 /posts/<id>/、电影页 /movie/ 与影片页 /movie/<序号>/、
+                /* 目录形式的站内页面：文章页 /posts/<id>/、电影页 /movie/ 与影片页 /movie/<序号或slug>/、
                    音乐页 /music/ 与歌曲页 /music/<slug>/。
                    它们都在根下面一层（或两层），资源要按站点根解析。 */
-                const matched = /^(.*?)\/(?:posts\/\d+|movie(?:\/\d+)?|music(?:\/[a-z0-9-]+)?)(?:\/(?:index\.html)?)?$/i.exec(window.location.pathname);
+                const matched = /^(.*?)\/(?:posts\/\d+|movie(?:\/[a-z0-9-]+)?|music(?:\/[a-z0-9-]+)?)(?:\/(?:index\.html)?)?$/i.exec(window.location.pathname);
                 try {
                     return new URL(matched ? matched[1] + '/' : './', window.location.href).href;
                 } catch (e) {
@@ -556,14 +556,14 @@
                 return matched ? parseInt(matched[1], 10) : null;
             }
 
-            // 当前地址是不是电影页（/movie/ 或 /movie/01/ 这种影片页），是就返回 true
+            // 当前地址是不是电影页（/movie/ 或 /movie/01/、/movie/<slug>/ 这种影片页），是就返回 true
             function isMoviePagePath() {
-                return /\/movie(?:\/(?:\d+\/?)?(?:index\.html)?)?$/i.test(window.location.pathname);
+                return /\/movie(?:\/(?:[a-z0-9-]+\/?)?(?:index\.html)?)?$/i.test(window.location.pathname);
             }
 
-            // 当前地址是不是某部影片（/movie/<序号>/），是就交给播放器按序号载入
+            // 当前地址是不是某部影片（/movie/<序号或slug>/），是就交给播放器按路径载入
             function isMovieVideoPath() {
-                return /\/movie\/\d+\/?$/i.test(window.location.pathname);
+                return /\/movie\/[a-z0-9-]+\/?$/i.test(window.location.pathname);
             }
 
             // 当前地址是不是音乐页（/music/）或某首歌的独立页（/music/<slug>/）
@@ -657,8 +657,8 @@
                     return;
                 }
                 /* 电影页同样用目录地址 /movie/（静态页由 tools/build-posts.js 生成，
-                   可复制、刷新直接落到电影视图）；正在看某部影片时地址是 /movie/<序号>/，
-                   具体序号由播放器维护，这里不要把它改回 /movie/。 */
+                   可复制、刷新直接落到电影视图）；正在看某部影片时地址是 /movie/<序号或slug>/，
+                   具体地址由播放器维护，这里不要把它改回 /movie/。 */
                 if (currentView === 'movie') {
                     if (isMovieVideoPath()) return;
                     const moviePath = siteBasePath() + 'movie/';
@@ -6954,7 +6954,7 @@
                     history.replaceState(history.state, '', clean.pathname + clean.search);
                 }
 
-                /* 电影页的正式地址是 /movie/ 与 /movie/<序号>/（静态页由 tools/build-posts.js 生成）。
+                /* 电影页的正式地址是 /movie/ 与 /movie/<序号或slug>/（静态页由 tools/build-posts.js 生成）。
                    直接打开 / 刷新 / 从分享链接进入都落到电影视图；旧 ?view=movie 不再兼容。 */
                 if (isMoviePagePath()) {
                     switchView('movie');
