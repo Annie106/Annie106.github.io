@@ -7,9 +7,18 @@
     <link>https://annie106.github.io/</link>
     <description>思考 · 记录 · 创造 —— 记录阅读、成长和日常灵感。</description>
     <language>zh-cn</language>
-    <lastBuildDate>Mon, 28 Dec 2026 00:00:00 +0800</lastBuildDate>
+    <lastBuildDate>Sat, 02 Jan 2027 00:00:00 +0800</lastBuildDate>
     <generator>tools/build-feed.js</generator>
     <atom:link href="https://annie106.github.io/feed.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>霸道女汤圆2.0</title>
+      <link>https://annie106.github.io/posts/22/</link>
+      <guid isPermaLink="true">https://annie106.github.io/?article=22</guid>
+      <pubDate>Sat, 02 Jan 2027 00:00:00 +0800</pubDate>
+      <description>升级版霸道女汤圆，查作息、管饮食、审社交，吃醋都讲策略；主人公从反抗到习惯，被管得明明白白，也管出一点冬天的暖意。（此文章是第一篇由“文章编辑器”写出的）</description>
+      <category>随笔</category>
+      <media:thumbnail url="https://annie106.github.io/share_cover.jpg"/>
+    </item>
     <item>
       <title>Adobe 2027 win端 全家桶整套下载</title>
       <link>https://annie106.github.io/posts/21/</link>
