@@ -58,7 +58,10 @@
        见下面的 buildEditableMenu。搜索面板**也不**在这里 —— 它虽然模态，但搜索
        结果 / 标签 / 历史词 / 空白处都要弹站内菜单，见 buildSearchMenu。
        播放页（#mpModal）和歌单**不**在这里：它们有自己的一套菜单，
-       见 buildMenu 里的 player / .mt-row 分支。 */
+       见 buildMenu 里的 player / .mt-row 分支。
+       元旦弹窗（.ny-popup）**不**在这里：它不像 .leave-confirm 那种一闪而过的
+       确认框，里面的站内菜单要接管 —— 菜单已置顶（.ctx-menu z-index 3000）
+       压过弹窗（2000），右键照样弹得出来、也点得到。 */
     const SKIP_SELECTOR = [
         'select', 'video[controls]', 'audio[controls]',
         '#siteToast', '.leave-confirm', '.ctx-viewer',
@@ -705,6 +708,12 @@
     }
 
     function openSearch() {
+        /* 元旦弹窗是模态浮层（z-index 2000，压在搜索面板 1150 上面）：
+           从弹窗上的右键菜单点「站内搜索」时先把弹窗关掉，搜索面板才看得见。
+           关弹窗是 180ms 淡出后才摘 ny-popup-open 类，紧接着点搜索按钮不冲突。 */
+        if (window.AnnieNewYearPopup && document.documentElement.classList.contains('ny-popup-open')) {
+            window.AnnieNewYearPopup.close();
+        }
         /* 点可见的那枚，关闭时焦点才会还到屏幕上真实存在的按钮上 */
         const target = searchTrigger();
         if (target) target.click();

@@ -18,6 +18,12 @@
    入场 / 退场用 @keyframes（同帧两次样式变更会被合并跳过），reduced-motion 下
    去掉位移缩放，只留淡出。
 
+   冷却：弹窗真正弹出来一次后记下时间（localStorage 的 SHOWN_KEY），10 分钟内
+   再打开 / 刷新页面都不弹；期间重复打开不会刷新这个时间（不随打开重置；
+   10 分钟一过才会再弹并重新计时）。时间存访客自己的浏览器，换设备 / 清站点
+   数据后会重新开始；隐私模式写不进去就当没记录（照常弹）。冷却只拦自动弹出，
+   window.AnnieNewYearPopup.open() 手动调用同样受它限制 —— 这里没有后门。
+
    样式在 css/style.css 的「2027 元旦祝福弹窗」一节（.ny-popup-* 类名不匹配
    任何模块正则，关键 CSS 归类时自动落 base，非首页也能首屏带上）。
    ================================================================= */
@@ -35,6 +41,31 @@
     var FADE_MS = 180;
     /* 页面稳定一点再出来，别和首屏骨架 / 进场动画抢第一帧 */
     var OPEN_DELAY_MS = 420;
+
+    /* 冷却：真正弹出那一下记时间，10 分钟内再打开页面不弹；时间不随再次打开重置 */
+    var COOLDOWN_MS = 10 * 60 * 1000;
+    var SHOWN_KEY = 'annie-newyear-popup-shown-v1';
+
+    function readShownAt() {
+        try {
+            var value = Number(window.localStorage.getItem(SHOWN_KEY));
+            return (isFinite(value) && value > 0) ? value : 0;
+        } catch (error) {
+            return 0;
+        }
+    }
+
+    function writeShownAt(ts) {
+        try { window.localStorage.setItem(SHOWN_KEY, String(ts)); } catch (error) {}
+    }
+
+    function inCooldown() {
+        var last = readShownAt();
+        if (!last) return false;
+        var elapsed = Date.now() - last;
+        /* 系统时间被往回调过（elapsed < 0）就当冷却已过，别一直卡着 */
+        return elapsed >= 0 && elapsed < COOLDOWN_MS;
+    }
 
     function inWindow() {
         var now = Date.now();
@@ -119,7 +150,7 @@
     }
 
     function open() {
-        if (!inWindow() || closing) return;
+        if (!inWindow() || closing || inCooldown()) return;
         var dialog = ensureDialog();
         if (!dialog.wrap.hidden) return;
         lastFocus = document.activeElement;
@@ -127,6 +158,8 @@
         hideTimer = null;
         dialog.wrap.classList.remove('is-closing');
         dialog.wrap.hidden = false;
+        /* 真正弹出来了才记时：被冷却拦下的那些打开不碰它，时间不重置 */
+        writeShownAt(Date.now());
         root.classList.add('ny-popup-open');
         dialog.card.focus({ preventScroll: true });
         /* 开着弹窗跨过结束时间也要自己收起来，别让祝福停在过期的日子里 */
@@ -163,13 +196,13 @@
     document.addEventListener('visibilitychange', function () {
         if (document.visibilityState !== 'visible') return;
         if (!inWindow() && els && !els.wrap.hidden) close();
-        else if (inWindow() && !els && !closing) openTimer = setTimeout(open, 0);
+        else if (inWindow() && !els && !closing && !inCooldown()) openTimer = setTimeout(open, 0);
     });
 
     window.AnnieNewYearPopup = { open: open, close: close };
 
     function start() {
-        if (!inWindow()) return;
+        if (!inWindow() || inCooldown()) return;
         openTimer = setTimeout(open, OPEN_DELAY_MS);
     }
 

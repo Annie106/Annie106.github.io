@@ -1110,6 +1110,7 @@
         list.setAttribute('tabindex', '-1');
         el.list.inert = false;
         cardSheet.open = true;
+        loadDeferredCovers(el.rows);
 
         var backdrop = ensureSheetBackdrop();
         backdrop.hidden = false;
@@ -1384,6 +1385,7 @@
         card.classList.add('is-list-open');
         el.listToggle.setAttribute('aria-expanded', 'true');
         el.list.inert = false;
+        loadDeferredCovers(el.rows);
         placeCardList();
     }
 
@@ -3628,7 +3630,10 @@
             return;
         }
         if (card) {
-            buildRows(el.rows);
+            /* 卡片歌单默认收起（max-height:0 + inert），封面先只放 data-src，
+               等真正展开歌单 / 窄屏浮层时才挂 —— 不然首屏冷启动会被这 16 张图
+               多拉 ~110KB（真正展开前鼠标划过卡片 warmCovers 仍会预热，不冲突） */
+            buildRows(el.rows, '', true);
             bindCard();
         }
         /* 播放引擎保持懒加载：第一次点播放才拉 core.js + dock.css。
