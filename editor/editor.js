@@ -177,7 +177,7 @@
     /* 写作时长：累计「打开这篇文章后页面可见」的秒数；切到后台暂停，随草稿一起保存/恢复 */
     var writingSecondsBase = 0;
     var writingSegmentStart = Date.now();
-    /* 编辑器版本号：只写在 editor/index.html 的 #edVersion 里（当前 v0.0.3），这里读出来给
+    /* 编辑器版本号：只写在 editor/index.html 的 #edVersion 里，这里读出来给
        顶栏标签和本地服务状态栏共用——以后升级版本只改 HTML 那一处文本即可 */
     var EDITOR_VERSION = (function () {
         var raw = edVersion ? String(edVersion.textContent || '').trim() : '';
@@ -556,13 +556,58 @@
         afterContentChange();
     }
 
+    /* formatBlock 的坑：同一块里带 <br> 换行、又只选中其中一行时，Chrome 不会替换外层块，
+       而是把选区包成块中块（<h2><p>…</p>…</h2>），样式看上去毫无变化。先把选区扩到整块
+       再交给 execCommand，才能整块换成目标标签。 */
+    function nearestBlockForFormat(node) {
+        var current = node;
+        if (current && current.nodeType === 3) current = current.parentNode;
+        while (current && current !== editor) {
+            if (current.nodeType === 1 && /^(P|DIV|H[1-6]|LI|BLOCKQUOTE|PRE)$/.test(current.nodeName)) return current;
+            current = current.parentNode;
+        }
+        return null;
+    }
+
+    function expandRangeToBreakBlock() {
+        var range = selectionRangeInEditor();
+        if (!range) return;
+        var startBlock = nearestBlockForFormat(range.startContainer);
+        if (!startBlock || startBlock !== nearestBlockForFormat(range.endContainer)) return;
+        if (!startBlock.querySelector('br')) return;
+        var whole = document.createRange();
+        whole.selectNodeContents(startBlock);
+        var sel = window.getSelection();
+        if (!sel) return;
+        sel.removeAllRanges();
+        sel.addRange(whole);
+        lastRange = whole.cloneRange();
+    }
+
+    function runFormatBlock(tag) {
+        ensureEditorSelection();
+        repairNestedBlocks(editor);
+        expandRangeToBreakBlock();
+        editor.focus();
+        try {
+            document.execCommand('formatBlock', false, '<' + String(tag).toUpperCase() + '>');
+        } catch (error) {}
+        afterContentChange();
+    }
+
     function applyBlock(tag) {
         ensureEditorSelection();
+        repairNestedBlocks(editor);
         var info = currentBlockInfo();
         var target = tag;
         // 再点一次当前样式（标题 / 引用）就回到正文
         if (tag !== 'p' && info.tag === tag) target = 'p';
-        runCommand('formatBlock', '<' + target.toUpperCase() + '>');
+        if (target === 'p' && (info.tag === 'h1' || info.tag === 'h2' || info.tag === 'h3')) {
+            var range = selectionRangeInEditor();
+            var block = range ? nearestBlockForFormat(range.startContainer) : null;
+            if (block && /^H[1-6]$/.test(block.nodeName)) stripHeadingInlineStyles(block);
+        }
+        runFormatBlock(target);
     }
 
     function toggleInlineCode() {
@@ -1984,6 +2029,59 @@
         parent.removeChild(block);
     }
 
+    /* 旧的 formatBlock 曾把标题改成块中块（<h2><p>…</p><p>…</p></h2>），Chrome 之后
+       再也改不动外层块。把标题 / 段落里的嵌套块摊平成同一块内的 <br> 换行，节点原地
+       搬移（不重建文本节点），当前选区不会丢 */
+    var NESTED_BLOCK_TAGS = /^(P|DIV|H[1-6]|BLOCKQUOTE|UL|OL|LI|PRE)$/;
+
+    function flattenBlockChildren(host) {
+        var children = Array.prototype.slice.call(host.childNodes);
+        var hasBlockChild = children.some(function (node) {
+            return node.nodeType === 1 && NESTED_BLOCK_TAGS.test(node.nodeName);
+        });
+        if (!hasBlockChild) return;
+        var frag = document.createDocumentFragment();
+        var hasOutput = false;
+        children.forEach(function (child) {
+            if (child.nodeType === 1 && NESTED_BLOCK_TAGS.test(child.nodeName)) {
+                flattenBlockChildren(child);
+                var hasBody = Boolean((child.textContent || '').trim() || child.querySelector('img, hr, video'));
+                if (!hasBody) return;
+                if (hasOutput) frag.appendChild(document.createElement('br'));
+                while (child.firstChild) frag.appendChild(child.firstChild);
+                hasOutput = true;
+            } else {
+                frag.appendChild(child);
+                if (child.nodeType === 1 || (child.nodeType === 3 && child.nodeValue && child.nodeValue.trim())) hasOutput = true;
+            }
+        });
+        while (host.firstChild) host.removeChild(host.firstChild);
+        host.appendChild(frag);
+    }
+
+    function repairNestedBlocks(root) {
+        if (!root) return;
+        var blocks = Array.prototype.slice.call(root.querySelectorAll('h1,h2,h3,h4,h5,h6,p'));
+        for (var i = blocks.length - 1; i >= 0; i--) {
+            var block = blocks[i];
+            if (!block.parentNode || !root.contains(block)) continue;
+            flattenBlockChildren(block);
+        }
+    }
+
+    /* 从标题转正文时，去掉粘贴进来的整行 span 里照搬标题样式的内联字重 / 字距，
+       否则字号变成正文了字还是加粗的，看着仍像标题 */
+    function stripHeadingInlineStyles(block) {
+        if (!block) return;
+        Array.prototype.forEach.call(block.querySelectorAll('span'), function (span) {
+            if (!span.style) return;
+            var changed = false;
+            if (span.style.fontWeight) { span.style.removeProperty('font-weight'); changed = true; }
+            if (span.style.letterSpacing) { span.style.removeProperty('letter-spacing'); changed = true; }
+            if (changed && !span.getAttribute('style')) span.removeAttribute('style');
+        });
+    }
+
     function normalizeImageBlocks() {
         if (!editor) return;
         var images = Array.prototype.slice.call(editor.querySelectorAll('img'));
@@ -2799,6 +2897,7 @@
             if (postExcerpt) postExcerpt.value = typeof data.excerpt === 'string' ? data.excerpt : '';
             overwriteTrustedFile = '';
             editor.innerHTML = sanitizeHtml(typeof data.html === 'string' ? data.html : '');
+            repairNestedBlocks(editor);
             normalizeImageBlocks();
             if (!editorHasBody()) editor.innerHTML = '';
             resetWritingTimer(typeof data.writingSeconds === 'number' ? data.writingSeconds : 0);
@@ -2855,6 +2954,7 @@
         var html = window.AnnieMarkdown ? window.AnnieMarkdown.render(parsed.body) : parsed.body;
         hideImageOverlay();
         editor.innerHTML = sanitizeHtml(html);
+        repairNestedBlocks(editor);
         normalizeImageBlocks();
         currentPostFile = String(fileName || '').replace(/[\\/]/g, '');
         overwriteTrustedFile = '';
@@ -2928,7 +3028,7 @@
                     break;
                 case 'clearFormat':
                     runCommand('removeFormat');
-                    runCommand('formatBlock', '<P>');
+                    runFormatBlock('p');
                     break;
                 case 'blockquote':
                     applyBlock('blockquote');
@@ -3699,7 +3799,7 @@
         }
         if (command === 'clearFormat') {
             runCommand('removeFormat');
-            runCommand('formatBlock', '<P>');
+            runFormatBlock('p');
             return;
         }
         if (command === 'fontSizeUp') {
