@@ -30,6 +30,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
     'use strict';
 
+    var RAW_BLOCK_START = /^<(?:!--|!doctype\b|\/?\s*(?:html|head|body|p|div|figure|figcaption|table|thead|tbody|tfoot|tr|td|th|style|script|pre|blockquote|ul|ol|li|h[1-6]|section|article|header|footer|details|summary|hr|form|fieldset|iframe|video|audio|svg|canvas|center|address|dl|dt|dd|main|nav|aside))[\s>\/]/i;
+
     function escapeHtml(text) {
         return String(text == null ? '' : text)
             .replace(/&/g, '&amp;')
@@ -65,14 +67,15 @@
     }
 
     function linkHtml(label, href) {
+        var safeHref = escapeHtml(href);
         if (/^https?:\/\//i.test(href)) {
             var host = externalHost(href);
             if (host) {
-                return '<a href="' + href + '" target="_blank" rel="noopener noreferrer" data-confirm-leave="' +
+                return '<a href="' + safeHref + '" target="_blank" rel="noopener noreferrer" data-confirm-leave="' +
                     escapeHtml(host) + '">' + label + '</a>';
             }
         }
-        return '<a href="' + href + '">' + label + '</a>';
+        return '<a href="' + safeHref + '">' + label + '</a>';
     }
 
     /* 行内语法。顺序有讲究：行内代码先抽成占位符，否则里面的 * 和 [] 会被
@@ -87,7 +90,7 @@
         });
 
         out = out.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, function (whole, alt, src) {
-            return '<img src="' + src + '" alt="' + alt + '" loading="lazy" decoding="async">';
+            return '<img src="' + escapeHtml(src) + '" alt="' + escapeHtml(alt) + '" loading="lazy" decoding="async">';
         });
 
         out = out.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, function (whole, label, href) {
@@ -98,7 +101,7 @@
         out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
 
         out = out.replace(/\u0000(\d+)\u0000/g, function (whole, index) {
-            return '<code>' + codes[Number(index)] + '</code>';
+            return '<code>' + escapeHtml(codes[Number(index)]) + '</code>';
         });
 
         return out;
@@ -159,7 +162,8 @@
             var trimmed = line.trim();
 
             // 围栏代码块
-            if (/^```/.test(trimmed)) {
+            var fence = /^```\s*([a-z0-9_+-]*)\s*$/i.exec(trimmed);
+            if (fence) {
                 var buffer = [];
                 i += 1;
                 while (i < lines.length && !/^```/.test(lines[i].trim())) {
@@ -167,13 +171,15 @@
                     i += 1;
                 }
                 i += 1; // 吃掉收尾的那行 ```
-                html.push('<pre><code>' + escapeHtml(buffer.join('\n')) + '</code></pre>');
+                var lang = fence[1] || '';
+                html.push('<pre><code' + (lang ? ' class="language-' + escapeHtml(lang) + '"' : '') + '>' + escapeHtml(buffer.join('\n')) + '</code></pre>');
                 continue;
             }
 
-            /* 原始 HTML：整行以 < 开头就原样输出，不包 <p>。
-               多行的 HTML 会逐行通过，拼起来仍然是合法的（外层自己闭合）。 */
-            if (/^</.test(trimmed)) {
+            /* 原始 HTML 块：只有块级标签开头的行才原样输出（不包 <p>）。
+               行内标签（<span>/<u>/<s>/<a> 等）开头的行按普通段落处理，
+               这样整段带颜色的文字仍会被包进 <p>，后面的 Markdown 语法也会继续解析。 */
+            if (RAW_BLOCK_START.test(trimmed)) {
                 html.push(trimmed);
                 i += 1;
                 continue;

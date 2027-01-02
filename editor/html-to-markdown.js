@@ -57,6 +57,37 @@
         return match[1] + open + match[2] + close + match[3];
     }
 
+    /* 正文纯文本按 HTML 实体转义：站内渲染器不处理反斜杠转义，但浏览器会解码实体。
+       这样正文里手打的 # / * / 反引号 / [x](y) / <tag> 导出后仍按字面显示，不会被当成语法或 HTML。 */
+    function escapeText(text) {
+        return String(text == null ? '' : text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/`/g, '&#96;')
+            .replace(/\*/g, '&#42;')
+            .replace(/\[/g, '&#91;')
+            .replace(/\]/g, '&#93;');
+    }
+
+    /* 段落行首的块级标记也要挡掉（- / + / 1. / # / ---），否则纯文本段落会被渲染成列表、标题或分割线 */
+    function protectBlockStart(line) {
+        if (!line || line.charAt(0) === '<') return line;
+        var match;
+        if ((match = /^(\s*)(#{1,6})(\s)/.exec(line))) {
+            return match[1] + match[2].replace(/#/g, '&#35;') + match[3] + line.slice(match[0].length);
+        }
+        if (/^\s*-{3,}\s*$/.test(line)) return line.replace('-', '&#45;');
+        if ((match = /^(\s*)([-+])(\s)/.exec(line))) {
+            return match[1] + (match[2] === '-' ? '&#45;' : '&#43;') + match[3] + line.slice(match[0].length);
+        }
+        if ((match = /^(\s*)(\d+)([.)])\s/.exec(line))) {
+            var number = match[2].split('').map(function (digit) { return '&#' + (48 + Number(digit)) + ';'; }).join('');
+            return match[1] + number + match[3] + ' ' + line.slice(match[0].length);
+        }
+        return line;
+    }
+
     function hasBlockChild(el) {
         return childrenOf(el).some(function (child) { return isBlock(child); });
     }
@@ -83,7 +114,11 @@
 
     /* 链接文字里的 ] 会让 [文字](地址) 提前结束，用 HTML 实体躲过去（浏览器会显示成 ]） */
     function escapeLabel(text) {
-        return String(text).replace(/\]/g, '&#93;');
+        return String(text == null ? '' : text)
+            .replace(/&/g, '&amp;')
+            .replace(/\]/g, '&#93;')
+            .replace(/"/g, '&quot;')
+            .replace(/\r?\n/g, ' ');
     }
 
     /* 地址里的空格和括号会打断 Markdown 链接语法，换成百分号编码 */
@@ -174,9 +209,34 @@
         return parts.join(';');
     }
 
+    /* 保留原始 HTML 用：figcaption、表格、带 class 的链接/区块编辑器表示不了，原样输出 */
+    var RAW_BLOCK_TAGS = { FIGURE: 1, TABLE: 1, DETAILS: 1, SUMMARY: 1 };
+
+    function hasPreservedAttrs(el) {
+        if (!el || !el.attributes) return false;
+        for (var i = 0; i < el.attributes.length; i++) {
+            var name = String(el.attributes[i].name || '').toLowerCase();
+            if (name === 'style' || name === 'class' || name === 'id' || name.indexOf('data-') === 0) return true;
+        }
+        return false;
+    }
+
+    function rawHtmlOf(el) {
+        return String((el && el.outerHTML) || '').trim();
+    }
+
+    function hasUnsupportedSpanStyle(el) {
+        if (!el || !el.style) return false;
+        for (var i = 0; i < el.style.length; i++) {
+            var prop = String(el.style[i] || '').toLowerCase();
+            if (prop !== 'color' && prop !== 'background-color' && prop !== 'font-size' && prop !== 'font-family') return true;
+        }
+        return false;
+    }
+
     function inlineNode(node) {
         if (!node) return '';
-        if (node.nodeType === 3) return collapse(node.nodeValue);
+        if (node.nodeType === 3) return escapeText(collapse(node.nodeValue));
         if (!isElement(node)) return '';
 
         var tag = tagOf(node);
@@ -184,6 +244,7 @@
             case 'BR':
                 return '<br>';
             case 'SPAN': {
+                if (hasPreservedAttrs(node) || hasUnsupportedSpanStyle(node)) return rawHtmlOf(node);
                 var spanInner = inlineChildren(node);
                 if (!spanInner.trim()) return '';
                 var styleText = spanStyleText(node);
@@ -207,6 +268,7 @@
                 var href = node.getAttribute('href') || '';
                 var label = inlineChildren(node).trim();
                 if (!href) return label;
+                if (hasPreservedAttrs(node)) return rawHtmlOf(node);
                 if (!label) label = escapeLabel(href);
                 var customAnchor = anchorHtml(node, href, label);
                 if (customAnchor) return customAnchor;
@@ -228,8 +290,10 @@
             case 'SCRIPT':
             case 'STYLE':
                 return '';
-            default:
-                return inlineChildren(node);
+            default: {
+                var rawInline = rawHtmlOf(node);
+                return rawInline || inlineChildren(node);
+            }
         }
     }
 
@@ -270,6 +334,21 @@
         return lines.join('\n');
     }
 
+    function headingInlineContent(el) {
+        if (!hasBlockChild(el)) return inlineChildren(el).replace(/\s+/g, ' ').trim();
+        var parts = [];
+        childrenOf(el).forEach(function (child) {
+            if (isBlock(child)) {
+                var piece = inlineChildren(child).trim();
+                if (piece) parts.push(piece);
+            } else {
+                var inline = inlineNode(child);
+                if (inline && inline.trim()) parts.push(inline.trim());
+            }
+        });
+        return parts.join('<br>');
+    }
+
     function convertBlock(el, out) {
         var tag = tagOf(el);
 
@@ -278,8 +357,16 @@
             return;
         }
 
+        /* figure / 表格 / details，以及带 class、id、style、data-* 的原生区块（如文章里的
+           gated-link、自定义 figure），WYSIWYG 无法无损转成 Markdown，直接原样输出 HTML 行 */
+        if (RAW_BLOCK_TAGS[tag] || ((tag === 'P' || tag === 'DIV' || tag === 'SECTION' || tag === 'ARTICLE' || tag === 'HEADER' || tag === 'FOOTER') && hasPreservedAttrs(el))) {
+            var rawBlock = rawHtmlOf(el);
+            if (rawBlock) out.push(rawBlock);
+            return;
+        }
+
         if (/^H[1-6]$/.test(tag)) {
-            var heading = inlineChildren(el).replace(/\s+/g, ' ').trim();
+            var heading = headingInlineContent(el);
             if (heading && !/^(<br>)+$/.test(heading)) {
                 out.push(new Array(Number(tag.charAt(1)) + 1).join('#') + ' ' + heading);
             }
@@ -335,7 +422,7 @@
             }
             var line = inlineChildren(el).trim();
             // 空段落（Chrome 里按回车留下的 <div><br></div>）不输出
-            if (line && !/^(<br>\s*)+$/.test(line)) out.push(line);
+            if (line && !/^(<br>\s*)+$/.test(line)) out.push(protectBlockStart(line));
             return;
         }
 
@@ -352,7 +439,7 @@
             var line = '';
             buffer.forEach(function (node) { line += inlineNode(node); });
             line = line.replace(/^[ \t]+|[ \t]+$/g, '');
-            if (line && !/^(<br>\s*)+$/.test(line)) out.push(line);
+            if (line && !/^(<br>\s*)+$/.test(line)) out.push(protectBlockStart(line));
             buffer = [];
         }
 

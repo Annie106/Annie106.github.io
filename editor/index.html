@@ -6,7 +6,7 @@
      资源写成 css/style.css、editor/editor.js 这种「基准之后的路径」 -->
 <base href="../">
 <meta name="robots" content="noindex,nofollow">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>文章编辑器</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 
@@ -36,7 +36,7 @@
             <div class="ed-brand-text">
                 <strong class="ed-brand-name">文章编辑器</strong>
                 <!-- 版本号唯一来源：升级版本只改这里的 v0.0.x，editor.js 会读它同步顶栏标题与状态栏 -->
-                <span class="ed-brand-ver" id="edVersion" title="编辑器版本 0.0.4">v0.0.4</span>
+                <span class="ed-brand-ver" id="edVersion" title="编辑器版本 0.0.5">v0.0.5</span>
             </div>
         </div>
         <div class="ed-topbar-actions">
@@ -278,11 +278,42 @@
         </div>
     </div>
 
+    <div class="ed-mobilebar" id="mobileBar" role="toolbar" aria-label="快捷格式工具栏">
+        <select class="ed-mobile-select" id="mobileBlockSelect" aria-label="段落样式" title="段落样式">
+            <option value="" disabled selected>样式</option>
+            <option value="p">正文</option>
+            <option value="h1">标题 1</option>
+            <option value="h2">标题 2</option>
+            <option value="h3">标题 3</option>
+            <option value="blockquote">引用</option>
+        </select>
+        <button type="button" class="ed-mobile-tool" data-cmd="bold" aria-label="加粗" aria-pressed="false"><span class="ed-glyph ed-glyph-bold" aria-hidden="true">B</span></button>
+        <button type="button" class="ed-mobile-tool" data-cmd="italic" aria-label="斜体" aria-pressed="false"><span class="ed-glyph ed-glyph-italic" aria-hidden="true">I</span></button>
+        <button type="button" class="ed-mobile-tool" data-apply-color="color" aria-label="字体颜色：应用当前颜色" title="字体颜色">
+            <span class="ed-color-icon" aria-hidden="true">A<span class="ed-color-bar" id="mobileColorBar"></span></span>
+        </button>
+        <button type="button" class="ed-mobile-tool" data-apply-color="highlight" aria-label="文字高光：应用当前颜色" title="文字高光">
+            <span class="ed-color-icon ed-color-icon-highlight" aria-hidden="true">
+                <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 2.2l3.2 3.2-6.6 6.6-3.6.4.4-3.6 6.6-6.6Z"/><path d="M9.2 3.6l3.2 3.2"/></svg>
+                <span class="ed-color-bar" id="mobileHighlightBar"></span>
+            </span>
+        </button>
+        <button type="button" class="ed-mobile-tool ed-mobile-more" id="btnMobileMore" aria-expanded="false" aria-controls="ribbon" aria-label="更多格式与操作" title="更多格式与操作">
+            <span aria-hidden="true">⋯</span>
+        </button>
+    </div>
+
     <main class="ed-workspace">
         <div class="ed-paper">
-            <input type="text" id="docTitle" class="ed-title-input" placeholder="无标题文章" aria-label="文章标题" maxlength="120" autocomplete="off">
+            <textarea id="docTitle" class="ed-title-input" rows="1" placeholder="无标题文章" aria-label="文章标题" maxlength="120" autocomplete="off"></textarea>
 
-            <div class="ed-meta" aria-label="文章信息">
+            <button type="button" class="ed-meta-toggle" id="btnMetaToggle" aria-expanded="false" aria-controls="metaPanel">
+                <span class="ed-meta-toggle-title">文章信息</span>
+                <span class="ed-meta-toggle-summary" id="metaSummary"></span>
+                <svg class="ed-meta-toggle-arrow" viewBox="0 0 8 8" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3l2 2 2-2"/></svg>
+            </button>
+
+            <div class="ed-meta" id="metaPanel" aria-label="文章信息">
                 <label class="ed-meta-field ed-meta-date">
                     <span class="ed-meta-label">日期</span>
                     <input type="date" id="postDate" class="ed-meta-input" aria-label="发布日期">
@@ -305,6 +336,7 @@
                     <span class="ed-meta-label">简介</span>
                     <textarea id="postExcerpt" class="ed-meta-input" rows="2" placeholder="首页卡片和 RSS 里显示的摘要" maxlength="300" aria-label="文章简介"></textarea>
                 </label>
+                <p class="ed-meta-extra" id="metaExtraNotice" hidden></p>
             </div>
 
             <!-- article-content：直接复用站内文章正文的排版样式（字号 / 行高 / 标题 / 引用 / 图片等），
@@ -319,9 +351,9 @@
         <button type="button" class="ed-dirty" id="edDirty" hidden title="点击定位到修改的位置">● 有未导出的修改</button>
         <span class="ed-count" id="wordCount">0 字</span>
         <div class="ed-status-actions">
-            <button type="button" class="ed-btn ed-btn-ghost" id="btnCopy" title="复制完整 Markdown（含文章信息）">复制 Markdown</button>
-            <button type="button" class="ed-btn ed-btn-ghost" id="btnSubmitArticle" title="把当前文章提交给站主（每天一次）">提交文章</button>
-            <button type="button" class="ed-btn ed-btn-primary" id="btnExport" title="保存 .md 文件 (Ctrl+S)">导出 .md</button>
+            <button type="button" class="ed-btn ed-btn-ghost" id="btnCopy" title="复制完整 Markdown（含文章信息）" aria-label="复制完整 Markdown"><span class="ed-btn-long">复制 Markdown</span><span class="ed-btn-short" aria-hidden="true">复制</span></button>
+            <button type="button" class="ed-btn ed-btn-ghost" id="btnSubmitArticle" title="把当前文章提交给站主（每天一次）" aria-label="提交文章"><span class="ed-btn-long">提交文章</span><span class="ed-btn-short" aria-hidden="true">提交</span></button>
+            <button type="button" class="ed-btn ed-btn-primary" id="btnExport" title="保存 .md 文件 (Ctrl+S)" aria-label="导出 .md 文件"><span class="ed-btn-long">导出 .md</span><span class="ed-btn-short" aria-hidden="true">导出</span></button>
         </div>
     </footer>
         </div><!-- /ed-main -->
@@ -422,7 +454,7 @@
                 <div class="ed-upload" id="imageDrop">
                     <input type="file" id="imageFile" accept="image/*" hidden>
                     <button type="button" class="ed-btn" id="btnChooseImage">选择图片文件</button>
-                    <p class="ed-upload-hint">也可以把图片拖到这里（不超过 50KB）。本地图片会以 base64 内嵌进 Markdown；博客配图建议先放进 <code>images/</code>，再用「图片链接」填相对路径。</p>
+                    <p class="ed-upload-hint">也可以把图片拖到这里（超过 120KB 的手机照片会自动压缩）。本地图片会以 base64 内嵌进 Markdown；博客配图建议先放进 <code>images/</code>，再用「图片链接」填相对路径。</p>
                 </div>
                 <div class="ed-image-preview" id="imageLocalPreview" hidden>
                     <img id="imageLocalThumb" alt="">
